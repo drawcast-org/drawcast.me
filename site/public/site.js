@@ -9,7 +9,8 @@ if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
   video.play().catch(() => {}); // the browser said no, so the controls are there to start it
 }
 
-const label = button.textContent;
+const label = button.querySelector("span");
+const idleLabel = label.textContent;
 let reset;
 button.addEventListener("click", async () => {
   try {
@@ -19,9 +20,12 @@ button.addEventListener("click", async () => {
     return;
   }
   clearTimeout(reset);
-  button.textContent = status.textContent = button.dataset.copied;
+  button.classList.add("copied");
+  label.textContent = "Paste in your agent";
+  status.textContent = "Install prompt copied. Paste it into your coding agent.";
   reset = setTimeout(() => {
-    button.textContent = label;
+    button.classList.remove("copied");
+    label.textContent = idleLabel;
     status.textContent = "";
   }, 4000);
 });

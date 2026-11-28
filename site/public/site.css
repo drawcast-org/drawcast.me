@@ -1,54 +1,140 @@
-/* Drawcast: a logo, a heading, a GitHub link, a video and one button. The rules are in /design.md. */
-@font-face { font-family: "Sansita"; font-weight: 800; font-display: swap; src: url("/fonts/sansita-800.woff2") format("woff2"); }
-@font-face { font-family: "Onest"; font-weight: 100 900; font-display: swap; src: url("/fonts/onest.woff2") format("woff2"); }
+@font-face {
+  font-family: Onest;
+  src: url("/fonts/onest.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
 
 :root {
-  color-scheme: light;
-  --board: #fff; /* the same white as the video, so the page and the drawing are one board */
-  --horn: oklch(20% 0.028 282);
-  --gold: oklch(86% 0.165 88);
-  --gold-hover: oklch(91% 0.14 92);
-  --gold-press: oklch(80% 0.16 84);
-  --display: "Sansita", "Trebuchet MS", sans-serif;
-  --body: "Onest", ui-sans-serif, system-ui, sans-serif;
+  color-scheme: light dark;
+  --paper: #fff;
+  --ink: #273146;
+  --secondary: #535d6d;
+  --wash: #f3f8fc;
+  --line: #dce4eb;
+  --gold: #ffe75f;
+  --azure: #37aeff;
+  --gutter: clamp(20px, 5vw, 80px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #171b23;
+    --ink: #f6f8fa;
+    --secondary: #b6c1ce;
+    --wash: #202630;
+    --line: #394454;
+  }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html, body { margin: 0; overflow-x: clip; }
-html { -webkit-text-size-adjust: 100%; }
-body { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); height: 100dvh; min-height: 300px; background: var(--board); color: var(--horn); font: 600 1rem/1.25 var(--body); }
-:focus-visible { outline: 3px solid var(--horn); outline-offset: 3px; }
-.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 4px 16px; padding: 8px clamp(16px, 2.2vw, 32px); }
-header a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
-header a:active { opacity: 0.75; }
-hgroup { text-align: center; text-wrap: balance; }
-h1, hgroup p { margin: 0; }
-h1 { font: 800 clamp(1.5rem, 2.4vw, 2.25rem)/1.1 var(--display); letter-spacing: -0.01em; }
-hgroup p { margin-top: 2px; }
-.logo { justify-self: start; gap: 10px; font: 800 1.5rem/1 var(--display); text-decoration: none; }
-.github { justify-self: end; }
-.logo svg { width: 30px; height: 26px; fill: var(--gold); stroke: var(--horn); stroke-width: 1.25; stroke-linejoin: round; overflow: visible; }
-.github { text-decoration-thickness: 1.5px; text-underline-offset: 0.25em; }
-.github:hover { text-decoration-thickness: 3px; }
-
-main { display: grid; place-items: center; min-height: 0; container-type: size; }
-video { display: block; width: min(100cqw, 177.777cqh); height: auto; aspect-ratio: 16 / 9; background: var(--board); }
-
-footer { display: flex; justify-content: center; padding: 12px 16px max(16px, env(safe-area-inset-bottom)); }
-button { min-width: min(100%, 340px); min-height: 52px; padding: 0 24px; border: 2px solid var(--horn); border-radius: 12px; background: var(--gold); color: inherit; font: inherit; font-size: 1.0625rem; cursor: pointer; transition: background-color 120ms, transform 120ms; }
-button:hover { background: var(--gold-hover); }
-button:active { background: var(--gold-press); transform: translateY(1px); }
-
-@media (max-width: 699px) {
-  header { grid-template-columns: 1fr auto; }
-  hgroup { grid-area: 2 / 1 / auto / span 2; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1rem/1.5 Onest, system-ui, sans-serif;
 }
-@media (max-width: 559px) {
-  button { width: 100%; }
+h1, h2, p { margin: 0; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid #1879bd; outline-offset: 4px; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.frame { width: min(calc(100% - 2 * var(--gutter)), 1248px); margin-inline: auto; }
+
+.masthead {
+  min-height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
 }
-@media (prefers-reduced-motion: reduce) {
-  button { transition: none; }
-  button:active { transform: none; }
+.masthead a { min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
+.logo { gap: 8px; font-size: 1.5rem; font-weight: 800; }
+.github { gap: 6px; font-size: .9375rem; font-weight: 600; }
+.github:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+.hero {
+  display: grid;
+  align-items: center;
+  min-height: 380px;
+  padding-block: 54px;
+  position: relative;
+}
+.intro { max-width: 49%; }
+.ribbon {
+  position: absolute;
+  right: 0;
+  width: 50%;
+  height: 92%;
+  object-fit: contain;
+  pointer-events: none;
+}
+h1 { max-width: 10ch; font-size: 4.5rem; line-height: .99; font-weight: 720; }
+.intro > p:not(.unseen) { max-width: 36ch; margin-top: 18px; color: var(--secondary); font-size: 1.125rem; }
+#copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: min(100%, 13.5rem);
+  margin-top: 24px;
+  padding: 12px 20px;
+  min-height: 46px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--gold);
+  color: #273146;
+  font: 650 1rem/1.35 Onest, system-ui, sans-serif;
+  cursor: pointer;
+}
+#copy:hover { background: #ffde3a; }
+#copy:active { background: #f5d443; }
+.check-icon, .copied .copy-icon { display: none; }
+.copied .check-icon { display: inline; }
+@media (prefers-reduced-motion: no-preference) {
+  .ribbon { animation: settle 840ms cubic-bezier(.16, 1, .3, 1) both; }
+  #copy { transition: background-color 150ms, transform 150ms; }
+  #copy:active { transform: translateY(1px); }
+  .copied .check-icon { stroke-dasharray: 23; animation: check 220ms ease-out; }
+}
+@keyframes settle {
+  from { opacity: 0; transform: translateY(12px) rotate(-2deg) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes check { from { stroke-dashoffset: 23; } to { stroke-dashoffset: 0; } }
+.screening { background: var(--wash); border-top: 1px solid var(--line); padding-block: 30px 48px; }
+.caption { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+h2 { font-size: 1.75rem; font-weight: 650; line-height: 1.15; }
+.caption p, time { color: var(--secondary); font-size: .9375rem; }
+.caption p { margin-top: 4px; }
+time { font-variant-numeric: tabular-nums; }
+video { width: 100%; height: auto; display: block; aspect-ratio: 16/9; background: white; border: 1px solid var(--line); border-radius: 8px; }
+
+@media (min-width: 1150px) {
+  .hero { min-height: 430px; }
+  h1 { font-size: 5rem; }
+}
+@media (min-width: 701px) and (max-width: 1000px) {
+  h1 { font-size: 3.5rem; }
+}
+@media (max-width: 700px) {
+  .masthead { min-height: 62px; }
+  .logo { font-size: 1.25rem; }
+  .logo img { width: 30px; height: 30px; }
+  .hero {
+    min-height: 0;
+    padding-block: 32px 12px;
+    gap: 10px;
+  }
+  .ribbon { position: static; width: 100%; height: clamp(126px, 39vw, 204px); }
+  .intro { max-width: 100%; }
+  h1 { max-width: none; font-size: 2.625rem; line-height: 1.04; }
+  .intro > p:not(.unseen) { margin-top: 12px; font-size: 1rem; }
+  #copy { margin-top: 18px; }
+  .screening { padding-block: 20px 32px; }
+  h2 { font-size: 1.375rem; }
+}
+@media (min-width: 701px) and (max-height: 560px) {
+  .masthead { min-height: 56px; }
+  .hero { min-height: 0; padding-block: 20px; }
+  h1 { max-width: none; font-size: 2.5rem; }
+  #copy { margin-top: 14px; }
 }
