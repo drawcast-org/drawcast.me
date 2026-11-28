@@ -5,7 +5,7 @@ description: Visual and interaction guidelines for drawcast.me.
 
 # Drawcast design
 
-Visitors can copy the installation prompt or watch a narrated whiteboard example. Keep both within easy reach. The English homepage opens with the product category and one sentence explaining what Drawcast does. The next section presents the time-dilation video with its title, provenance and running time.
+Visitors can copy the installation prompt or watch a narrated whiteboard example. Keep both within easy reach. The homepage opens with “Give your agent a whiteboard.” The supporting copy explains what happens when a visitor asks a question. The next section presents the time-dilation video with its title, provenance and running time.
 
 ## Identity
 
