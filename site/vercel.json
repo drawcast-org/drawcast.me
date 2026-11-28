@@ -1,11 +1,59 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "",
   "outputDirectory": "public",
-  "redirects": [
+  "ignoreCommand": "[ -n \"$VERCEL_GIT_PREVIOUS_SHA\" ] && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . || exit 1",
+  "headers": [
     {
       "source": "/",
-      "destination": "https://github.com/gaojude/drawcast",
-      "permanent": false
+      "headers": [
+        {
+          "key": "Vary",
+          "value": "Accept"
+        },
+        {
+          "key": "Link",
+          "value": "<https://drawcast.me/llms.txt>; rel=\"alternate\"; type=\"text/markdown\""
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": ".*text/(?:markdown|plain).*"
+        }
+      ],
+      "destination": "https://raw.githubusercontent.com/gaojude/drawcast/main/site/public/llms.txt"
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": ".*text/html.*"
+        }
+      ],
+      "destination": "/home.html"
+    },
+    {
+      "source": "/",
+      "destination": "https://raw.githubusercontent.com/gaojude/drawcast/main/site/public/llms.txt"
+    },
+    {
+      "source": "/llms.txt",
+      "destination": "https://raw.githubusercontent.com/gaojude/drawcast/main/site/public/llms.txt"
+    },
+    {
+      "source": "/zh",
+      "destination": "/zh.html"
     }
   ]
 }

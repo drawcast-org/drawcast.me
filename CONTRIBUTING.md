@@ -22,14 +22,25 @@ Keep the workflow and reference in the CLI so installed skills can pick up chang
 
 ## Deploy drawcast.me
 
-The Vercel project `drawcast.me` serves the files in `site/public`. Its root redirects to this
-repository, and `/llms.txt` links to the skill and authoring docs on `main`. To publish a change
-to the redirect or index, run these commands from the repository root:
+The Vercel project `drawcast.me` is connected to this repository, with `site` as its root
+directory and `main` as its production branch. It serves `site/public` without a build step.
 
-```sh
-npx vercel link --cwd site --scope jdg-ai --project drawcast.me --yes
-npx vercel deploy --cwd site --scope jdg-ai --prod
-```
+- Pushing a branch creates a preview. Vercel adds the link to the pull request.
+- Merging into `main` deploys to drawcast.me when something in `site` has changed. The
+  `ignoreCommand` in `site/vercel.json` skips later deployments on a branch when `site` has not
+  changed since that branch's last deployment.
+
+`home.html` is the English page and `zh.html` is the Chinese page, served at `/zh`. Update both
+together, along with `sitemap.xml` when a video or address changes. The design rules are in
+`site/public/design.md`.
+
+At `/`, browsers and search engines get the English page. Requests that prefer Markdown or plain
+text, or don't ask for HTML, get `llms.txt`. `/` and `/llms.txt` read that file from GitHub's
+`main` branch, so a preview shows the version on `main`, and edits appear after GitHub's cache
+refreshes. `vercel dev` ignores this choice by request type, so check it on a preview.
+
+To undo a release, revert its commit on `main`. Rolling back in the Vercel dashboard is faster,
+but it stops new production deployments from going live until you undo the rollback.
 
 ## Publish to npm
 

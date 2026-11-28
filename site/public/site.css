@@ -1,0 +1,55 @@
+/* Drawcast: a logo, a GitHub link, a video, a language switch and one button. The rules are in /design.md. */
+@font-face { font-family: "Sansita"; font-weight: 800; font-display: swap; src: url("/fonts/sansita-800.woff2") format("woff2"); }
+@font-face { font-family: "Onest"; font-weight: 100 900; font-display: swap; src: url("/fonts/onest.woff2") format("woff2"); }
+
+:root {
+  color-scheme: light;
+  --board: #fff; /* the same white as the video, so the page and the drawing are one board */
+  --horn: oklch(20% 0.028 282);
+  --horn-2: oklch(93% 0.012 292);
+  --fur: oklch(97% 0.009 292);
+  --gold: oklch(86% 0.165 88);
+  --gold-hover: oklch(91% 0.14 92);
+  --gold-press: oklch(80% 0.16 84);
+  --body: "Onest", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", ui-sans-serif, system-ui, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; overflow-x: clip; }
+html { -webkit-text-size-adjust: 100%; }
+body { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); height: 100dvh; min-height: 300px; background: var(--board); color: var(--horn); font: 600 1rem/1.25 var(--body); }
+:focus-visible { outline: 3px solid var(--horn); outline-offset: 3px; }
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px clamp(16px, 2.2vw, 32px); }
+header a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
+header a:active { opacity: 0.75; }
+.logo { gap: 10px; font: 800 1.5rem/1 "Sansita", "Trebuchet MS", sans-serif; text-decoration: none; }
+.logo svg { width: 30px; height: 26px; fill: var(--gold); stroke: var(--horn); stroke-width: 1.25; stroke-linejoin: round; overflow: visible; }
+.github { text-decoration-thickness: 1.5px; text-underline-offset: 0.25em; }
+.github:hover { text-decoration-thickness: 3px; }
+
+main { display: grid; place-items: center; min-height: 0; container-type: size; }
+video { display: block; width: min(100cqw, 177.777cqh); height: auto; aspect-ratio: 16 / 9; background: var(--board); }
+
+footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 16px; padding: 12px 16px max(16px, env(safe-area-inset-bottom)); }
+nav { display: flex; border: 2px solid var(--horn); border-radius: 12px; overflow: clip; }
+nav a { display: grid; place-items: center; min-width: 84px; min-height: 48px; padding: 0 16px; color: inherit; text-decoration: none; }
+nav a:hover { background: var(--horn-2); }
+nav a:active { text-decoration: underline; }
+nav a[aria-current] { background: var(--horn); color: var(--fur); }
+nav a:focus-visible { outline-offset: -5px; }
+nav a[aria-current]:focus-visible { outline-color: var(--gold); }
+button { min-width: min(100%, 340px); min-height: 52px; padding: 0 24px; border: 2px solid var(--horn); border-radius: 12px; background: var(--gold); color: inherit; font: inherit; font-size: 1.0625rem; cursor: pointer; transition: background-color 120ms, transform 120ms; }
+button:hover { background: var(--gold-hover); }
+button:active { background: var(--gold-press); transform: translateY(1px); }
+
+@media (max-width: 559px) {
+  footer { flex-direction: column-reverse; align-items: stretch; }
+  nav a { flex: 1; }
+  button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
+  button:active { transform: none; }
+}

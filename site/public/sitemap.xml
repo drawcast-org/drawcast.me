@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+  <url>
+    <loc>https://drawcast.me/</loc>
+    <lastmod>2026-11-28</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://drawcast.me/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://drawcast.me/zh"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://drawcast.me/"/>
+    <video:video>
+      <video:thumbnail_loc>https://drawcast.me/og.en.jpg</video:thumbnail_loc>
+      <video:title>Time dilation, explained with Drawcast</video:title>
+      <video:description>A whiteboard video made with Drawcast. Two light clocks, one on a platform and one on a train, show why a moving clock ticks slower and where Einstein's time dilation formula comes from.</video:description>
+      <video:content_loc>https://drawcast.me/videos/drawcast.en.mp4</video:content_loc>
+      <video:duration>104</video:duration>
+      <video:publication_date>2026-11-28T15:18:00-05:00</video:publication_date>
+    </video:video>
+  </url>
+  <url>
+    <loc>https://drawcast.me/zh</loc>
+    <lastmod>2026-11-28</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://drawcast.me/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://drawcast.me/zh"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://drawcast.me/"/>
+    <video:video>
+      <video:thumbnail_loc>https://drawcast.me/og.zh.jpg</video:thumbnail_loc>
+      <video:title>用 Drawcast 讲解时间膨胀</video:title>
+      <video:description>用 Drawcast 制作的白板视频。站台和火车上各有一个光钟，通过对比说明运动的钟为什么走得更慢，以及爱因斯坦的时间膨胀公式是怎么来的。</video:description>
+      <video:content_loc>https://drawcast.me/videos/drawcast.zh.mp4</video:content_loc>
+      <video:duration>100</video:duration>
+      <video:publication_date>2026-11-28T15:18:00-05:00</video:publication_date>
+    </video:video>
+  </url>
+</urlset>

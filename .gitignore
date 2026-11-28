@@ -1,5 +1,6 @@
 node_modules/
 dist/
 *.mp4
+!site/public/videos/*.mp4
 *.tgz
 evaluations/run-*/tools.local.jsonl
