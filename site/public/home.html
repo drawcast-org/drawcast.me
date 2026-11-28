@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Drawcast: whiteboard explainer videos from your coding agent</title>
-<meta name="description" content="Ask your coding agent to explain something hard and get a narrated whiteboard video. Free and open source. Watch Drawcast explain time dilation.">
+<meta name="description" content="Lost your place in a long AI answer? Explore the time it takes to read a reply and hear Drawcast explain one sentence while it draws the connection.">
 <link rel="canonical" href="https://drawcast.me/">
 <link rel="alternate" type="text/markdown" href="https://drawcast.me/llms.txt" title="Drawcast instructions for AI agents">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
@@ -19,15 +19,11 @@
 <meta property="og:url" content="https://drawcast.me/">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="Drawcast: whiteboard explainer videos from your coding agent">
-<meta property="og:description" content="Ask your coding agent to explain something hard and get a narrated whiteboard video. Free and open source. Watch Drawcast explain time dilation.">
-<meta property="og:image" content="https://drawcast.me/og.en.jpg">
+<meta property="og:description" content="Lost your place in a long AI answer? Explore the time it takes to read a reply and hear Drawcast explain one sentence while it draws the connection.">
+<meta property="og:image" content="https://drawcast.me/story-share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="675">
-<meta property="og:image:alt" content="A whiteboard video made with Drawcast. Two light clocks, one on a platform and one on a train, show why a moving clock ticks slower and where Einstein's time dilation formula comes from.">
-<meta property="og:video" content="https://drawcast.me/videos/drawcast.en.mp4">
-<meta property="og:video:type" content="video/mp4">
-<meta property="og:video:width" content="1920">
-<meta property="og:video:height" content="1080">
+<meta property="og:image:alt" content="Give your agent a whiteboard. A reader traces a sentence back through an accordion-folded AI answer.">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {
@@ -45,7 +41,7 @@
    "@id": "https://drawcast.me/#page",
    "url": "https://drawcast.me/",
    "name": "Drawcast: whiteboard explainer videos from your coding agent",
-   "description": "Ask your coding agent to explain something hard and get a narrated whiteboard video. Free and open source. Watch Drawcast explain time dilation.",
+   "description": "Lost your place in a long AI answer? Explore the time it takes to read a reply and hear Drawcast explain one sentence while it draws the connection.",
    "inLanguage": "en",
    "isPartOf": {
     "@id": "https://drawcast.me/#website"
@@ -54,7 +50,7 @@
     "@id": "https://drawcast.me/#software"
    },
    "mainEntity": {
-    "@id": "https://drawcast.me/#video"
+    "@id": "https://drawcast.me/#software"
    }
   },
   {
@@ -119,7 +115,7 @@
   <section class="hero frame" aria-labelledby="title">
     <div class="intro">
       <h1 id="title">Give your agent a whiteboard.</h1>
-      <p>Turn your coding agent’s answer into a narrated whiteboard video.</p>
+      <p>Turn a long AI answer into a narrated sketch.</p>
       <button id="copy" type="button" aria-describedby="prompt" data-manual="Copy this prompt and paste it into your agent:">
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <g class="copy-icon"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></g>
@@ -130,72 +126,76 @@
       <p class="unseen" id="prompt">Install skill from https://github.com/gaojude/drawcast/tree/main/skills/drawcast</p>
       <p class="unseen" id="status" role="status"></p>
     </div>
-    <figure class="train">
-      <img src="/light-clock-train.webp" width="1720" height="404" alt="A cutaway train. A blue pulse of light bounces between its floor and ceiling." fetchpriority="high">
-      <figcaption>Why does a clock on a moving train tick slower?</figcaption>
+    <figure class="long-reply">
+      <img src="/long-reply.webp" width="1600" height="426" alt="A laptop unspools an accordion of text. A reader at the far end tries to trace a highlighted sentence several folds back." fetchpriority="high">
+      <figcaption>“Hang on. What was the previous stage?”</figcaption>
     </figure>
   </section>
   <div class="story frame">
     <section class="beat" aria-labelledby="read-title">
       <div class="beat-copy">
-        <h2 id="read-title">Still reading?</h2>
-        <p>Your agent has finished. You’re halfway down the page, holding two mirrors and a moving train in your head. At the average adult pace for English nonfiction, a 500-word answer takes about two minutes just to read.</p>
-        <p class="source"><a href="https://doi.org/10.1016/j.jml.2019.104047">Brysbaert, 2019</a> · 190 studies</p>
-      </div>
-      <svg class="sketch" viewBox="0 0 520 300" role="img" aria-label="Estimated time for 500 words. Reading silently at 238 words per minute takes 2 minutes 6 seconds. Reading aloud at 183 words per minute takes 2 minutes 44 seconds.">
-        <g class="ink" transform="rotate(-3 158 147)">
-          <path d="M68 58 Q139 55 232 58 L231 256 Q157 255 69 257 Z" fill="var(--paper)"/>
-          <path d="M60 51 Q141 48 223 51 L221 247 Q139 247 60 249 Z" fill="var(--paper)"/>
-          <path class="marker" d="M81 83 Q128 80 181 83"/>
-          <g class="lines"><path d="M80 81 Q125 79 182 81 M80 103 L201 102 M81 119 L193 118 M81 135 L202 136 M81 151 L169 151 M81 177 L198 176 M80 193 L199 193 M80 209 L171 208"/></g>
-        </g>
-        <text x="248" y="75">500 words</text>
-        <path class="ink draw" pathLength="1" d="M252 85 Q321 88 395 84"/>
-        <text class="note" x="248" y="126">read silently</text>
-        <text class="blue" x="248" y="160">2 min 06 sec</text>
-        <text class="note" x="248" y="207">read aloud</text>
-        <text x="248" y="241">2 min 44 sec</text>
-      </svg>
-    </section>
-    <section class="beat" aria-labelledby="path-title">
-      <div class="beat-copy">
-        <h2 id="path-title">Which way did the light go?</h2>
-        <p>On the train, a pulse bounces straight up to a mirror. From the platform, the mirror moves forward while the light is in flight. Same flash. Two people trace different paths.</p>
+        <h2 id="read-title">You’ve lost your place.</h2>
+        <p>You ask where your draft goes after review. Three screens into the answer, you find “it returns to the previous stage.” You scroll up to find the stage, then down to find your sentence. Now you’ve lost both.</p>
+        <p>The agent finished its answer a while ago. You’re still trying to read it.</p>
       </div>
       <svg class="sketch" viewBox="0 0 520 300" aria-hidden="true">
-        <text x="60" y="52">on the train</text><text x="280" y="52">on the platform</text>
-        <g class="ink"><path d="M103 85 l65 -1 M104 203 l64 1 M240 205 Q325 202 444 205 M373 84 l67 1"/></g>
-        <path class="guide" d="M273 202 L273 86 L404 86"/>
-        <path class="ray draw" pathLength="1" d="M135 199 L135 89 M128 99 l7 -11 7 11"/>
-        <path class="ray draw later" pathLength="1" d="M275 200 L402 89 M388 91 l15 -4 -5 15"/>
-        <circle class="pulse" cx="135" cy="202" r="6"/><circle class="pulse" cx="273" cy="202" r="6"/>
-        <text class="note" x="82" y="245">straight up</text><text class="note" x="297" y="245">up and across</text>
+        <path class="ink" d="M63 20 Q199 17 326 21 L324 269 Q196 272 64 269 Z"/>
+        <path class="marker" d="M87 62 Q155 59 215 62"/>
+        <text x="85" y="65">First, draft.</text>
+        <g class="ink lines"><path d="M86 91 L299 90 M86 109 L267 110 M86 128 L298 127 M86 146 L255 146 M86 165 L289 164"/></g>
+        <text class="note" x="85" y="206">“the previous stage”</text>
+        <path class="ray draw" pathLength="1" d="M88 215 Q166 219 266 214"/>
+        <path class="ray draw later" pathLength="1" d="M304 211 C405 221 403 54 333 62 M347 53 L332 62 L348 68"/>
+        <text class="note" x="392" y="131">back</text><text class="note" x="399" y="157">up</text>
       </svg>
     </section>
-    <section class="beat" aria-labelledby="timing-title">
+    <section class="beat" aria-labelledby="pace-title">
       <div class="beat-copy">
-        <h2 id="timing-title">Say it as you draw it.</h2>
-        <p>In two experiments about pumps and brakes, students solved new problems better when they heard each step as it was animated. Playing the same words and drawings one after the other was less effective.</p>
-        <p class="source"><a href="https://doi.org/10.1037/0022-0663.84.4.444">Mayer &amp; Anderson, 1992</a></p>
+        <h2 id="pace-title">How long is one reply?</h2>
+        <p>Adults read English nonfiction silently at an average of 238 words a minute. The average for reading aloud was 183. Those estimates cover one pass through the words. Every trip back to find your place costs extra time.</p>
+        <p class="source"><a href="https://doi.org/10.1016/j.jml.2019.104047">Brysbaert’s reading-rate review</a></p>
+        <label class="length-control" hidden for="reply-length"><span>Reply length</span><output id="word-count" for="reply-length">500 words</output>
+          <input id="reply-length" type="range" min="100" max="1000" step="50" value="500">
+        </label>
       </div>
-      <svg class="sketch" viewBox="0 0 520 300" aria-hidden="true">
-        <text x="47" y="66">“The mirror moves forward.”</text>
-        <path class="marker draw" pathLength="1" d="M207 77 Q280 73 378 75"/>
-        <path class="guide" d="M138 226 L138 114 M136 113 L304 113"/>
-        <g class="ink"><path d="M98 226 Q177 223 345 226 M273 112 l61 1"/></g>
-        <path class="ray draw later" pathLength="1" d="M139 222 L302 116 M288 117 l15 -3 -5 14"/>
-        <circle class="pulse" cx="138" cy="225" r="6"/>
-        <path class="ink draw" pathLength="1" d="M144 252 Q221 250 301 252 M290 246 l12 6 -12 6"/>
-        <text class="note" x="164" y="281">train moves</text>
+      <svg class="sketch" id="pace-chart" viewBox="0 0 520 300" role="img" aria-label="At 500 words, silent reading takes about 2 minutes 6 seconds and reading aloud takes about 2 minutes 44 seconds.">
+        <text x="33" y="55" id="chart-title">500 words</text>
+        <text class="note" x="34" y="113">Read silently</text><text x="473" y="113" text-anchor="end" id="silent-time">2:06</text>
+        <path class="guide" d="M35 136 H480"/><path class="pace-bar" d="M35 136 H206" id="silent-bar"/>
+        <text class="note" x="34" y="194">Read aloud</text><text x="473" y="194" text-anchor="end" id="aloud-time">2:44</text>
+        <path class="guide" d="M35 217 H480"/><path class="pace-bar" d="M35 217 H258" id="aloud-bar"/>
+        <text class="note" x="34" y="273">Time for one pass</text>
       </svg>
     </section>
   </div>
+  <section class="example frame" aria-labelledby="show-title">
+    <div class="beat-copy">
+      <h2 id="show-title">Draw the part I missed.</h2>
+      <p>Hearing the paragraph aloud can leave you with the same question. Across 46 studies, readers and listeners showed similar comprehension overall. A drawing gives “the previous stage” somewhere to point.</p>
+      <p class="source"><a href="https://doi.org/10.3102/00346543211060871">Clinton-Lisell’s reading and listening review</a></p>
+    </div>
+    <figure>
+      <video controls playsinline preload="none" poster="/videos/previous-stage.webp" width="960" height="540" aria-label="A 15-second narrated sketch tracing the reviewer's note back to the draft">
+        <source src="/videos/previous-stage.mp4" type="video/mp4">
+        <track kind="captions" src="/videos/previous-stage.en.vtt" srclang="en" label="English">
+      </video>
+      <figcaption>One sentence, drawn in 15 seconds.</figcaption>
+    </figure>
+  </section>
+  <section class="conclusion frame" aria-labelledby="communication-title">
+    <h2 id="communication-title">A smarter agent still has to explain itself.</h2>
+    <div>
+      <p>Even if the model gets every step right, you still have to see how one leads to the next. A voice can name the step while a pen traces the connection.</p>
+      <p>In two experiments on mechanical systems, students who heard the narration as the parts moved did better on new problems than students who saw and heard the same material in sequence.</p>
+      <p class="source"><a href="https://doi.org/10.1037/0022-0663.84.4.444">Mayer &amp; Anderson’s animation experiments</a></p>
+    </div>
+  </section>
   <section class="screening" id="film" aria-labelledby="demo-title">
     <div class="frame">
       <div class="caption">
         <div>
           <h2 id="demo-title">Time dilation, explained</h2>
-          <p>An AI can get the equation right and still leave you wondering why. Follow the light in this film made with Drawcast.</p>
+          <p>A full whiteboard explanation made with Drawcast.</p>
         </div>
         <time datetime="PT1M44S" aria-label="1 minute 44 seconds">1:44</time>
       </div>

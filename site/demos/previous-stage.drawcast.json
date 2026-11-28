@@ -1,0 +1,29 @@
+{
+  "drawcast": 1,
+  "cover": false,
+  "captions": false,
+  "steps": [
+    {
+      "say": "You send a draft for review.",
+      "do": [
+        {"at":"draft","add":{"id":"draft","type":"rectangle","x":140,"y":245,"width":300,"height":120,"label":"Draft","fontSize":48,"rounded":true}},
+        {"at":"review","add":[{"id":"review","type":"rectangle","x":828,"y":245,"width":308,"height":120,"label":"Review","fontSize":48,"rounded":true},{"id":"out","type":"arrow","from":[450,283],"to":[815,283]}]}
+      ]
+    },
+    {
+      "say": "Your agent says it goes back to the previous stage. Which stage was that?",
+      "do": [
+        {"at":"previous stage","add":{"id":"quote","type":"text","x":365,"y":89,"text":"“the previous stage”","fontSize":47,"color":"blue"}},
+        {"at":"Which stage","pulse":"quote"}
+      ]
+    },
+    {
+      "say": "Watch the reviewer's note travel back to the draft. That little arrow is the part you were scrolling for.",
+      "do": [
+        {"at":"reviewer's note","add":{"id":"back","type":"arrow","from":[975,375],"via":[[975,470],[290,470]],"to":[290,375],"rounded":true,"color":"blue"}},
+        {"at":"back to the draft","send":"back"},
+        {"at":"little arrow","add":{"id":"note","type":"text","x":463,"y":488,"text":"requested changes","fontSize":36,"color":"blue"}}
+      ]
+    }
+  ]
+}

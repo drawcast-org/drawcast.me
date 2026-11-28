@@ -5,7 +5,7 @@ description: Visual and interaction guidelines for drawcast.me.
 
 # Drawcast design
 
-Visitors can copy the installation prompt, read the illustrated story, or jump directly to the film. The homepage opens with “Give your agent a whiteboard.” A single question about a clock on a train connects the opening illustration to the final video.
+Visitors can copy the installation prompt, read the illustrated story, or jump directly to the full film. The homepage opens with “Give your agent a whiteboard.” Follow the reader who loses their place in a long AI reply. Let them vary its length to see the reading-time estimates, then play a short narrated drawing that resolves the ambiguous phrase. The final film is a separate example.
 
 ## Identity
 
@@ -16,7 +16,7 @@ Drawcast uses the azure, lemon yellow, white and dark markings from Jidangao's o
 | Paper | `#ffffff` | Studio backdrop and whiteboard |
 | Horn | `#273146` | Text and logo ink |
 | Lemon | `#ffe75f` | Logo tile and install action |
-| Azure | `#37aeff` | Light and glass in the train illustration. Use a darker blue for paths and lettering on white. |
+| Azure | `#37aeff` | The reader in the illustration. Use a darker blue for paths and lettering on white. |
 
 ## Composition
 
