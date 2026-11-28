@@ -1,11 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "public",
-  "redirects": [
+  "routes": [
     {
-      "source": "/",
-      "destination": "https://github.com/gaojude/drawcast",
-      "permanent": false
+      "src": "^/(?:llms\\.txt)?$",
+      "dest": "https://raw.githubusercontent.com/gaojude/drawcast/main/site/public/llms.txt"
     }
   ]
 }

@@ -22,9 +22,10 @@ Keep the workflow and reference in the CLI so installed skills can pick up chang
 
 ## Deploy drawcast.me
 
-The Vercel project `drawcast.me` serves the files in `site/public`. Its root redirects to this
-repository, and `/llms.txt` links to the skill and authoring docs on `main`. To publish a change
-to the redirect or index, run these commands from the repository root:
+The Vercel project `drawcast.me` serves `site/public/llms.txt` from GitHub's `main` branch
+at both `/` and `/llms.txt`. Edit that file to update both URLs. Changes appear after
+GitHub's cache refreshes. To publish a change to the routing, run these commands from
+the repository root:
 
 ```sh
 npx vercel link --cwd site --scope jdg-ai --project drawcast.me --yes
