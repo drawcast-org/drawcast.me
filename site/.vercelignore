@@ -1,0 +1,5 @@
+# llms.txt is served live from GitHub main by a rewrite in vercel.json.
+public/llms.txt
+# Sources for the videos in public/videos.
+demos
+.env*
