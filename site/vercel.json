@@ -50,10 +50,6 @@
     {
       "source": "/llms.txt",
       "destination": "https://raw.githubusercontent.com/gaojude/drawcast/main/site/public/llms.txt"
-    },
-    {
-      "source": "/zh",
-      "destination": "/zh.html"
     }
   ]
 }

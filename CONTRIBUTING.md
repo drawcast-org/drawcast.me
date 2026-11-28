@@ -30,11 +30,11 @@ directory and `main` as its production branch. It serves `site/public` without a
   `ignoreCommand` in `site/vercel.json` skips later deployments on a branch when `site` has not
   changed since that branch's last deployment.
 
-`home.html` is the English page and `zh.html` is the Chinese page, served at `/zh`. Update both
-together, along with `sitemap.xml` when a video or address changes. The design rules are in
-`site/public/design.md`.
+`home.html` is the page. When the video changes, update the files in `site/public/videos`, the
+share image, `sitemap.xml`, and the duration and transcript in `home.html`. The design rules
+are in `site/public/design.md`.
 
-At `/`, browsers and search engines get the English page. Requests that prefer Markdown or plain
+At `/`, browsers and search engines get the page. Requests that prefer Markdown or plain
 text, or don't ask for HTML, get `llms.txt`. `/` and `/llms.txt` read that file from GitHub's
 `main` branch, so a preview shows the version on `main`, and edits appear after GitHub's cache
 refreshes. `vercel dev` ignores this choice by request type, so check it on a preview.
