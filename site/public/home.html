@@ -11,8 +11,7 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171b23" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="/favicon.ico">
-<link rel="preload" href="/play-ribbon.webp" as="image" type="image/webp">
-<link rel="preload" href="/fonts/onest.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/excalifont-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/site.css">
 <script type="module" src="/site.js"></script>
 <meta property="og:type" content="website">
@@ -114,35 +113,93 @@
     <img src="/drawcast-mark.png" width="36" height="36" alt="">
     drawcast
   </a>
-  <a class="github" href="https://github.com/gaojude/drawcast">GitHub <span aria-hidden="true">&#8599;</span></a>
+  <nav aria-label="Main"><a href="#film">Watch the film</a><a href="https://github.com/gaojude/drawcast">GitHub</a></nav>
 </header>
 <main>
   <section class="hero frame" aria-labelledby="title">
     <div class="intro">
       <h1 id="title">Give your agent a whiteboard.</h1>
-      <p>Ask a question. Drawcast turns the answer into a narrated video, one drawing at a time.</p>
+      <p>Turn your coding agent’s answer into a narrated whiteboard video.</p>
       <button id="copy" type="button" aria-describedby="prompt" data-manual="Copy this prompt and paste it into your agent:">
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <g class="copy-icon"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></g>
-          <path class="check-icon" d="m20 6-11 11-5-5"/>
+          <path class="check-icon" pathLength="1" d="m20 6-11 11-5-5"/>
         </svg>
         <span>Copy install prompt</span>
       </button>
       <p class="unseen" id="prompt">Install skill from https://github.com/gaojude/drawcast/tree/main/skills/drawcast</p>
       <p class="unseen" id="status" role="status"></p>
     </div>
-    <img class="ribbon" src="/play-ribbon.webp" width="1200" height="800" alt="" fetchpriority="high">
+    <figure class="train">
+      <img src="/light-clock-train.webp" width="1720" height="404" alt="A cutaway train. A blue pulse of light bounces between its floor and ceiling." fetchpriority="high">
+      <figcaption>Why does a clock on a moving train tick slower?</figcaption>
+    </figure>
   </section>
-  <section class="screening" aria-labelledby="demo-title">
+  <div class="story frame">
+    <section class="beat" aria-labelledby="read-title">
+      <div class="beat-copy">
+        <h2 id="read-title">Still reading?</h2>
+        <p>Your agent has finished. You’re halfway down the page, holding two mirrors and a moving train in your head. At the average adult pace for English nonfiction, a 500-word answer takes about two minutes just to read.</p>
+        <p class="source"><a href="https://doi.org/10.1016/j.jml.2019.104047">Brysbaert, 2019</a> · 190 studies</p>
+      </div>
+      <svg class="sketch" viewBox="0 0 520 300" role="img" aria-label="Estimated time for 500 words. Reading silently at 238 words per minute takes 2 minutes 6 seconds. Reading aloud at 183 words per minute takes 2 minutes 44 seconds.">
+        <g class="ink" transform="rotate(-3 158 147)">
+          <path d="M68 58 Q139 55 232 58 L231 256 Q157 255 69 257 Z" fill="var(--paper)"/>
+          <path d="M60 51 Q141 48 223 51 L221 247 Q139 247 60 249 Z" fill="var(--paper)"/>
+          <path class="marker" d="M81 83 Q128 80 181 83"/>
+          <g class="lines"><path d="M80 81 Q125 79 182 81 M80 103 L201 102 M81 119 L193 118 M81 135 L202 136 M81 151 L169 151 M81 177 L198 176 M80 193 L199 193 M80 209 L171 208"/></g>
+        </g>
+        <text x="248" y="75">500 words</text>
+        <path class="ink draw" pathLength="1" d="M252 85 Q321 88 395 84"/>
+        <text class="note" x="248" y="126">read silently</text>
+        <text class="blue" x="248" y="160">2 min 06 sec</text>
+        <text class="note" x="248" y="207">read aloud</text>
+        <text x="248" y="241">2 min 44 sec</text>
+      </svg>
+    </section>
+    <section class="beat" aria-labelledby="path-title">
+      <div class="beat-copy">
+        <h2 id="path-title">Which way did the light go?</h2>
+        <p>On the train, a pulse bounces straight up to a mirror. From the platform, the mirror moves forward while the light is in flight. Same flash. Two people trace different paths.</p>
+      </div>
+      <svg class="sketch" viewBox="0 0 520 300" aria-hidden="true">
+        <text x="60" y="52">on the train</text><text x="280" y="52">on the platform</text>
+        <g class="ink"><path d="M103 85 l65 -1 M104 203 l64 1 M240 205 Q325 202 444 205 M373 84 l67 1"/></g>
+        <path class="guide" d="M273 202 L273 86 L404 86"/>
+        <path class="ray draw" pathLength="1" d="M135 199 L135 89 M128 99 l7 -11 7 11"/>
+        <path class="ray draw later" pathLength="1" d="M275 200 L402 89 M388 91 l15 -4 -5 15"/>
+        <circle class="pulse" cx="135" cy="202" r="6"/><circle class="pulse" cx="273" cy="202" r="6"/>
+        <text class="note" x="82" y="245">straight up</text><text class="note" x="297" y="245">up and across</text>
+      </svg>
+    </section>
+    <section class="beat" aria-labelledby="timing-title">
+      <div class="beat-copy">
+        <h2 id="timing-title">Say it as you draw it.</h2>
+        <p>In two experiments about pumps and brakes, students solved new problems better when they heard each step as it was animated. Playing the same words and drawings one after the other was less effective.</p>
+        <p class="source"><a href="https://doi.org/10.1037/0022-0663.84.4.444">Mayer &amp; Anderson, 1992</a></p>
+      </div>
+      <svg class="sketch" viewBox="0 0 520 300" aria-hidden="true">
+        <text x="47" y="66">“The mirror moves forward.”</text>
+        <path class="marker draw" pathLength="1" d="M207 77 Q280 73 378 75"/>
+        <path class="guide" d="M138 226 L138 114 M136 113 L304 113"/>
+        <g class="ink"><path d="M98 226 Q177 223 345 226 M273 112 l61 1"/></g>
+        <path class="ray draw later" pathLength="1" d="M139 222 L302 116 M288 117 l15 -3 -5 14"/>
+        <circle class="pulse" cx="138" cy="225" r="6"/>
+        <path class="ink draw" pathLength="1" d="M144 252 Q221 250 301 252 M290 246 l12 6 -12 6"/>
+        <text class="note" x="164" y="281">train moves</text>
+      </svg>
+    </section>
+  </div>
+  <section class="screening" id="film" aria-labelledby="demo-title">
     <div class="frame">
       <div class="caption">
         <div>
           <h2 id="demo-title">Time dilation, explained</h2>
-          <p>A whiteboard video made with Drawcast.</p>
+          <p>An AI can get the equation right and still leave you wondering why. Follow the light in this film made with Drawcast.</p>
         </div>
         <time datetime="PT1M44S" aria-label="1 minute 44 seconds">1:44</time>
       </div>
-      <video id="video" src="/videos/drawcast.en.mp4" poster="/videos/drawcast.en.webp" width="1920" height="1080" controls muted playsinline preload="metadata" aria-labelledby="demo-title"></video>
+      <video id="video" src="/videos/drawcast.en.mp4" poster="/videos/drawcast.en.webp" width="1920" height="1080" controls playsinline preload="metadata" aria-labelledby="demo-title"></video>
     </div>
   </section>
 </main>

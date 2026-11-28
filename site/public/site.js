@@ -1,13 +1,42 @@
-// Starts the video without sound, unless the visitor prefers reduced motion, and copies the prompt.
-const video = document.getElementById("video");
 const button = document.getElementById("copy");
 const prompt = document.getElementById("prompt").textContent;
 const status = document.getElementById("status");
 
-if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-  video.muted = true;
-  video.play().catch(() => {}); // the browser said no, so the controls are there to start it
+const story = document.querySelector(".story");
+const steps = [...story.querySelectorAll(".beat-copy")];
+steps.forEach((step, index) => step.parentElement.style.setProperty("--step", index + 1));
+story.classList.add("guided");
+
+// The paragraph nearest the viewport center owns the drawing, in either scroll direction.
+let current = null;
+let scheduled = false;
+function updateDrawing() {
+  scheduled = false;
+  const center = window.innerHeight / 2;
+  let nearest = steps[0];
+  let distance = Infinity;
+  for (const step of steps) {
+    const box = step.getBoundingClientRect();
+    const offset = Math.abs(box.top + box.height / 2 - center);
+    if (offset < distance) {
+      distance = offset;
+      nearest = step;
+    }
+  }
+  if (nearest === current) return;
+  current?.parentElement.classList.remove("current");
+  nearest.parentElement.classList.add("current");
+  current = nearest;
 }
+function scheduleDrawing() {
+  if (scheduled) return;
+  scheduled = true;
+  requestAnimationFrame(updateDrawing);
+}
+updateDrawing();
+window.addEventListener("scroll", scheduleDrawing, { passive: true });
+window.addEventListener("resize", scheduleDrawing);
+document.fonts.ready.then(scheduleDrawing);
 
 const label = button.querySelector("span");
 const idleLabel = label.textContent;
