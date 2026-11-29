@@ -34,6 +34,32 @@ directory and `main` as its production branch. It serves `site/public` without a
 together, along with `sitemap.xml` when a video or address changes. The design rules are in
 `site/public/design.md`.
 
+### Add an example
+
+`examples.html` is the English list, served at `/examples`. `examples.zh.html` is the Chinese
+list, served at `/zh/examples`. The newest example comes first.
+
+1. Give the video a white background, so it blends in with the page. Pick a short name, such as
+   `my-video`, and save a smaller copy and its cover in `site/public/videos`. A Drawcast video's
+   first frame is its cover:
+
+   ```sh
+   ffmpeg -i video.mp4 -c:v libx264 -preset slow -crf 24 -tune animation -g 300 \
+     -pix_fmt yuv420p -c:a aac -b:a 80k -ac 1 -map_metadata -1 -movflags +faststart \
+     site/public/videos/my-video.mp4
+   ffmpeg -i video.mp4 -frames:v 1 -c:v libwebp -quality 85 site/public/videos/my-video.webp
+   ```
+
+2. In both files, copy the first `<li>` in the main list and paste it above the original. In the
+   copy, change the name everywhere it appears, then the title, date, length (as the player shows
+   it), credits and sources.
+3. In `sitemap.xml`, copy the first `<video:video>` under `/examples`, paste it above the original
+   and update the copy. Then update `lastmod` for both examples pages.
+
+Every video stays in Git's history, even after it's deleted, so keep the files small.
+
+### How drawcast.me is served
+
 At `/`, browsers and search engines get the English page. Requests that prefer Markdown or plain
 text, or don't ask for HTML, get `llms.txt`. `/` and `/llms.txt` read that file from GitHub's
 `main` branch, so a preview shows the version on `main`, and edits appear after GitHub's cache

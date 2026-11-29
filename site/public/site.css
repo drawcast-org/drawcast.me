@@ -1,4 +1,4 @@
-/* Drawcast: a logo, a GitHub link, a video, a language switch and one button. The rules are in /design.md. */
+/* Drawcast: a logo, two links, a video, a language switch and one button, plus a list of examples. The rules are in /design.md. */
 @font-face { font-family: "Sansita"; font-weight: 800; font-display: swap; src: url("/fonts/sansita-800.woff2") format("woff2"); }
 @font-face { font-family: "Onest"; font-weight: 100 900; font-display: swap; src: url("/fonts/onest.woff2") format("woff2"); }
 
@@ -26,11 +26,27 @@ header a { display: inline-flex; align-items: center; min-height: 44px; color: i
 header a:active { opacity: 0.75; }
 .logo { gap: 10px; font: 800 1.5rem/1 "Sansita", "Trebuchet MS", sans-serif; text-decoration: none; }
 .logo svg { width: 30px; height: 26px; fill: var(--gold); stroke: var(--horn); stroke-width: 1.25; stroke-linejoin: round; overflow: visible; }
-.github { text-decoration-thickness: 1.5px; text-underline-offset: 0.25em; }
-.github:hover { text-decoration-thickness: 3px; }
+.links { display: flex; gap: clamp(12px, 2.2vw, 24px); }
+.links a { text-decoration-thickness: 1.5px; text-underline-offset: 0.25em; }
+.links a:hover { text-decoration-thickness: 3px; }
+.links a[aria-current] { text-decoration: none; }
 
 main { display: grid; place-items: center; min-height: 0; container-type: size; }
 video { display: block; width: min(100cqw, 177.777cqh); height: auto; aspect-ratio: 16 / 9; background: var(--board); }
+
+/* The examples page scrolls. It's a plain list of videos, newest first. */
+.examples { display: block; height: auto; }
+.examples main { display: block; max-width: 1024px; margin: 0 auto; padding: 8px clamp(16px, 2.2vw, 32px) 32px; container-type: normal; }
+.examples main > ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 64px; margin: 0; padding: 0; list-style: none; }
+.examples main > ol > li { scroll-margin-top: 16px; }
+.examples main a { color: inherit; text-underline-offset: 0.25em; }
+.examples video { width: 100%; }
+.examples h2 { margin: 16px 0 6px; font: inherit; font-size: 1.25rem; text-wrap: balance; }
+.examples h2 a { text-decoration: none; }
+.examples h2 a:hover { text-decoration: underline; text-decoration-thickness: 1.5px; }
+.examples p { margin: 0; font-weight: 400; }
+.examples summary { width: fit-content; padding: 12px 0; cursor: pointer; }
+.examples details ol { margin: 0; padding-left: 1.5em; font-weight: 400; line-height: 1.75; }
 
 footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 16px; padding: 12px 16px max(16px, env(safe-area-inset-bottom)); }
 nav { display: flex; border: 2px solid var(--horn); border-radius: 12px; overflow: clip; }
@@ -48,6 +64,9 @@ button:active { background: var(--gold-press); transform: translateY(1px); }
   footer { flex-direction: column-reverse; align-items: stretch; }
   nav a { flex: 1; }
   button { width: 100%; }
+}
+@media (max-width: 359px) {
+  header, .links { gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   button { transition: none; }

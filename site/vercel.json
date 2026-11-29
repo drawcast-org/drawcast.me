@@ -54,6 +54,14 @@
     {
       "source": "/zh",
       "destination": "/zh.html"
+    },
+    {
+      "source": "/examples",
+      "destination": "/examples.html"
+    },
+    {
+      "source": "/zh/examples",
+      "destination": "/examples.zh.html"
     }
   ]
 }
