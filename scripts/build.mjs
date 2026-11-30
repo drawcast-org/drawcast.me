@@ -1,5 +1,5 @@
 // Builds dist/: the CLI (Node) and the player page with Excalidraw and its fonts (browser).
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -19,6 +19,21 @@ const oneMathFont = {
     b.onResolve({ filter: /^#default-font\// }, (args) =>
       b.resolve(args.path.replace("#default-font/", "@mathjax/mathjax-tex-font/mjs/"), { kind: args.kind, resolveDir: root }),
     );
+  },
+};
+
+// Excalidraw's npm build inlines every variable of excalidraw.com's own environment, including the Firebase
+// web config of its collaboration rooms. The library never reads that config, but its Google API key would
+// ride along in every browser bundle and every page made from one, where secret scanners flag it.
+const firebaseConfig = /VITE_APP_FIREBASE_CONFIG:(["'`])\{.*?\}\1/g;
+const noFirebaseConfig = {
+  name: "no-firebase-config",
+  setup(b) {
+    b.onLoad({ filter: /[\\/]@excalidraw[\\/]excalidraw[\\/]dist[\\/].*\.js$/ }, async (args) => {
+      const contents = await readFile(args.path, "utf8");
+      if (!contents.includes("VITE_APP_FIREBASE_CONFIG")) return undefined;
+      return { contents: contents.replace(firebaseConfig, 'VITE_APP_FIREBASE_CONFIG:"{}"'), loader: "js" };
+    });
   },
 };
 
@@ -46,6 +61,7 @@ await build({
   minify: true,
   define: { "process.env.NODE_ENV": '"production"', "process.env.IS_PREACT": '"false"' },
   loader: { ".woff2": "file" },
+  plugins: [noFirebaseConfig],
   logLevel: "warning",
 });
 
@@ -65,3 +81,12 @@ await writeFile(
 <script type="module" src="/main.js"></script>
 `,
 );
+
+// Nothing that looks like a Google API key may reach dist/: it is published to npm and inlined into pages.
+const googleApiKey = /AIza[0-9A-Za-z_-]{35}/;
+for (const file of await readdir(dist, { recursive: true })) {
+  if (!/\.(js|html|css|json)$/.test(file)) continue;
+  if (googleApiKey.test(await readFile(path.join(dist, file), "utf8"))) {
+    throw new Error(`dist/${file} contains a Google API key; strip it from the bundle (see noFirebaseConfig).`);
+  }
+}
