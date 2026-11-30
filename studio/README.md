@@ -19,7 +19,7 @@ export ANTHROPIC_API_KEY=...        # Claude API key from platform.claude.com
 export ELEVENLABS_API_KEY=...       # only for --voice eleven outside the cloud environment
 ```
 
-In a Claude Code cloud session, network secrets can't hold a Claude API key. Add `ANTHROPIC_API_KEY` as an environment variable in the environment's settings, then start a new session. The ElevenLabs key is already injected by the environment's proxy.
+In a Claude Code cloud environment, add the key as the environment variable `DRAWCAST_STUDIO_API_KEY` in the environment's settings, then start a new session. Sessions there never see `ANTHROPIC_API_KEY`, and network secrets can't hold a Claude API key. The ElevenLabs key is already injected by the environment's proxy.
 
 ## Make a video
 

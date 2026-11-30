@@ -90,9 +90,12 @@ let client;
 
 // One Claude call: a cached system prompt and one user message. Returns the reply text.
 export async function ask(ledger, step, cfg, system, content) {
-  if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN)
-    throw new Error("Set ANTHROPIC_API_KEY to call Claude (see README.md).");
-  client ??= new Anthropic();
+  // Claude Code cloud sessions withhold ANTHROPIC_API_KEY from commands, so the key can also come in
+  // under its own name.
+  const apiKey = process.env.DRAWCAST_STUDIO_API_KEY || process.env.ANTHROPIC_API_KEY;
+  if (!apiKey && !process.env.ANTHROPIC_AUTH_TOKEN)
+    throw new Error("Set DRAWCAST_STUDIO_API_KEY or ANTHROPIC_API_KEY to call Claude (see README.md).");
+  client ??= new Anthropic(apiKey ? { apiKey } : {});
   const started = Date.now();
   const msg = await client.messages
     .stream({
