@@ -1,0 +1,2043 @@
+{
+ "drawcast": 1,
+ "title": "Make your AI draw",
+ "steps": [
+  {
+   "say": "You ask your AI one question. It answers with twelve hundred words. You'll read about two hundred and forty of them.",
+   "do": [
+    {
+     "at": "question",
+     "add": {
+      "id": "q1",
+      "type": "rectangle",
+      "x": 330,
+      "y": 36,
+      "width": 470,
+      "height": 70,
+      "label": "Why do my users get logged out?",
+      "color": "blue",
+      "fontSize": 24
+     }
+    },
+    {
+     "at": "answers",
+     "duration": 0.3,
+     "add": [
+      {
+       "id": "reply",
+       "type": "rectangle",
+       "x": 80,
+       "y": 130,
+       "width": 720,
+       "height": 470,
+       "strokeColor": "#868e96",
+       "backgroundColor": "#f8f9fa"
+      },
+      {
+       "id": "reply_tag",
+       "type": "text",
+       "x": 84,
+       "y": 90,
+       "text": "AI",
+       "fontSize": 30,
+       "strokeColor": "#868e96"
+      }
+     ]
+    },
+    {
+     "duration": 0.04,
+     "add": [
+      {
+       "id": "a0",
+       "type": "line",
+       "points": [
+        [
+         110,
+         170
+        ],
+        [
+         190,
+         170
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b0",
+       "type": "line",
+       "points": [
+        [
+         202,
+         170
+        ],
+        [
+         770,
+         170
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "a1",
+       "type": "line",
+       "points": [
+        [
+         110,
+         200
+        ],
+        [
+         190,
+         200
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b1",
+       "type": "line",
+       "points": [
+        [
+         202,
+         200
+        ],
+        [
+         560,
+         200
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "a2",
+       "type": "line",
+       "points": [
+        [
+         110,
+         230
+        ],
+        [
+         190,
+         230
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b2",
+       "type": "line",
+       "points": [
+        [
+         202,
+         230
+        ],
+        [
+         740,
+         230
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "a3",
+       "type": "line",
+       "points": [
+        [
+         110,
+         260
+        ],
+        [
+         190,
+         260
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b3",
+       "type": "line",
+       "points": [
+        [
+         202,
+         260
+        ],
+        [
+         760,
+         260
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "a4",
+       "type": "line",
+       "points": [
+        [
+         110,
+         290
+        ],
+        [
+         190,
+         290
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b4",
+       "type": "line",
+       "points": [
+        [
+         202,
+         290
+        ],
+        [
+         700,
+         290
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "a5",
+       "type": "line",
+       "points": [
+        [
+         110,
+         320
+        ],
+        [
+         190,
+         320
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b5",
+       "type": "line",
+       "points": [
+        [
+         202,
+         320
+        ],
+        [
+         770,
+         320
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "a6",
+       "type": "line",
+       "points": [
+        [
+         110,
+         350
+        ],
+        [
+         190,
+         350
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b6",
+       "type": "line",
+       "points": [
+        [
+         202,
+         350
+        ],
+        [
+         720,
+         350
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "a7",
+       "type": "line",
+       "points": [
+        [
+         110,
+         380
+        ],
+        [
+         190,
+         380
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b7",
+       "type": "line",
+       "points": [
+        [
+         202,
+         380
+        ],
+        [
+         750,
+         380
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "a8",
+       "type": "line",
+       "points": [
+        [
+         110,
+         410
+        ],
+        [
+         190,
+         410
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b8",
+       "type": "line",
+       "points": [
+        [
+         202,
+         410
+        ],
+        [
+         690,
+         410
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "a9",
+       "type": "line",
+       "points": [
+        [
+         110,
+         440
+        ],
+        [
+         190,
+         440
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b9",
+       "type": "line",
+       "points": [
+        [
+         202,
+         440
+        ],
+        [
+         765,
+         440
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "a10",
+       "type": "line",
+       "points": [
+        [
+         110,
+         470
+        ],
+        [
+         190,
+         470
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b10",
+       "type": "line",
+       "points": [
+        [
+         202,
+         470
+        ],
+        [
+         735,
+         470
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "a11",
+       "type": "line",
+       "points": [
+        [
+         110,
+         500
+        ],
+        [
+         190,
+         500
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b11",
+       "type": "line",
+       "points": [
+        [
+         202,
+         500
+        ],
+        [
+         710,
+         500
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "a12",
+       "type": "line",
+       "points": [
+        [
+         110,
+         530
+        ],
+        [
+         190,
+         530
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b12",
+       "type": "line",
+       "points": [
+        [
+         202,
+         530
+        ],
+        [
+         770,
+         530
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "a13",
+       "type": "line",
+       "points": [
+        [
+         110,
+         560
+        ],
+        [
+         190,
+         560
+        ]
+       ],
+       "strokeColor": "#868e96"
+      },
+      {
+       "id": "b13",
+       "type": "line",
+       "points": [
+        [
+         202,
+         560
+        ],
+        [
+         600,
+         560
+        ]
+       ],
+       "strokeColor": "#868e96"
+      }
+     ]
+    },
+    {
+     "at": "twelve hundred",
+     "add": {
+      "id": "words",
+      "type": "text",
+      "x": 1020,
+      "y": 190,
+      "text": "1,200 words",
+      "fontSize": 36,
+      "textAlign": "center",
+      "strokeColor": "#1e1e1e"
+     }
+    },
+    {
+     "at": "read about",
+     "duration": 0.5,
+     "update": [
+      {
+       "id": [
+        "b2",
+        "b3",
+        "b4",
+        "b5",
+        "b6",
+        "b7",
+        "b8",
+        "b9",
+        "b10",
+        "b11",
+        "b12",
+        "b13"
+       ],
+       "opacity": 20
+      },
+      {
+       "id": [
+        "a0",
+        "b0",
+        "a1",
+        "b1",
+        "a2",
+        "a3",
+        "a4",
+        "a5",
+        "a6",
+        "a7",
+        "a8",
+        "a9",
+        "a10",
+        "a11",
+        "a12",
+        "a13"
+       ],
+       "strokeColor": "#e8590c",
+       "strokeWidth": 4
+      }
+     ]
+    },
+    {
+     "at": "two hundred and forty",
+     "add": {
+      "id": "read240",
+      "type": "text",
+      "x": 1020,
+      "y": 260,
+      "text": "≈ 240 read",
+      "fontSize": 44,
+      "textAlign": "center",
+      "strokeColor": "#e03131"
+     }
+    }
+   ],
+   "pause": 0.3
+  },
+  {
+   "say": "That's not a guess. Nielsen Norman Group found people read about twenty percent of the words on a web page. But you're still watching this, and no human drew a single line of it.",
+   "do": [
+    {
+     "at": "not a guess",
+     "pulse": "read240"
+    },
+    {
+     "at": "Nielsen Norman Group",
+     "add": {
+      "id": "nng",
+      "type": "rectangle",
+      "x": 880,
+      "y": 360,
+      "width": 280,
+      "height": 70,
+      "label": "Nielsen Norman Group",
+      "color": "violet",
+      "fontSize": 20
+     }
+    },
+    {
+     "at": "twenty percent",
+     "add": {
+      "id": "pct",
+      "type": "text",
+      "x": 1020,
+      "y": 455,
+      "text": "20%",
+      "fontSize": 72,
+      "textAlign": "center",
+      "strokeColor": "#e03131"
+     }
+    },
+    {
+     "at": "the words",
+     "point": "reply"
+    },
+    {
+     "at": "still watching",
+     "duration": 0.4,
+     "remove": [
+      "q1",
+      "reply",
+      "reply_tag",
+      "words",
+      "read240",
+      "nng",
+      "pct",
+      "a0",
+      "b0",
+      "a1",
+      "b1",
+      "a2",
+      "b2",
+      "a3",
+      "b3",
+      "a4",
+      "b4",
+      "a5",
+      "b5",
+      "a6",
+      "b6",
+      "a7",
+      "b7",
+      "a8",
+      "b8",
+      "a9",
+      "b9",
+      "a10",
+      "b10",
+      "a11",
+      "b11",
+      "a12",
+      "b12",
+      "a13",
+      "b13"
+     ]
+    },
+    {
+     "duration": 0.5,
+     "add": [
+      {
+       "id": "s2_screen",
+       "type": "rectangle",
+       "x": 440,
+       "y": 150,
+       "width": 400,
+       "height": 240,
+       "strokeColor": "#1e1e1e",
+       "backgroundColor": "#343a40"
+      },
+      {
+       "id": "s2_play",
+       "type": "line",
+       "points": [
+        [
+         610.0,
+         225.0
+        ],
+        [
+         610.0,
+         315.0
+        ],
+        [
+         690.0,
+         270.0
+        ]
+       ],
+       "closed": true,
+       "strokeColor": "#ffffff",
+       "backgroundColor": "#ffffff"
+      }
+     ]
+    },
+    {
+     "at": "no human",
+     "duration": 0.25,
+     "add": [
+      {
+       "id": "s2p_head",
+       "type": "ellipse",
+       "x": 185,
+       "y": 175,
+       "width": 50,
+       "height": 50
+      },
+      {
+       "id": "s2p_body",
+       "type": "line",
+       "points": [
+        [
+         210,
+         225
+        ],
+        [
+         210,
+         305
+        ]
+       ]
+      },
+      {
+       "id": "s2p_arms",
+       "type": "line",
+       "points": [
+        [
+         170,
+         250
+        ],
+        [
+         250,
+         250
+        ]
+       ]
+      },
+      {
+       "id": "s2p_legl",
+       "type": "line",
+       "points": [
+        [
+         210,
+         305
+        ],
+        [
+         180,
+         365
+        ]
+       ]
+      },
+      {
+       "id": "s2p_legr",
+       "type": "line",
+       "points": [
+        [
+         210,
+         305
+        ],
+        [
+         240,
+         365
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "duration": 0.25,
+     "add": [
+      {
+       "id": "s2p_x1",
+       "type": "line",
+       "points": [
+        [
+         145,
+         165
+        ],
+        [
+         275,
+         385
+        ]
+       ],
+       "strokeColor": "#e03131",
+       "strokeWidth": 4,
+       "roughness": 1
+      },
+      {
+       "id": "s2p_x2",
+       "type": "line",
+       "points": [
+        [
+         275,
+         165
+        ],
+        [
+         145,
+         385
+        ]
+       ],
+       "strokeColor": "#e03131",
+       "strokeWidth": 4,
+       "roughness": 1
+      }
+     ]
+    },
+    {
+     "at": "single line",
+     "add": {
+      "id": "s2_drawn",
+      "type": "text",
+      "x": 640,
+      "y": 420,
+      "text": "drawn by: ?",
+      "fontSize": 32,
+      "textAlign": "center",
+      "strokeColor": "#1e1e1e"
+     }
+    }
+   ],
+   "pause": 0.3
+  },
+  {
+   "say": "Picture it: eleven p.m., and your users keep getting logged out. The fix is on line thirty-seven, but you skimmed right past it.",
+   "do": [
+    {
+     "at": "Picture it",
+     "duration": 0.4,
+     "remove": [
+      "s2_screen",
+      "s2_play",
+      "s2p_head",
+      "s2p_body",
+      "s2p_arms",
+      "s2p_legl",
+      "s2p_legr",
+      "s2p_x1",
+      "s2p_x2",
+      "s2_drawn"
+     ]
+    },
+    {
+     "at": "eleven",
+     "duration": 0.3,
+     "add": [
+      {
+       "id": "clock",
+       "type": "ellipse",
+       "x": 100,
+       "y": 110,
+       "width": 200,
+       "height": 200,
+       "strokeColor": "#1e1e1e",
+       "backgroundColor": "#fff9db",
+       "strokeWidth": 4
+      },
+      {
+       "id": "hour",
+       "type": "image",
+       "x": 140.0,
+       "y": 150.0,
+       "width": 120.0,
+       "height": 120.0,
+       "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><line x1='50' y1='50' x2='50' y2='10' stroke='#1e1e1e' stroke-width='9' stroke-linecap='round'/><circle cx='50' cy='50' r='6' fill='#1e1e1e'/></svg>",
+       "angle": -0.5235987755982988
+      },
+      {
+       "id": "minute",
+       "type": "image",
+       "x": 115.0,
+       "y": 125.0,
+       "width": 170.0,
+       "height": 170.0,
+       "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><line x1='50' y1='50' x2='50' y2='6' stroke='#1e1e1e' stroke-width='3.5' stroke-linecap='round'/></svg>",
+       "angle": 0
+      }
+     ]
+    },
+    {
+     "add": {
+      "id": "clock_time",
+      "type": "text",
+      "x": 200.0,
+      "y": 330,
+      "text": "11:00 PM",
+      "fontSize": 32,
+      "textAlign": "center",
+      "strokeColor": "#1e1e1e"
+     }
+    },
+    {
+     "at": "users",
+     "duration": 0.2,
+     "add": [
+      {
+       "id": "u0",
+       "type": "ellipse",
+       "x": 102,
+       "y": 410,
+       "width": 50,
+       "height": 50,
+       "color": "blue"
+      },
+      {
+       "id": "u1",
+       "type": "ellipse",
+       "x": 172,
+       "y": 410,
+       "width": 50,
+       "height": 50,
+       "color": "blue"
+      },
+      {
+       "id": "u2",
+       "type": "ellipse",
+       "x": 242,
+       "y": 410,
+       "width": 50,
+       "height": 50,
+       "color": "blue"
+      }
+     ]
+    },
+    {
+     "at": "logged out",
+     "duration": 0.3,
+     "update": {
+      "id": [
+       "u0",
+       "u1",
+       "u2"
+      ],
+      "color": "red"
+     }
+    },
+    {
+     "add": {
+      "id": "logged_out",
+      "type": "text",
+      "x": 200,
+      "y": 485,
+      "text": "logged out",
+      "fontSize": 26,
+      "textAlign": "center",
+      "strokeColor": "#e03131"
+     }
+    },
+    {
+     "at": "The fix",
+     "duration": 0.3,
+     "add": {
+      "id": "box2",
+      "type": "rectangle",
+      "x": 460,
+      "y": 60,
+      "width": 740,
+      "height": 520,
+      "strokeColor": "#868e96",
+      "backgroundColor": "#f8f9fa"
+     }
+    },
+    {
+     "duration": 0.03,
+     "add": [
+      {
+       "id": "c0",
+       "type": "line",
+       "points": [
+        [
+         570,
+         100
+        ],
+        [
+         1150,
+         100
+        ]
+       ],
+       "strokeColor": "#868e96",
+       "opacity": 60
+      },
+      {
+       "id": "c1",
+       "type": "line",
+       "points": [
+        [
+         570,
+         140
+        ],
+        [
+         1080,
+         140
+        ]
+       ],
+       "strokeColor": "#868e96",
+       "opacity": 60
+      },
+      {
+       "id": "c2",
+       "type": "line",
+       "points": [
+        [
+         570,
+         180
+        ],
+        [
+         1120,
+         180
+        ]
+       ],
+       "strokeColor": "#868e96",
+       "opacity": 60
+      },
+      {
+       "id": "c3",
+       "type": "line",
+       "points": [
+        [
+         570,
+         220
+        ],
+        [
+         1000,
+         220
+        ]
+       ],
+       "strokeColor": "#868e96",
+       "opacity": 60
+      },
+      {
+       "id": "c4",
+       "type": "line",
+       "points": [
+        [
+         570,
+         260
+        ],
+        [
+         1140,
+         260
+        ]
+       ],
+       "strokeColor": "#868e96",
+       "opacity": 60
+      },
+      {
+       "id": "c5",
+       "type": "line",
+       "points": [
+        [
+         570,
+         300
+        ],
+        [
+         1060,
+         300
+        ]
+       ],
+       "strokeColor": "#868e96",
+       "opacity": 60
+      },
+      {
+       "id": "c7",
+       "type": "line",
+       "points": [
+        [
+         570,
+         380
+        ],
+        [
+         1110,
+         380
+        ]
+       ],
+       "strokeColor": "#868e96",
+       "opacity": 60
+      },
+      {
+       "id": "c8",
+       "type": "line",
+       "points": [
+        [
+         570,
+         420
+        ],
+        [
+         1030,
+         420
+        ]
+       ],
+       "strokeColor": "#868e96",
+       "opacity": 60
+      },
+      {
+       "id": "c9",
+       "type": "line",
+       "points": [
+        [
+         570,
+         460
+        ],
+        [
+         1150,
+         460
+        ]
+       ],
+       "strokeColor": "#868e96",
+       "opacity": 60
+      },
+      {
+       "id": "c10",
+       "type": "line",
+       "points": [
+        [
+         570,
+         500
+        ],
+        [
+         990,
+         500
+        ]
+       ],
+       "strokeColor": "#868e96",
+       "opacity": 60
+      },
+      {
+       "id": "c11",
+       "type": "line",
+       "points": [
+        [
+         570,
+         540
+        ],
+        [
+         1090,
+         540
+        ]
+       ],
+       "strokeColor": "#868e96",
+       "opacity": 60
+      },
+      {
+       "id": "line37",
+       "type": "text",
+       "x": 570,
+       "y": 328,
+       "text": "token expires in 15 min, never refreshed",
+       "fontSize": 22,
+       "fontFamily": "code",
+       "strokeColor": "#868e96"
+      }
+     ]
+    },
+    {
+     "at": "thirty-seven",
+     "duration": 0.3,
+     "update": {
+      "id": "line37",
+      "strokeColor": "#2f9e44"
+     }
+    },
+    {
+     "add": {
+      "id": "line37_no",
+      "type": "text",
+      "x": 470,
+      "y": 330,
+      "text": "line 37",
+      "fontSize": 16,
+      "strokeColor": "#2f9e44"
+     }
+    },
+    {
+     "at": "skimmed",
+     "duration": 0.6,
+     "add": {
+      "id": "skim",
+      "type": "arrow",
+      "from": [
+       570,
+       80
+      ],
+      "via": [
+       [
+        1150,
+        80
+       ],
+       [
+        548,
+        120
+       ],
+       [
+        548,
+        300
+       ]
+      ],
+      "to": [
+       548,
+       560
+      ],
+      "strokeColor": "#e8590c",
+      "strokeStyle": "dashed",
+      "strokeWidth": 2
+     }
+    },
+    {
+     "send": {
+      "along": "skim",
+      "color": "orange"
+     }
+    },
+    {
+     "at": "past it",
+     "duration": 0.4,
+     "update": {
+      "id": [
+       "line37",
+       "line37_no"
+      ],
+      "opacity": 30
+     }
+    }
+   ]
+  },
+  {
+   "say": "So now it's one a.m. You're still awake, and the fix was on your screen the whole time.",
+   "do": [
+    {
+     "at": "one",
+     "duration": 1.6,
+     "update": [
+      {
+       "id": "hour",
+       "angle": 0.5235987755982988
+      },
+      {
+       "id": "minute",
+       "angle": 12.566370614359172
+      }
+     ]
+    },
+    {
+     "at": "one",
+     "duration": 0,
+     "update": {
+      "id": "clock_time",
+      "text": "1:00 AM"
+     }
+    },
+    {
+     "at": "still awake",
+     "enter": "fade",
+     "duration": 0.4,
+     "add": {
+      "id": "mug",
+      "type": "image",
+      "x": 330,
+      "y": 230,
+      "width": 90,
+      "height": 105,
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 70'><path d='M18 20 q-5 -6 0 -12 M30 20 q-5 -6 0 -12' fill='none' stroke='#868e96' stroke-width='2.5' stroke-linecap='round'/><path d='M42 34 q13 0 13 10 q0 10 -13 10' fill='none' stroke='#1e1e1e' stroke-width='3'/><rect x='8' y='26' width='34' height='38' rx='5' fill='#ffc078' stroke='#1e1e1e' stroke-width='3'/></svg>"
+     }
+    },
+    {
+     "at": "still awake",
+     "pulse": "clock"
+    },
+    {
+     "at": "whole time",
+     "duration": 0.3,
+     "update": {
+      "id": [
+       "line37",
+       "line37_no"
+      ],
+      "opacity": 100
+     }
+    },
+    {
+     "pulse": "line37"
+    }
+   ],
+   "pause": 0.4
+  },
+  {
+   "say": "But what if your agent drew the answer instead? Your login token lives fifteen minutes, and nothing refreshes it. You'd spot the bug in five seconds.",
+   "do": [
+    {
+     "at": "But what if",
+     "duration": 0.4,
+     "remove": [
+      "clock",
+      "hour",
+      "minute",
+      "clock_time",
+      "logged_out",
+      "box2",
+      "line37",
+      "line37_no",
+      "skim",
+      "mug",
+      "u0",
+      "u1",
+      "u2",
+      "c0",
+      "c1",
+      "c2",
+      "c3",
+      "c4",
+      "c5",
+      "c7",
+      "c8",
+      "c9",
+      "c10",
+      "c11"
+     ]
+    },
+    {
+     "at": "drew the answer",
+     "add": {
+      "id": "q2",
+      "type": "rectangle",
+      "x": 405,
+      "y": 50,
+      "width": 470,
+      "height": 70,
+      "label": "Why do my users get logged out?",
+      "color": "blue",
+      "fontSize": 24
+     }
+    },
+    {
+     "at": "login",
+     "add": {
+      "id": "login",
+      "type": "rectangle",
+      "x": 80,
+      "y": 260,
+      "width": 170,
+      "height": 90,
+      "label": "login",
+      "color": "blue",
+      "fontSize": 28
+     }
+    },
+    {
+     "at": "token",
+     "add": {
+      "id": "token",
+      "type": "rectangle",
+      "x": 300,
+      "y": 265,
+      "width": 380,
+      "height": 80,
+      "label": "token",
+      "color": "green",
+      "fontSize": 28
+     }
+    },
+    {
+     "add": {
+      "id": "a_login",
+      "type": "arrow",
+      "from": "login",
+      "to": "token"
+     }
+    },
+    {
+     "at": "fifteen minutes",
+     "duration": 0.3,
+     "add": {
+      "id": "out",
+      "type": "rectangle",
+      "x": 860,
+      "y": 260,
+      "width": 230,
+      "height": 90,
+      "label": "logged out",
+      "color": "red",
+      "fontSize": 28
+     }
+    },
+    {
+     "add": {
+      "id": "a_out",
+      "type": "arrow",
+      "from": "token",
+      "to": "out",
+      "label": "15 min",
+      "fontSize": 22
+     }
+    },
+    {
+     "send": {
+      "along": "a_out",
+      "color": "red"
+     }
+    },
+    {
+     "at": "nothing refreshes",
+     "duration": 0.7,
+     "add": {
+      "id": "loop",
+      "type": "arrow",
+      "from": [
+       650,
+       262
+      ],
+      "via": [
+       [
+        660,
+        175
+       ],
+       [
+        330,
+        175
+       ]
+      ],
+      "to": [
+       330,
+       262
+      ],
+      "rounded": true,
+      "strokeColor": "#e03131",
+      "strokeStyle": "dashed",
+      "label": "no refresh",
+      "fontSize": 24
+     }
+    },
+    {
+     "at": "spot the bug",
+     "pulse": "out"
+    },
+    {
+     "at": "five seconds",
+     "add": {
+      "id": "five",
+      "type": "text",
+      "x": 640,
+      "y": 430,
+      "text": "✓ seen in 5 seconds",
+      "fontSize": 36,
+      "textAlign": "center",
+      "strokeColor": "#2f9e44"
+     }
+    }
+   ],
+   "pause": 0.5
+  },
+  {
+   "say": "That's Drawcast. Your coding agent writes a short script: what to say, and what to draw. Drawcast draws each shape the moment the voice names it, then exports an MP4.",
+   "do": [
+    {
+     "at": "That's Drawcast",
+     "duration": 0.4,
+     "remove": [
+      "q2",
+      "login",
+      "token",
+      "loop",
+      "out",
+      "a_login",
+      "a_out",
+      "five"
+     ]
+    },
+    {
+     "add": {
+      "id": "title",
+      "type": "text",
+      "x": 640,
+      "y": 50,
+      "text": "Drawcast",
+      "fontSize": 52,
+      "textAlign": "center",
+      "strokeColor": "#0c8599"
+     }
+    },
+    {
+     "at": "coding agent",
+     "add": {
+      "id": "agent",
+      "type": "rectangle",
+      "x": 50,
+      "y": 270,
+      "width": 200,
+      "height": 100,
+      "label": "coding agent",
+      "color": "violet",
+      "fontSize": 26
+     }
+    },
+    {
+     "at": "short script",
+     "duration": 0.3,
+     "add": [
+      {
+       "id": "card",
+       "type": "rectangle",
+       "x": 300,
+       "y": 220,
+       "width": 290,
+       "height": 200,
+       "strokeColor": "#868e96",
+       "backgroundColor": "#f8f9fa"
+      },
+      {
+       "id": "card_tag",
+       "type": "text",
+       "x": 320,
+       "y": 238,
+       "text": "script",
+       "fontSize": 18,
+       "strokeColor": "#868e96"
+      }
+     ]
+    },
+    {
+     "add": {
+      "id": "p1",
+      "type": "arrow",
+      "from": "agent",
+      "to": "card"
+     }
+    },
+    {
+     "send": {
+      "along": "p1",
+      "color": "violet"
+     }
+    },
+    {
+     "at": "what to say",
+     "add": {
+      "id": "say_line",
+      "type": "text",
+      "x": 320,
+      "y": 290,
+      "text": "\"say\": \"…\"",
+      "fontSize": 22,
+      "fontFamily": "code",
+      "strokeColor": "#1971c2"
+     }
+    },
+    {
+     "at": "what to draw",
+     "add": {
+      "id": "do_line",
+      "type": "text",
+      "x": 320,
+      "y": 345,
+      "text": "\"do\": [ □ → ]",
+      "fontSize": 22,
+      "fontFamily": "code",
+      "strokeColor": "#e8590c"
+     }
+    },
+    {
+     "at": "Drawcast draws",
+     "add": {
+      "id": "dc",
+      "type": "rectangle",
+      "x": 650,
+      "y": 270,
+      "width": 220,
+      "height": 100,
+      "label": "Drawcast",
+      "color": "teal",
+      "fontSize": 26
+     }
+    },
+    {
+     "add": {
+      "id": "p2",
+      "type": "arrow",
+      "from": "card",
+      "to": "dc"
+     }
+    },
+    {
+     "send": "p2"
+    },
+    {
+     "at": "each shape",
+     "add": {
+      "id": "shape",
+      "type": "rectangle",
+      "x": 665,
+      "y": 165,
+      "width": 55,
+      "height": 55,
+      "color": "orange"
+     }
+    },
+    {
+     "at": "voice",
+     "duration": 0.5,
+     "add": {
+      "id": "wave",
+      "type": "line",
+      "points": [
+       [
+        745,
+        192
+       ],
+       [
+        757,
+        172
+       ],
+       [
+        769,
+        212
+       ],
+       [
+        781,
+        162
+       ],
+       [
+        793,
+        222
+       ],
+       [
+        805,
+        172
+       ],
+       [
+        817,
+        207
+       ],
+       [
+        829,
+        182
+       ],
+       [
+        841,
+        197
+       ],
+       [
+        853,
+        192
+       ]
+      ],
+      "strokeColor": "#1971c2",
+      "roughness": 0
+     }
+    },
+    {
+     "at": "names it",
+     "pulse": [
+      "shape",
+      "wave"
+     ]
+    },
+    {
+     "at": "exports",
+     "duration": 0.4,
+     "add": [
+      {
+       "id": "mp4_screen",
+       "type": "rectangle",
+       "x": 930,
+       "y": 230,
+       "width": 300,
+       "height": 180,
+       "strokeColor": "#1e1e1e",
+       "backgroundColor": "#343a40"
+      },
+      {
+       "id": "mp4_play",
+       "type": "line",
+       "points": [
+        [
+         1050.0,
+         275.0
+        ],
+        [
+         1050.0,
+         365.0
+        ],
+        [
+         1130.0,
+         320.0
+        ]
+       ],
+       "closed": true,
+       "strokeColor": "#ffffff",
+       "backgroundColor": "#ffffff"
+      }
+     ]
+    },
+    {
+     "add": {
+      "id": "p3",
+      "type": "arrow",
+      "from": "dc",
+      "to": "mp4_screen"
+     }
+    },
+    {
+     "send": {
+      "along": "p3",
+      "color": "green"
+     }
+    },
+    {
+     "add": {
+      "id": "mp4_tag",
+      "type": "text",
+      "x": 1080,
+      "y": 430,
+      "text": "MP4",
+      "fontSize": 32,
+      "textAlign": "center",
+      "strokeColor": "#1e1e1e"
+     }
+    }
+   ],
+   "pause": 0.3
+  },
+  {
+   "say": "Which is why you're still watching. No human drew this video. A coding agent made it from the one prompt on screen.",
+   "do": [
+    {
+     "at": "Which is why",
+     "duration": 0.4,
+     "remove": [
+      "title",
+      "agent",
+      "card",
+      "card_tag",
+      "say_line",
+      "do_line",
+      "dc",
+      "shape",
+      "wave",
+      "mp4_tag",
+      "p1",
+      "p2",
+      "p3",
+      "mp4_screen",
+      "mp4_play"
+     ]
+    },
+    {
+     "duration": 0.5,
+     "add": [
+      {
+       "id": "s7_screen",
+       "type": "rectangle",
+       "x": 440,
+       "y": 190,
+       "width": 400,
+       "height": 240,
+       "strokeColor": "#1e1e1e",
+       "backgroundColor": "#343a40"
+      },
+      {
+       "id": "s7_play",
+       "type": "line",
+       "points": [
+        [
+         610.0,
+         265.0
+        ],
+        [
+         610.0,
+         355.0
+        ],
+        [
+         690.0,
+         310.0
+        ]
+       ],
+       "closed": true,
+       "strokeColor": "#ffffff",
+       "backgroundColor": "#ffffff"
+      }
+     ]
+    },
+    {
+     "add": {
+      "id": "s7_drawn",
+      "type": "text",
+      "x": 640,
+      "y": 455,
+      "text": "drawn by: ?",
+      "fontSize": 32,
+      "textAlign": "center",
+      "strokeColor": "#1e1e1e"
+     }
+    },
+    {
+     "at": "No human",
+     "duration": 0.25,
+     "add": [
+      {
+       "id": "s7p_head",
+       "type": "ellipse",
+       "x": 185,
+       "y": 215,
+       "width": 50,
+       "height": 50
+      },
+      {
+       "id": "s7p_body",
+       "type": "line",
+       "points": [
+        [
+         210,
+         265
+        ],
+        [
+         210,
+         345
+        ]
+       ]
+      },
+      {
+       "id": "s7p_arms",
+       "type": "line",
+       "points": [
+        [
+         170,
+         290
+        ],
+        [
+         250,
+         290
+        ]
+       ]
+      },
+      {
+       "id": "s7p_legl",
+       "type": "line",
+       "points": [
+        [
+         210,
+         345
+        ],
+        [
+         180,
+         405
+        ]
+       ]
+      },
+      {
+       "id": "s7p_legr",
+       "type": "line",
+       "points": [
+        [
+         210,
+         345
+        ],
+        [
+         240,
+         405
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "duration": 0.25,
+     "add": [
+      {
+       "id": "s7p_x1",
+       "type": "line",
+       "points": [
+        [
+         145,
+         205
+        ],
+        [
+         275,
+         425
+        ]
+       ],
+       "strokeColor": "#e03131",
+       "strokeWidth": 4,
+       "roughness": 1
+      },
+      {
+       "id": "s7p_x2",
+       "type": "line",
+       "points": [
+        [
+         275,
+         205
+        ],
+        [
+         145,
+         425
+        ]
+       ],
+       "strokeColor": "#e03131",
+       "strokeWidth": 4,
+       "roughness": 1
+      }
+     ]
+    },
+    {
+     "at": "coding agent",
+     "duration": 0,
+     "update": {
+      "id": "s7_drawn",
+      "text": "drawn by: a coding agent",
+      "strokeColor": "#6741d9"
+     }
+    },
+    {
+     "at": "coding agent",
+     "pulse": "s7_drawn"
+    },
+    {
+     "at": "one prompt",
+     "add": {
+      "id": "prompt",
+      "type": "rectangle",
+      "x": 200,
+      "y": 40,
+      "width": 880,
+      "height": 90,
+      "label": "“Open drawcast.me/llms.txt and make\na video about Drawcast.”",
+      "color": "blue",
+      "fontSize": 24
+     }
+    },
+    {
+     "add": {
+      "id": "a_prompt",
+      "type": "arrow",
+      "from": "prompt",
+      "to": "s7_screen"
+     }
+    },
+    {
+     "send": {
+      "along": "a_prompt",
+      "color": "blue"
+     }
+    },
+    {
+     "at": "on screen",
+     "pulse": "prompt"
+    }
+   ],
+   "pause": 0.4
+  },
+  {
+   "say": "A model writes faster than you can read. So stop making it write. Make it draw.",
+   "do": [
+    {
+     "at": "A model",
+     "duration": 0.3,
+     "remove": [
+      "s7_screen",
+      "s7_play",
+      "s7p_head",
+      "s7p_body",
+      "s7p_arms",
+      "s7p_legl",
+      "s7p_legr",
+      "s7p_x1",
+      "s7p_x2",
+      "s7_drawn",
+      "prompt",
+      "a_prompt"
+     ]
+    },
+    {
+     "at": "writes faster",
+     "add": {
+      "id": "bar_model_tag",
+      "type": "text",
+      "x": 100,
+      "y": 128,
+      "text": "model writes",
+      "fontSize": 26,
+      "strokeColor": "#1e1e1e"
+     }
+    },
+    {
+     "duration": 0.9,
+     "add": {
+      "id": "bar_model",
+      "type": "rectangle",
+      "x": 320,
+      "y": 120,
+      "width": 860,
+      "height": 44,
+      "color": "gray",
+      "rounded": false
+     }
+    },
+    {
+     "at": "you can read",
+     "add": {
+      "id": "bar_you_tag",
+      "type": "text",
+      "x": 100,
+      "y": 208,
+      "text": "you read",
+      "fontSize": 26,
+      "strokeColor": "#1e1e1e"
+     }
+    },
+    {
+     "duration": 0.5,
+     "add": {
+      "id": "bar_you",
+      "type": "rectangle",
+      "x": 320,
+      "y": 200,
+      "width": 170,
+      "height": 44,
+      "color": "orange",
+      "rounded": false
+     }
+    },
+    {
+     "at": "stop making it write",
+     "add": {
+      "id": "w_write",
+      "type": "text",
+      "x": 440,
+      "y": 300,
+      "text": "write",
+      "fontSize": 72,
+      "textAlign": "center",
+      "strokeColor": "#868e96"
+     }
+    },
+    {
+     "duration": 0.3,
+     "add": {
+      "id": "strike",
+      "type": "line",
+      "points": [
+       [
+        340,
+        352
+       ],
+       [
+        540,
+        336
+       ]
+      ],
+      "strokeColor": "#e03131",
+      "strokeWidth": 4
+     }
+    },
+    {
+     "at": "Make it draw",
+     "add": {
+      "id": "w_draw",
+      "type": "text",
+      "x": 840,
+      "y": 296,
+      "text": "draw",
+      "fontSize": 84,
+      "textAlign": "center",
+      "strokeColor": "#1971c2"
+     }
+    },
+    {
+     "add": {
+      "id": "url",
+      "type": "text",
+      "x": 640,
+      "y": 470,
+      "text": "drawcast.me",
+      "fontSize": 48,
+      "textAlign": "center",
+      "strokeColor": "#0c8599"
+     }
+    }
+   ],
+   "pause": 2.2
+  }
+ ]
+}
