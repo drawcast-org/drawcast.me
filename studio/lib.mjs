@@ -1,9 +1,9 @@
 // Shared code for make.mjs and eval.mjs: Claude calls that log their cost, the drawcast CLI,
 // ElevenLabs narration, and the pipeline that turns a question into a video.
-import Anthropic from "@anthropic-ai/sdk";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,13 +24,6 @@ export const STEPS = {
   judge: { model: "claude-sonnet-5-5", effort: "low", maxTokens: 4000 },
 };
 
-// US$ per million tokens. Cache writes are 5-minute writes (1.25 x input).
-const PRICES = {
-  "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
-  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
-  "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
-};
-
 // ElevenLabs credits per character, by model.
 const ELEVEN_RATE = { eleven_v4: 1, eleven_v4_turbo: 0.5 };
 
@@ -38,16 +31,15 @@ export class Ledger {
   calls = [];
   eleven = { characters: 0, credits: 0, cachedTakes: 0 };
 
-  add(step, model, usage, seconds) {
+  // cost: what the call's tokens cost at Claude API list prices, as Claude Code reports it.
+  add(step, model, usage, seconds, cost) {
     const u = {
       input: usage.input_tokens ?? 0,
       cacheWrite: usage.cache_creation_input_tokens ?? 0,
       cacheRead: usage.cache_read_input_tokens ?? 0,
       output: usage.output_tokens ?? 0,
     };
-    const p = PRICES[model];
-    const cost = p ? (u.input * p.input + u.cacheWrite * p.cacheWrite + u.cacheRead * p.cacheRead + u.output * p.output) / 1e6 : NaN;
-    const call = { step, model, ...u, seconds: Math.round(seconds), cost };
+    const call = { step, model, ...u, seconds: Math.round(seconds), cost: cost ?? NaN };
     this.calls.push(call);
     log(`${step}: ${model}, ${call.seconds} s, ${tokens(u)} tokens, ${usd(cost)}`);
   }
@@ -86,30 +78,46 @@ const usd = (n) => (Number.isNaN(n) ? "?" : `$${n.toFixed(3)}`);
 const tokens = (u) => (u.input + u.cacheWrite + u.cacheRead).toLocaleString("en-US") + " in / " + u.output.toLocaleString("en-US") + " out";
 export const log = (msg) => process.stderr.write(`[studio] ${msg}\n`);
 
-let client;
+const CLAUDE = process.env.CLAUDE_CLI || "claude";
 
-// One Claude call: a cached system prompt and one user message. Returns the reply text.
+// Settings of the Claude Code session that launched this script, if any; each call sets its own.
+const HOST_ONLY = ["CLAUDE_EFFORT", "MAX_THINKING_TOKENS", "CLAUDE_CODE_INCLUDE_PARTIAL_MESSAGES", "CLAUDE_CODE_TEE_SDK_STDOUT", "NODE_USE_ENV_PROXY"];
+
+// One Claude call: a system prompt and one user message, sent through the Claude Code CLI so it runs on
+// the account `claude` is signed in with (a Claude subscription needs no API key). No tools, settings,
+// MCP servers or saved session. Returns the reply text.
 export async function ask(ledger, step, cfg, system, content) {
-  // Claude Code cloud sessions withhold ANTHROPIC_API_KEY from commands, so the key can also come in
-  // under its own name.
-  const apiKey = process.env.DRAWCAST_STUDIO_API_KEY || process.env.ANTHROPIC_API_KEY;
-  if (!apiKey && !process.env.ANTHROPIC_AUTH_TOKEN)
-    throw new Error("Set DRAWCAST_STUDIO_API_KEY or ANTHROPIC_API_KEY to call Claude (see README.md).");
-  client ??= new Anthropic(apiKey ? { apiKey } : {});
-  const started = Date.now();
-  const msg = await client.messages
-    .stream({
-      model: cfg.model,
-      max_tokens: cfg.maxTokens,
-      ...(cfg.effort && { output_config: { effort: cfg.effort } }),
-      system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content }],
-    })
-    .finalMessage();
-  ledger.add(step, cfg.model, msg.usage, (Date.now() - started) / 1000);
-  if (msg.stop_reason === "refusal") throw new Error(`${step}: the model declined (${msg.stop_details?.explanation ?? "no details"})`);
-  if (msg.stop_reason === "max_tokens") throw new Error(`${step}: the reply hit max_tokens (${cfg.maxTokens})`);
-  return msg.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "studio-"));
+  try {
+    fs.writeFileSync(path.join(dir, "system.md"), system);
+    const blocks = typeof content === "string" ? [{ type: "text", text: content }] : content;
+    const input = `${JSON.stringify({ type: "user", message: { role: "user", content: blocks } })}\n`;
+    const args = [
+      "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+      "--model", cfg.model, ...(cfg.effort ? ["--effort", cfg.effort] : []),
+      "--system-prompt-file", path.join(dir, "system.md"),
+      "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
+    ];
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !HOST_ONLY.includes(k)));
+    env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(cfg.maxTokens);
+    const started = Date.now();
+    const r = spawnSync(CLAUDE, args, { cwd: dir, env, input, encoding: "utf8", maxBuffer: 256 << 20 });
+    if (r.error?.code === "ENOENT") throw new Error(`${step}: "${CLAUDE}" not found. Install Claude Code and sign in with \`claude\` (see README.md).`);
+    if (r.error) throw r.error;
+    const result = r.stdout
+      .split("\n")
+      .map((line) => { try { return JSON.parse(line); } catch { return null; } })
+      .findLast((e) => e?.type === "result");
+    if (!result) throw new Error(`${step}: claude exited with ${r.status} and no result:\n${(r.stderr || r.stdout).trim().slice(-2000)}`);
+    const models = Object.keys(result.modelUsage ?? {}).join("+") || cfg.model;
+    ledger.add(step, models, result.usage ?? {}, (Date.now() - started) / 1000, result.total_cost_usd);
+    if (result.stop_reason === "refusal") throw new Error(`${step}: the model declined (${result.result || "no details"})`);
+    if (result.stop_reason === "max_tokens") throw new Error(`${step}: the reply hit max_tokens (${cfg.maxTokens})`);
+    if (result.is_error) throw new Error(`${step}: ${result.result || result.subtype}`);
+    return result.result;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 export const prompt = (name) => fs.readFileSync(path.join(HERE, "prompts", `${name}.md`), "utf8");

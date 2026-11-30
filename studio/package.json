@@ -3,10 +3,9 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.14.0",
     "drawcast": "1.0.0"
   },
-  "description": "Make a narrated Drawcast video from a question with a few targeted Claude API calls, and report what each call cost.",
+  "description": "Make a narrated Drawcast video from a question with a few targeted Claude calls through the Claude Code CLI, and report what each call cost.",
   "scripts": {
     "make": "node make.mjs",
     "eval": "node eval.mjs"

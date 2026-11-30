@@ -1,6 +1,6 @@
 # drawcast studio
 
-Turns a question into a narrated Drawcast video with a few targeted Claude API calls, and prints the tokens and dollars each call cost. Plain Node (22.21 or later), no build step, two dependencies.
+Turns a question into a narrated Drawcast video with a few targeted Claude calls, and prints the tokens and dollars each call cost. Plain Node (22.21 or later), no build step, one dependency. Claude calls go through the Claude Code CLI, so they run on the account `claude` is signed in with, such as your Claude subscription.
 
 | Step | How | Model (default) |
 | --- | --- | --- |
@@ -15,11 +15,13 @@ Turns a question into a narrated Drawcast video with a few targeted Claude API c
 ```sh
 cd studio
 npm install
-export ANTHROPIC_API_KEY=...        # Claude API key from platform.claude.com
+claude                              # once, to sign in to Claude Code (skip if you already have)
 export ELEVENLABS_API_KEY=...       # only for --voice eleven outside the cloud environment
 ```
 
-In a Claude Code cloud environment, add the key as the environment variable `DRAWCAST_STUDIO_API_KEY` in the environment's settings, then start a new session. Sessions there never see `ANTHROPIC_API_KEY`, and network secrets can't hold a Claude API key. The ElevenLabs key is already injected by the environment's proxy.
+You don't need a Claude API key. Each call runs `claude -p` with the step's model, effort and system prompt, and with no tools, settings, MCP servers or saved session. Set `CLAUDE_CLI` if `claude` isn't on your `PATH`. In a Claude Code cloud session, `claude` is already signed in, and the environment's proxy adds the ElevenLabs key.
+
+The cost column is what each call's tokens would cost at Claude API list prices, as Claude Code reports it. On a subscription, the calls count against your plan's usage limits instead of being billed. Claude Code adds about 1,400 tokens of its own to each call and writes the prompt cache with a 1-hour lifetime.
 
 ## Make a video
 
