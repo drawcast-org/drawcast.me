@@ -66,7 +66,7 @@ function start(): (tex: string) => Formula {
     adaptor.setAttribute(svg, "width", String(Math.round(width * MATH_PIXELS_PER_EM)));
     adaptor.setAttribute(svg, "height", String(Math.round(height * MATH_PIXELS_PER_EM)));
     adaptor.setAttribute(svg, "preserveAspectRatio", "none");
-    return { svg: adaptor.outerHTML(svg), width, height };
+    return { svg: adaptor.serializeXML(svg), width, height };
   };
 }
 

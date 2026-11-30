@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { DOMParser, onWarningStopParsing } from "@xmldom/xmldom";
 import { typeset } from "../src/math/typeset.ts";
 
 test("a formula becomes a picture with a size in em", () => {
@@ -13,6 +14,18 @@ test("a formula becomes a picture with a size in em", () => {
   assert.match(svg, /<path /);
   assert.match(svg, /currentColor/);
   assert.doesNotMatch(svg, /<text/);
+});
+
+test("a formula with markup characters in it is still a well-formed SVG image", () => {
+  // The browser loads the picture as an image, which needs well-formed XML. MathJax keeps each part's
+  // LaTeX in an attribute, so a "<" there must be escaped or the whole formula is drawn as a broken image.
+  for (const tex of ["a < b", "a > b", "a \\& b", "\\text{a<b \\& \"c\"}", "\\Pr[\\text{fail}] < 2^{-174}"]) {
+    const { svg, width } = typeset(tex);
+    const root = new DOMParser({ onError: onWarningStopParsing }).parseFromString(svg, "image/svg+xml").documentElement;
+    assert.equal(root?.localName, "svg", tex);
+    assert.ok(width > 0.5, tex);
+  }
+  assert.equal(typeset("a < b").width, typeset("a \\lt b").width);
 });
 
 test("signs that only say a formula follows are dropped", () => {
