@@ -76,7 +76,7 @@ function imageSources(script: Script): Set<string> {
   return new Set(script.steps.flatMap((s) => s.do ?? []).flatMap((a) => a.add ? [a.add].flat() : []).map((el) => el.src).filter((s): s is string => !!s));
 }
 
-async function prepareOutputs(loaded: Loaded, outputs: string[], narrationInputs: string[] = []) {
+export async function prepareOutputs(loaded: Loaded, outputs: string[], narrationInputs: string[] = []) {
   const inputs = [loaded.sourceFile, ...Array.from(imageSources(loaded.script), (src) => path.resolve(loaded.baseDir, src))];
   await prepareOutputFiles([...inputs, ...narrationInputs], outputs, narrationInputs.length ? "input script, images and narration files" : "input script and its images");
 }
@@ -250,7 +250,7 @@ export async function renderVideo(loaded: Loaded, o: RenderOptions): Promise<{ d
 }
 
 /** Gaps and holds stay silent. Write each recorded step at its scheduled sample offset. */
-async function writeAudio(file: string, samples: number, starts: number[], clips: (Audio | null)[], signal?: AbortSignal) {
+export async function writeAudio(file: string, samples: number, starts: number[], clips: (Audio | null)[], signal?: AbortSignal) {
   const output = await open(file, "w");
   try {
     await output.truncate(samples * 2);

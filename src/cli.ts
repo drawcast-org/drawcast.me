@@ -5,6 +5,7 @@ import { cacheDir, packageRoot } from "./paths.ts";
 import { findBrowser } from "./render/browser.ts";
 import { findFfmpeg } from "./render/encode.ts";
 import { inspectVideo } from "./render/inspect.ts";
+import { renderPage } from "./render/page.ts";
 import { ScriptError, exportNarration, loadScript, parseSteps, renderSnapshot, renderVideo } from "./render/render.ts";
 
 const HELP = `drawcast: turn a narrated Excalidraw script into a video
@@ -14,12 +15,14 @@ Usage
   drawcast check <script>             find problems in a script without rendering it
   drawcast narration export <script>  write a sentence request for an external TTS provider
   drawcast snapshot <script>          save the canvas as a PNG, to look at the layout
-  drawcast render <script>            render the MP4 from the script and recorded audio
+  drawcast render <script>            render the MP4 from the script and recorded audio, or with
+                                      -o <file>.html an interactive page that plays the same board live
   drawcast inspect <video.mp4>        sample the encoded video to <video>.inspect.png
   drawcast setup                      download what rendering needs, and report what is installed
 
 Options
-  -o, --output <file>     where to write (default: the script's name with .mp4 or .png)
+  -o, --output <file>     where to write (default: the script's name with .mp4 or .png); render: a .html
+                          name writes a single-file page with the narration, step text and details
   --narration <file>      render, snapshot: use a narration result JSON and its recorded WAVs
   --no-captions           render, snapshot: leave the captions out
   --fps <n>               render: frames per second (default 30)
@@ -92,7 +95,7 @@ async function main(signal: AbortSignal): Promise<number> {
 
   switch (command) {
     case "guide": {
-      const topics = ["script", "pie", "plots", "math", "elements", "actions", "layout", "narration", "full"];
+      const topics = ["script", "pie", "plots", "math", "elements", "actions", "layout", "narration", "page", "full"];
       const requested = new Set(positionals.slice(1));
       for (const topic of requested) {
         if (!topics.includes(topic)) throw new Error(`Unknown guide topic "${topic}". Choose from ${topics.join(", ")}.`);
@@ -180,6 +183,16 @@ async function main(signal: AbortSignal): Promise<number> {
       }
       const output = values.output ?? withExtension(file, ".mp4");
       const started = performance.now();
+      const wall = (ms: number) => `${(ms / 1000).toFixed(3)} s`;
+      if (/\.html?$/i.test(output)) {
+        for (const option of ["fps", "width", "no-captions"] as const) {
+          if (values[option] !== undefined) throw new Error(`--${option} applies to a video; the page sizes the board to the reader's screen and shows captions on request.`);
+        }
+        const page = await renderPage(loaded, { output, narration: values.narration, signal, log });
+        const size = page.bytes >= 1e6 ? `${(page.bytes / 1e6).toFixed(1)} MB` : `${Math.round(page.bytes / 1e3)} kB`;
+        console.log(`${output} (${page.duration.toFixed(1)} s${page.voiced ? " narrated" : ", silent"}, ${size}, written in ${wall(performance.now() - started)})`);
+        return 0;
+      }
       const { duration } = await renderVideo(loaded, {
         output,
         width,
@@ -187,7 +200,6 @@ async function main(signal: AbortSignal): Promise<number> {
         ...renderOptions,
         log,
       });
-      const wall = (ms: number) => `${(ms / 1000).toFixed(3)} s`;
       const totalMs = performance.now() - started;
       console.log(`${output} (${duration.toFixed(1)} s, rendered in ${wall(totalMs)})`);
       return 0;

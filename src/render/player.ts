@@ -44,6 +44,12 @@ export interface Player {
   frame(t: number, bare?: boolean): Promise<Buffer | null>;
   /** PNG of the canvas once step `step` (1-based) is done, without pointer or captions; with `zone`, the captions' strip shaded. */
   stepFrame(step: number, zone?: boolean): Promise<Buffer>;
+  /** The same picture as a data URL of `type`, such as image/webp. */
+  stepImage(step: number, type: string): Promise<string>;
+  /** Loads the fonts these texts need in these families. */
+  probeFonts(texts: { family: string; text: string }[]): Promise<void>;
+  /** The font files the page has loaded so far, as paths inside the player folder (fonts/Family/file.woff2). */
+  fontFiles(): string[];
   /** PNG of several steps, each as it is done, in a grid of `columns`, each `tileWidth` pixels wide. */
   sheet(steps: number[], columns: number, tileWidth: number): Promise<Buffer>;
   /** The Excalidraw elements on the canvas at `t`. */
@@ -90,6 +96,11 @@ export async function openPlayer(request: PrepareRequest, log: (line: string) =>
     const page = await browser.newPage();
     const problems: string[] = [];
     page.on("pageerror", (e) => problems.push(String(e)));
+    const fonts = new Set<string>();
+    page.on("request", (r) => {
+      const name = decodeURIComponent(new URL(r.url()).pathname).replace(/^\/+/, "");
+      if (r.url().startsWith(server.url) && name.startsWith("fonts/")) fonts.add(name);
+    });
     await page.goto(server.url, { signal });
     await page.waitForFunction("typeof drawcast === 'object'", { timeout: 60_000, signal }).catch(() => {
       signal?.throwIfAborted();
@@ -104,6 +115,9 @@ export async function openPlayer(request: PrepareRequest, log: (line: string) =>
         return url === null ? null : png(url);
       },
       stepFrame: async (step, zone) => png(await page.evaluate((s, z) => drawcast.stepFrame(s, z), step, zone ?? false)),
+      stepImage: (step, type) => page.evaluate((s, t) => drawcast.stepFrame(s, false, t), step, type),
+      probeFonts: (texts) => page.evaluate((t) => drawcast.probeFonts(t), texts),
+      fontFiles: () => [...fonts].sort(),
       sheet: async (steps, columns, tileWidth) => png(await page.evaluate((s, c, w) => drawcast.sheet(s, c, w), steps, columns, tileWidth)),
       elements: (t) => page.evaluate((time) => drawcast.elements(time), t),
       scene: (t) => page.evaluate((time) => drawcast.scene(time), t),

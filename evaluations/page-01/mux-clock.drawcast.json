@@ -1,0 +1,541 @@
+{
+  "drawcast": 1,
+  "title": "Why FFmpeg 8 stretched every frame to 100 seconds",
+  "summary": "A reviewer's walkthrough of [PR #46](https://github.com/gaojude/drawcast/pull/46), which fixes [issue #45](https://github.com/gaojude/drawcast/issues/45). The narration gives the idea in about two minutes. The notes under each step carry the flags, the tick arithmetic, the cited lines at commit `fe56dab` and the measurements.",
+  "source": "https://github.com/gaojude/drawcast/blob/fe56dabcc125bf136890c34624c5f213d9e4e1c1",
+  "steps": [
+    {
+      "title": "The symptom",
+      "say": "A Drawcast video came out claiming to last ninety-two hours. The audio was fine at a hundred and eleven seconds, and every frame was there, but each one was stamped a hundred seconds after the last.",
+      "detail": "From the `ffprobe` output in [issue #45](https://github.com/gaojude/drawcast/issues/45), rendered with drawcast 0.7.0 and a system FFmpeg 8.1 on macOS:\n\n```text ffprobe lesson.mp4\nvideo: time_base=1/90000, duration=334100.000000, nb_frames=3341   # 100 s / frame\naudio: time_base=1/48000, duration=111.364000, nb_frames=5222\nformat duration: 334100.000000\n```\n\n| | Expected | Got |\n|---|--:|--:|\n| Frames | 3341 | 3341 |\n| Seconds per frame | 0.0333 | 100 |\n| Video duration | 111.4 s | 334,100 s (92.8 h) |\n\nThe render log was right (`Video: 111.4 s, 3341 frames`), so the script, the narration timing and the frame count were fine. Only the timestamps in the file were wrong.",
+      "do": [
+        {
+          "at": "Drawcast video",
+          "add": {
+            "id": "issue",
+            "type": "text",
+            "x": 80,
+            "y": 70,
+            "text": "issue #45 · drawcast 0.7.0 · system FFmpeg 8.1",
+            "fontSize": 22,
+            "fontFamily": "normal",
+            "strokeColor": "#495057",
+            "link": "https://github.com/gaojude/drawcast/issues/45",
+            "note": "Reported with a minimal reproduction: 10 frames at 30 fps came out as `duration=1000.000000`."
+          }
+        },
+        {
+          "at": "ninety-two hours",
+          "add": {
+            "id": "video",
+            "type": "rectangle",
+            "x": 80,
+            "y": 290,
+            "width": 1120,
+            "height": 70,
+            "label": "video track   334,100 s   = 3000 × the audio",
+            "color": "red",
+            "fontSize": 24,
+            "note": "`duration=334100.000000` for `nb_frames=3341`. 334,100 ÷ 3341 = 100 s per frame."
+          }
+        },
+        {
+          "at": "audio",
+          "add": {
+            "id": "audio",
+            "type": "rectangle",
+            "x": 80,
+            "y": 170,
+            "width": 370,
+            "height": 70,
+            "label": "audio   111.4 s",
+            "color": "blue",
+            "fontSize": 24,
+            "note": "`duration=111.364000`, 5222 AAC frames at 48 kHz. Correct."
+          }
+        },
+        {
+          "at": "every frame",
+          "add": {
+            "id": "frames",
+            "type": "text",
+            "x": 80,
+            "y": 410,
+            "text": "3341 frames · 30 fps · but 100 s apart",
+            "fontSize": 30
+          }
+        },
+        {
+          "at": "hundred seconds",
+          "pulse": "video"
+        }
+      ]
+    },
+    {
+      "title": "Where the timestamps come from",
+      "say": "The browser encodes each frame to H.264 and pipes the bytes into FFmpeg. That raw stream carries no timestamps, so FFmpeg has to give every frame its time before it writes the MP4.",
+      "detail": "WebCodecs encodes the frames in the page, in Annex B form so the stream carries its own parameter sets ([`src/player/main.ts:676`](https://github.com/gaojude/drawcast/blob/fe56dabcc125bf136890c34624c5f213d9e4e1c1/src/player/main.ts#L676)). The page stamps each `VideoFrame` with a rising timestamp, but those never leave the browser: only the H.264 bytes do.\n\n```ts src/player/main.ts:484-486\n  // the stream that leaves the page carries no times; these only have to rise, and the test card is -1\n  const period = 1e6 / encodeFps;\n  const picture = new VideoFrame(lane.surface.stage, { timestamp: Math.round((i + 1) * period), duration: Math.round(period) });\n```\n\nThe CLI writes the segments to FFmpeg's stdin as they arrive (`recordInBrowser`, `src/render/render.ts:142`). FFmpeg copies the video (`-c:v copy`) and muxes it with the narration, which is raw PCM in a temporary file. Copying means FFmpeg never decodes a frame, so the only timing the MP4 gets is what the command line and the bitstream filter give each packet.",
+      "do": [
+        {
+          "at": "browser",
+          "remove": [
+            "issue",
+            "video",
+            "audio",
+            "frames"
+          ]
+        },
+        {
+          "add": {
+            "id": "browser",
+            "type": "rectangle",
+            "x": 40,
+            "y": 170,
+            "width": 190,
+            "height": 100,
+            "label": "Browser encoder\nWebCodecs H.264",
+            "color": "blue",
+            "link": "https://github.com/gaojude/drawcast/blob/fe56dabcc125bf136890c34624c5f213d9e4e1c1/src/player/main.ts#L676",
+            "note": "`avc: { format: \"annexb\" }`: parameter sets travel in the stream, which is how FFmpeg reads H.264 from a pipe.",
+            "fontSize": 18
+          }
+        },
+        {
+          "at": "pipes the bytes",
+          "add": {
+            "id": "ffmpeg",
+            "type": "rectangle",
+            "x": 360,
+            "y": 110,
+            "width": 480,
+            "height": 340,
+            "color": "gray",
+            "backgroundColor": "#f8f9fa"
+          }
+        },
+        {
+          "add": {
+            "id": "ffmpeg-name",
+            "type": "text",
+            "x": 380,
+            "y": 120,
+            "text": "ffmpeg -f h264 -i pipe:0 -c:v copy",
+            "fontFamily": "code",
+            "fontSize": 16,
+            "strokeColor": "#495057"
+          }
+        },
+        {
+          "add": {
+            "id": "pipe",
+            "type": "arrow",
+            "from": "browser",
+            "to": "ffmpeg",
+            "label": "no PTS",
+            "note": "Annex B access units only. No container, no PTS, no DTS."
+          }
+        },
+        {
+          "at": "no timestamps",
+          "send": "pipe"
+        },
+        {
+          "at": "writes the MP4",
+          "add": {
+            "id": "mp4",
+            "type": "rectangle",
+            "x": 930,
+            "y": 230,
+            "width": 290,
+            "height": 100,
+            "label": "lesson.mp4",
+            "color": "gray",
+            "fontFamily": "code"
+          }
+        },
+        {
+          "add": {
+            "id": "mux",
+            "type": "arrow",
+            "from": "ffmpeg",
+            "to": "mp4"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Three clocks inside FFmpeg",
+      "say": "Three clocks are involved. The demuxer's clock comes from the r flag: thirty ticks a second. The setts filter and the MP4 track both count ninety thousand ticks a second.",
+      "detail": "Before the fix, from [`src/render/encode.ts`](https://github.com/gaojude/drawcast/blob/509a726299ee56b9e41c8163d60301fa55748693/src/render/encode.ts#L93-L106) at `509a726`:\n\n| Clock | Set by | Ticks per second |\n|---|---|--:|\n| Demuxer (input stream) | `-f h264 -r 30 -i pipe:0` | 30 |\n| Bitstream filter | `setts=time_base=1/90000:…` | 90,000 |\n| MP4 track | `-video_track_timescale 90000` | 90,000 |\n\nA packet's timestamp is only a count of ticks. It means something only together with a time base, and a packet that passes from one stage to the next can be read against a different one.",
+      "do": [
+        {
+          "at": "demuxer's clock",
+          "add": {
+            "id": "in",
+            "type": "rectangle",
+            "x": 385,
+            "y": 160,
+            "width": 430,
+            "height": 72,
+            "label": "demuxer   -r 30   tick 1/30 s",
+            "fontFamily": "code",
+            "fontSize": 18,
+            "color": "orange",
+            "link": "https://github.com/gaojude/drawcast/blob/509a726299ee56b9e41c8163d60301fa55748693/src/render/encode.ts#L102",
+            "note": "`\"-f\", \"h264\", \"-r\", String(o.fps), \"-i\", \"pipe:0\"`. On a raw stream, `-r` gives every frame a time; `-framerate` would time only the frames read while probing."
+          }
+        },
+        {
+          "at": "setts filter",
+          "add": {
+            "id": "filt",
+            "type": "rectangle",
+            "x": 385,
+            "y": 252,
+            "width": 430,
+            "height": 72,
+            "label": "setts   time_base 1/90000",
+            "fontFamily": "code",
+            "fontSize": 18,
+            "color": "violet",
+            "link": "https://github.com/gaojude/drawcast/blob/fe56dabcc125bf136890c34624c5f213d9e4e1c1/src/render/encode.ts#L97",
+            "note": "The `setts` bitstream filter rewrites each packet's PTS, DTS and duration from expressions in N, the packet number."
+          }
+        },
+        {
+          "at": "MP4 track",
+          "add": {
+            "id": "track",
+            "type": "rectangle",
+            "x": 385,
+            "y": 344,
+            "width": 430,
+            "height": 72,
+            "label": "MP4 track   timescale 90000",
+            "fontFamily": "code",
+            "fontSize": 18,
+            "color": "teal",
+            "link": "https://github.com/gaojude/drawcast/blob/fe56dabcc125bf136890c34624c5f213d9e4e1c1/src/render/encode.ts#L106",
+            "note": "`-video_track_timescale 90000` sets the `mdhd` timescale of the video track."
+          }
+        }
+      ]
+    },
+    {
+      "title": "The filter writes 90 kHz ticks",
+      "say": "The filter replaces each frame's time with its frame number, times ninety thousand, divided by the frame rate. At thirty frames a second, that is three thousand ticks per frame.",
+      "detail": "```ts src/render/encode.ts:94-97\n  const clock = 90000;\n  const timestamp = `round(N*${clock}/${o.fps})`;\n  const duration = `round((N+1)*${clock}/${o.fps})-${timestamp}`;\n  const filters = [`setts=time_base=1/${clock}:ts=${timestamp}:duration=${duration}`];\n```\n\nAt 30 fps the filter writes `pts = dts = 3000·N` and `duration = 3000` for every packet. The duration is computed as a difference of rounded times, so the rounding error never accumulates. At 29.97 fps the durations are 3003 ticks, with one 3004 every 333 frames (at N = 166, 499, 832, …), and every frame still starts at its exact rounded time.\n\nMeasured on this machine with the issue's reproduction (10 frames of `testsrc`, `ffprobe -show_entries packet=pts,duration`):\n\n```text\n0,3000\n3000,3000\n6000,3000\n…\n```",
+      "do": [
+        {
+          "at": "frame number",
+          "add": {
+            "id": "formula",
+            "type": "math",
+            "x": 40,
+            "y": 492,
+            "fontSize": 24,
+            "tex": "\\text{pts} = \\mathrm{round}\\!\\left(\\frac{90000\\,N}{30}\\right) = 3000\\,N",
+            "note": "The `ts` expression passed to `setts`, with `clock = 90000` and `fps = 30`."
+          }
+        },
+        {
+          "at": "three thousand ticks",
+          "add": [
+            {
+              "id": "p0",
+              "type": "rectangle",
+              "x": 420,
+              "y": 486,
+              "width": 100,
+              "height": 64,
+              "label": "N=0\npts 0",
+              "fontFamily": "code",
+              "fontSize": 15,
+              "color": "violet"
+            },
+            {
+              "id": "p1",
+              "type": "rectangle",
+              "x": 530,
+              "y": 486,
+              "width": 100,
+              "height": 64,
+              "label": "N=1\npts 3000",
+              "fontFamily": "code",
+              "fontSize": 15,
+              "color": "violet"
+            },
+            {
+              "id": "p2",
+              "type": "rectangle",
+              "x": 640,
+              "y": 486,
+              "width": 100,
+              "height": 64,
+              "label": "N=2\npts 6000",
+              "fontFamily": "code",
+              "fontSize": 15,
+              "color": "violet"
+            },
+            {
+              "id": "p3",
+              "type": "rectangle",
+              "x": 750,
+              "y": 486,
+              "width": 100,
+              "height": 64,
+              "label": "N=3\npts 9000",
+              "fontFamily": "code",
+              "fontSize": 15,
+              "color": "violet"
+            }
+          ],
+          "duration": 0.35
+        }
+      ]
+    },
+    {
+      "title": "FFmpeg 6 reads them on the track's clock",
+      "say": "FFmpeg six muxes those packets on the track's clock. Three thousand ticks of a ninety thousand tick clock is a thirtieth of a second, which is exactly right.",
+      "detail": "| Build | Clock the muxer reads the filtered packets on | 3000 ticks are |\n|---|---|--:|\n| FFmpeg 6.0 (`ffmpeg-static` 5.3, macOS arm64) | MP4 track, 1/90000 | 33.3 ms |\n\nThis is the PR author's finding, from the [PR description](https://github.com/gaojude/drawcast/pull/46). The old command line worked only because the track clock happened to equal the filter's clock. Neither build reads the packets on the filter's own `time_base`.",
+      "do": [
+        {
+          "at": "track's clock",
+          "pulse": "track"
+        },
+        {
+          "at": "thirtieth of a second",
+          "add": {
+            "id": "ok6",
+            "type": "text",
+            "x": 880,
+            "y": 392,
+            "text": "FFmpeg 6 reads the track clock\n3000 ÷ 90000 s = 33.3 ms  ✓",
+            "fontSize": 18,
+            "strokeColor": "#2f9e44",
+            "note": "Correct by coincidence: the track's timescale equals the filter's time base."
+          }
+        },
+        {
+          "add": {
+            "id": "read6",
+            "type": "arrow",
+            "from": "track",
+            "to": "ok6",
+            "color": "green"
+          }
+        }
+      ]
+    },
+    {
+      "title": "FFmpeg 8 reads them on the input clock",
+      "say": "FFmpeg eight muxes them on the input stream's clock instead. Now three thousand ticks at thirty ticks a second is a hundred seconds per frame.",
+      "detail": "| Build | Clock the muxer reads the filtered packets on | 3000 ticks are |\n|---|---|--:|\n| FFmpeg 8.1 (Homebrew, macOS arm64) | input stream, 1/30 from `-r 30` | 100 s |\n\nSo every frame lasts 3000 × (1/30 s) = 100 s, and 3341 frames last 334,100 s. That is the issue's number exactly, and the 3000× factor is 90000 ÷ 30.\n\nThe new assertion in the test fails this way on `main` with FFmpeg 8.1: at `--fps 2` each frame lasts 45000 ticks, read as 45000 × (1/2 s) = 22,500 s instead of 0.5 s.",
+      "do": [
+        {
+          "at": "input stream's clock",
+          "pulse": "in"
+        },
+        {
+          "at": "hundred seconds per frame",
+          "add": {
+            "id": "bad8",
+            "type": "text",
+            "x": 880,
+            "y": 70,
+            "text": "FFmpeg 8 reads the input clock\n3000 × 1/30 s = 100 s  ✗",
+            "fontSize": 18,
+            "strokeColor": "#e03131",
+            "note": "3341 frames × 100 s = 334,100 s, the duration in issue #45."
+          }
+        },
+        {
+          "add": {
+            "id": "read8",
+            "type": "arrow",
+            "from": "in",
+            "to": "bad8",
+            "color": "red"
+          }
+        },
+        {
+          "update": {
+            "id": "mp4",
+            "color": "red",
+            "label": "lesson.mp4\n92.8 hours"
+          }
+        }
+      ]
+    },
+    {
+      "title": "The fix: one clock everywhere",
+      "say": "The fix puts all three clocks on ninety thousand ticks a second. The r flag now only gives each packet a provisional time, the filter replaces it as before, and whichever clock a build reads, it gets the same answer.",
+      "detail": "```diff src/render/encode.ts:101-104\n-      // The stream carries no times. `-r` gives every frame one; `-framerate` would time only the frames\n-      // ffmpeg reads while working out what the stream is, and leave the rest a tick apart.\n-      \"-f\", \"h264\", \"-r\", String(o.fps), \"-i\", \"pipe:0\",\n+      // The stream carries no times. `-r` gives every frame one, on the shared clock; the filter then\n+      // replaces it with the frame's real time. (`-framerate` would time only the frames ffmpeg reads\n+      // while working out what the stream is.)\n+      \"-f\", \"h264\", \"-r\", String(clock), \"-i\", \"pipe:0\",\n```\n\nThe packets FFmpeg writes are unchanged from what 6.0 wrote before: same PTS, DTS, durations and track timescale. Only the input stream's time base moves, from 1/30 to 1/90000, so it can no longer disagree with the other two.\n\nThe filter's own expressions did not change. A frame rate that does not divide 90000, such as 29.97, still gets exact start times from `round(N·90000/fps)`.",
+      "do": [
+        {
+          "at": "all three clocks",
+          "update": [
+            {
+              "id": "in",
+              "label": "demuxer   -r 90000   tick 1/90000 s",
+              "color": "green"
+            },
+            {
+              "id": "filt",
+              "color": "green"
+            },
+            {
+              "id": "track",
+              "color": "green"
+            }
+          ]
+        },
+        {
+          "at": "replaces it",
+          "pulse": [
+            "p0",
+            "p1",
+            "p2",
+            "p3"
+          ]
+        },
+        {
+          "at": "same answer",
+          "update": [
+            {
+              "id": "bad8",
+              "text": "FFmpeg 8 reads the input clock\n3000 ÷ 90000 s = 33.3 ms  ✓",
+              "strokeColor": "#2f9e44"
+            },
+            {
+              "id": "read8",
+              "color": "green"
+            },
+            {
+              "id": "mp4",
+              "color": "green",
+              "label": "lesson.mp4\n111.4 s"
+            }
+          ],
+          "duration": 0.5
+        }
+      ]
+    },
+    {
+      "title": "How it was verified",
+      "say": "The test now checks that every decoded frame starts at its index over the frame rate and lasts one frame, through both encoders. It fails on the old command with FFmpeg eight, and passes on the new one with FFmpeg six, seven and eight.",
+      "detail": "```js test/cli.test.mjs:145-153\n    const shown = execFileSync(ffmpeg, [\"-v\", \"error\", \"-i\", output, \"-map\", \"0:v:0\", \"-fps_mode\", \"passthrough\", \"-f\", \"framemd5\", \"-\"], { encoding: \"utf8\" });\n    const [, numerator, denominator] = /^#tb 0: (\\d+)\\/(\\d+)/m.exec(shown);\n    const tick = Number(numerator) / Number(denominator);\n    const frames = shown.trim().split(/\\r?\\n/).filter((line) => !line.startsWith(\"#\"));\n    assert.ok(frames.length >= 2, `${encoder}: ${shown}`);\n    for (const [i, frame] of frames.entries()) {\n      const [, , pts, duration] = frame.split(\",\").map(Number);\n      assert.equal(pts * tick, i / 2, `${encoder} frame ${i}`);\n      assert.equal(duration * tick, 1 / 2, `${encoder} frame ${i}`);\n```\n\n| FFmpeg | Old command `-r 30` | New command `-r 90000` | Source |\n|---|---|---|---|\n| 6.0 (`ffmpeg-static` 5.3, macOS) | 33.3 ms per frame | 33.3 ms per frame | PR author |\n| 6.1.1 (Ubuntu) | 33.3 ms, pts 0, 3000, 6000 | identical packets; the test passes through both encoders | measured for this page |\n| 7.0.2 (`ffmpeg-static`, Linux) | 33.3 ms, pts 0, 3000, 6000 | identical packets; the test passes through both encoders | measured for this page |\n| 8.1 (Homebrew, macOS) | 100 s per frame | 33.3 ms per frame | PR author |\n\nThe PR lists FFmpeg 7.x as untested. The 6.1.1 and 7.0.2 rows were measured while writing this walkthrough: the issue's reproduction gave 10 frames, `duration=0.333333` and `time_base=1/90000` for both commands, and `node --test --test-name-pattern=\"silent script renders through either encoder\"` passed with `DRAWCAST_FFMPEG` set to each build. FFmpeg 8 was not run here; its rows come from the PR.",
+      "do": [
+        {
+          "at": "The test now checks",
+          "camera": {
+            "x": 0,
+            "y": 720,
+            "width": 1280
+          },
+          "duration": 0.9
+        },
+        {
+          "add": {
+            "id": "vtitle",
+            "type": "text",
+            "x": 80,
+            "y": 770,
+            "text": "frame i starts at i / fps and lasts 1 / fps",
+            "fontSize": 30,
+            "link": "https://github.com/gaojude/drawcast/blob/fe56dabcc125bf136890c34624c5f213d9e4e1c1/test/cli.test.mjs#L145-L153",
+            "note": "Decoded with `-fps_mode passthrough -f framemd5`, so FFmpeg cannot retime the frames while checking them."
+          }
+        },
+        {
+          "at": "fails on the old command",
+          "add": {
+            "id": "v8old",
+            "type": "rectangle",
+            "x": 80,
+            "y": 850,
+            "width": 540,
+            "height": 64,
+            "label": "FFmpeg 8.1 · old command   ✗ 22,500 s",
+            "fontFamily": "code",
+            "fontSize": 18,
+            "color": "red",
+            "note": "On `main`, the PR author's run: frame duration 22500 s instead of 0.5 s at `--fps 2`."
+          }
+        },
+        {
+          "at": "passes on the new one",
+          "add": [
+            {
+              "id": "v6",
+              "type": "rectangle",
+              "x": 660,
+              "y": 850,
+              "width": 540,
+              "height": 64,
+              "label": "FFmpeg 6.0 / 6.1 · new   ✓",
+              "fontFamily": "code",
+              "fontSize": 18,
+              "color": "green",
+              "note": "6.0 from the PR author; 6.1.1 measured for this page."
+            },
+            {
+              "id": "v7",
+              "type": "rectangle",
+              "x": 660,
+              "y": 934,
+              "width": 540,
+              "height": 64,
+              "label": "FFmpeg 7.0.2 · new   ✓  (not in the PR)",
+              "fontFamily": "code",
+              "fontSize": 18,
+              "color": "green",
+              "note": "Measured for this page. The PR description lists 7.x as untested."
+            },
+            {
+              "id": "v8",
+              "type": "rectangle",
+              "x": 660,
+              "y": 1018,
+              "width": 540,
+              "height": 64,
+              "label": "FFmpeg 8.1 · new   ✓",
+              "fontFamily": "code",
+              "fontSize": 18,
+              "color": "green",
+              "note": "The PR author's run on Homebrew FFmpeg 8.1."
+            }
+          ],
+          "duration": 0.4
+        }
+      ]
+    },
+    {
+      "title": "What the PR leaves out",
+      "say": "One test still fails with FFmpeg eight, and it fails the same way before the fix: a sampled pixel is off by one level in colour conversion. It has nothing to do with timestamps, so it stays out of this change.",
+      "detail": "From the PR description: in *inspect samples the encoded video in display order and extracts the frame visible at --at*, a sampled pixel is `0xac` where the test expects `0xab`.\n\n| Suite | Pass | Fail | Skipped |\n|---|--:|--:|--:|\n| FFmpeg 6.0 | 113 | 0 | 2 |\n| FFmpeg 8.1 | 112 | 1 | 2 |\n\nA follow-up could compare that pixel with a tolerance of one level, as the encoder checks in the page already do for colour (`COLOUR_LIMIT`, `src/player/main.ts:533`).",
+      "do": [
+        {
+          "at": "One test still fails",
+          "add": {
+            "id": "left",
+            "type": "rectangle",
+            "x": 80,
+            "y": 950,
+            "width": 540,
+            "height": 132,
+            "label": "inspect test on FFmpeg 8.1\npixel 0xac, expected 0xab\nalso fails before the fix",
+            "fontFamily": "code",
+            "fontSize": 17,
+            "color": "yellow",
+            "note": "Colour conversion differs by one level. Unrelated to timestamps; left out of PR #46."
+          }
+        },
+        {
+          "at": "nothing to do with timestamps",
+          "point": "left"
+        }
+      ]
+    }
+  ]
+}

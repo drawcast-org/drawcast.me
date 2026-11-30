@@ -7,6 +7,7 @@
  */
 import { type Action, type CameraSpec, type ColorName, DEFAULT_CANVAS, type ElementSpec, type Enter, imageKey, PALETTE, type Point, type Script, type StepAudio, type TextAlign, type UpdateSpec, alignOffset } from "../shared/types.ts";
 import { findPhrase, tokens } from "../shared/text.ts";
+export { actionIds } from "../shared/actions.ts";
 import * as E from "./elements.ts";
 import { axesImageKey, axesLayout } from "../shared/axes.ts";
 import type { El, Rect } from "./elements.ts";
@@ -102,7 +103,19 @@ export interface Schedule {
    * which may run on into the next step. `frameAt(stepDone[i], i)` is the canvas as step i finishes.
    */
   stepDone: number[];
+  /** Every action, in script order: when it is cued, when it is over, and the token its `at` phrase matched. */
+  cues: Cue[];
   duration: number;
+}
+
+export interface Cue {
+  /** 0-based step and action index within the step */
+  step: number;
+  action: number;
+  t0: number;
+  t1: number;
+  /** index into the step's spoken tokens where the `at` phrase was found, or null */
+  token: number | null;
 }
 
 export interface Timeline {
@@ -743,6 +756,7 @@ export function timeline(script: Script, images: Map<string, ImageInfo>, formula
   const stepStarts: number[] = [];
   const stepEnds: number[] = [];
   const stepDone: number[] = [];
+  const cues: Cue[] = [];
   const captions: { t0: number; t1: number; text: string }[] = [];
   let free = LEAD_IN; // when the next step may start speaking
   let busy = 0; // when the last animation ends
@@ -757,17 +771,19 @@ export function timeline(script: Script, images: Map<string, ImageInfo>, formula
 
     let next = start; // where an action without `at` starts
     let from = 0;
-    for (const action of step.do ?? []) {
+    for (const [index, action] of (step.do ?? []).entries()) {
       let t0 = next;
+      let token: number | null = null;
       if (typeof action.at === "number") t0 = start + action.at;
       else if (typeof action.at === "string" && voice) {
         const hit = spokenAt(action.at, voice, from);
         if (hit) {
           t0 = start + hit.t;
-          from = hit.index;
+          from = token = hit.index;
         }
       }
       next = b.run(action, t0);
+      cues.push({ step: b.step, action: index, t0, t1: next, token });
       busy = Math.max(busy, next);
       done = Math.max(done, next + (action.point !== undefined || action.send !== undefined ? POINTER_TRAIL : 0));
     }
@@ -820,5 +836,5 @@ export function timeline(script: Script, images: Map<string, ImageInfo>, formula
     };
   };
 
-  return { schedule: { duration, stepStarts, stepEnds, stepDone }, frameAt };
+  return { schedule: { duration, stepStarts, stepEnds, stepDone, cues }, frameAt };
 }

@@ -43,3 +43,9 @@ Seven fresh authors worked from `ccd6625` on main and then from each preceding P
 | [15 · Reviewing the reveals](run-15/trace.md) | 114.216 s | 6.811 s | Choose one encoded motion sheet to check both the reveals and the ending. [Walkthrough](run-15/walkthrough.mp4) |
 | [16 · From bin to shelf](run-16/trace.md) | 146.951 s | 6.945 s + 2.811 s | Embed illustrated moving objects in the script and see sampled movements alongside their arrivals. [Walkthrough](run-16/walkthrough.mp4) |
 | [17 · The missing cart](run-17/trace.md) | 120.089 s | 6.162 s + 2.604 s | Preserve inline SVG artwork when its intrinsic size comes from its viewBox. [Walkthrough](run-17/walkthrough.mp4) |
+
+## Interactive page trials
+
+| Trial | Page written in | Outcome |
+| --- | ---: | --- |
+| [Page 1 · A pull request walkthrough](page-01/README.md) | 2.8 s | A 113 s narrated review of PR #46 with cited code, measured results and element links. Fixed a board that scrolled away, code that widened the page, and failing emoji font loads. [Page](page-01/mux-clock.html) |

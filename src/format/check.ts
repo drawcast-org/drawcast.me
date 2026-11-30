@@ -233,9 +233,22 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
 
   if (!isObject(input)) return { errors: ["The file must hold a JSON object."], warnings };
   const script = input as Partial<Script> & Record<string, unknown>;
-  unknownKeys("script", script, ["drawcast", "title", "canvas", "captions", "cover", "steps"]);
+  unknownKeys("script", script, ["drawcast", "title", "summary", "source", "canvas", "captions", "cover", "steps"]);
   if (script.drawcast !== 1) fail("script", `"drawcast" must be 1, the version of the format (got ${quote(script.drawcast)}).`);
   if (script.title !== undefined && typeof script.title !== "string") fail("script", `"title" must be text.`);
+  const stepCount = Array.isArray(script.steps) ? script.steps.length : 0;
+  /** Markdown for the page: links to other steps must name one that exists. */
+  const markdown = (where: string, name: string, value: unknown) => {
+    if (value === undefined) return;
+    if (typeof value !== "string" || !value.trim()) return fail(where, `${quote(name)} must be Markdown text.`);
+    for (const [, n] of value.matchAll(/\]\(#step-(\d+)\)/g)) {
+      if (Number(n) < 1 || Number(n) > stepCount) fail(where, `${quote(name)} links to #step-${n}, but the script has ${stepCount} step${stepCount === 1 ? "" : "s"}.`);
+    }
+  };
+  markdown("script", "summary", script.summary);
+  if (script.source !== undefined && !(typeof script.source === "string" && /^https?:\/\/\S+$/.test(script.source))) {
+    fail("script", `"source" must be an http(s) URL that file paths in code blocks are appended to, like "https://github.com/owner/repo/blob/<commit>".`);
+  }
   if (script.captions !== undefined && typeof script.captions !== "boolean") fail("script", `"captions" must be true or false.`);
 
   const canvas = { ...DEFAULT_CANVAS, ...(isObject(script.canvas) ? script.canvas : {}) };
@@ -355,8 +368,14 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
     const type = el.type;
     if (typeof type !== "string" || !TYPES.includes(type)) return fail(where, `"type" must be one of ${TYPES.join(", ")} (got ${quote(el.type)}).`);
     const styles = type === "axes" ? ["color", "strokeColor", "strokeWidth", "opacity", "angle"] : STYLE;
-    unknownKeys(where, el, ["id", "type", ...ELEMENT_KEYS[type], ...styles, "enter"]);
+    unknownKeys(where, el, ["id", "type", ...ELEMENT_KEYS[type], ...styles, "enter", "link", "note"]);
     checkStyle(where, el);
+    if (el.link !== undefined) {
+      const step = typeof el.link === "string" ? /^#step-(\d+)$/.exec(el.link) : null;
+      if (typeof el.link !== "string" || !(/^(https?:\/\/|mailto:)\S+$/.test(el.link) || step)) fail(where, `"link" must be an http(s) or mailto: URL, or "#step-N" for another step.`);
+      else if (step && (Number(step[1]) < 1 || Number(step[1]) > stepCount)) fail(where, `"link" goes to #step-${step[1]}, but the script has ${stepCount} step${stepCount === 1 ? "" : "s"}.`);
+    }
+    if (el.note !== undefined && (typeof el.note !== "string" || !el.note.trim())) fail(where, `"note" must be text.`);
     for (const key of ["rounded", "closed"]) {
       if (el[key] !== undefined && typeof el[key] !== "boolean") fail(where, `${key} must be true or false.`);
     }
@@ -687,7 +706,12 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
   steps.forEach((value, si) => {
     const at = `step ${si + 1}`;
     if (!isObject(value)) return fail(at, "a step must be an object.");
-    unknownKeys(at, value, ["say", "do", "pause", "duration"]);
+    unknownKeys(at, value, ["title", "say", "detail", "do", "pause", "duration"]);
+    if (value.title !== undefined) {
+      if (typeof value.title !== "string" || !value.title.trim()) fail(at, `"title" must be text.`);
+      else if (value.title.length > 80) warn(at, `"title" is ${value.title.length} characters; the page lists it beside the timeline. Keep it under 80.`);
+    }
+    markdown(at, "detail", value.detail);
     const say = value.say;
     if (say !== undefined && (typeof say !== "string" || !tokens(say).length)) fail(at, `"say" must be text with at least one word.`);
     else if (typeof say === "string" && LATEX.test(say)) {

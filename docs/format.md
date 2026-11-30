@@ -464,6 +464,71 @@ option to `snapshot` for a timed preview. Imported audio plays at its recorded s
 fingerprint lets you reuse recordings after visual edits and catches changes to the narration
 text or its step grouping.
 
+## Page
+
+A page is the same script as one self-contained HTML file. The reader sees the steps as text beside
+the whiteboard, which is drawn live in their browser, and can play the narration, scroll through the
+steps, or click into them. Write a page when the reader will want exact values, code or sources, or
+will come back to one part. Write an MP4 for a feed, a chat that plays video, or a slide.
+
+```sh
+drawcast render lesson.drawcast.json --narration result.json -o lesson.html
+```
+
+The file carries the player, the recording as AAC, and only the font slices its text uses, so it opens
+from disk, an attachment or a static host with no network. Without `--narration`, the page plays the
+animation silently with estimated timing. `--fps`, `--width` and `--no-captions` are for video only.
+
+On the page:
+
+- **Play** narrates from the start or from where the reader is; the steps scroll along with the
+  spoken sentence marked. `Space` plays and pauses, `←` `→` change step, `F` is full screen with captions.
+- **Scrolling** to a step draws its changes in, condensed and silent. While the narration plays,
+  scrolling to another step moves the narration there.
+- Each `at` phrase in the narration is a link: pointing at it marks what it refers to on the board,
+  and clicking it plays from the moment it is spoken.
+- Pointing at anything on the board names the step that draws it, shows its `note` and opens its
+  `link`. `Ctrl` + scroll, a pinch or a double-click zooms in on small text.
+- `#step-4` at the end of the address opens the page at step 4. The address follows the step being read.
+
+### Fields for the page
+
+The video ignores these, and they do not change the narration request, so recordings stay valid
+when you add or edit them.
+
+| Where | Property | |
+| --- | --- | --- |
+| script | `summary` | Markdown under the title: what the page covers and its main sources. |
+| script | `source` | A URL that file paths in code blocks are appended to, such as `https://github.com/owner/repo/blob/<commit>`. Pin a commit so line numbers stay right. |
+| step | `title` | A short heading for the step, also shown on the timeline. Without one, the narration is the heading. |
+| step | `detail` | Markdown under the narration, for what the voice should not carry: code, flags, exact numbers, tables, measurements, links. |
+| element | `note` | A sentence of Markdown shown when the reader points at the element. |
+| element | `link` | Where the element leads: an `https:` or `mailto:` URL, or `#step-N`. A small badge marks it on the board. |
+
+### Detail Markdown
+
+Paragraphs, lists, tables, emphasis, links and code are supported. Raw HTML is shown as typed. Links
+may go to `https:`, `mailto:` or another step as `[step 3](#step-3)`. A fence whose info names a file
+becomes a cited excerpt, with the path and lines above it, a gutter that counts from the first line,
+and with `source` a link to those lines:
+
+````md
+```ts src/render/encode.ts:94-97
+const clock = 90000;
+```
+````
+
+Inline code that names a file and line, such as `` `src/render/encode.ts:104` ``, links the same way.
+Use `diff` as the language for a change, and `text` for program output.
+
+### Splitting the work between voice, board and detail
+
+- `say` carries the idea in words a listener can hold: "three thousand ticks a second", not `1/90000`.
+- The board carries structure and the few values the idea turns on, large enough to read.
+- `detail` carries the precise version: the exact flags, the cited lines, the measured output, and
+  which claims you measured and which come from a source.
+- A `note` answers "what exactly is this?" for one element; a `link` says where it comes from.
+
 ## A longer example
 
 ```json

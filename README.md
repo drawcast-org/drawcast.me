@@ -1,6 +1,6 @@
 # Drawcast
 
-Ask your coding agent to explain something on a whiteboard. The agent writes a short script and records the narration with your choice of text-to-speech. Drawcast draws the diagram in sync with the recording and exports an MP4.
+Ask your coding agent to explain something on a whiteboard. The agent writes a short script and records the narration with your choice of text-to-speech. Drawcast draws the diagram in sync with the recording and exports an MP4, or an interactive page where the reader can play, skim, click any phrase to replay its moment, and read the code and sources behind each step.
 
 ![A frame from a Drawcast video](promo/cover.en.png)
 
@@ -34,6 +34,8 @@ drawcast render lesson.drawcast.json --narration result.json -o lesson.mp4
 ```
 
 For a global CLI, run `npm install -g drawcast`. To keep the skill in your agent between sessions, run `npx -y skills add gaojude/drawcast -g -y`. Use `drawcast setup` to find a browser and ffmpeg. It downloads headless Chrome when needed. If ffmpeg is missing, install it or set `DRAWCAST_FFMPEG` to its executable.
+
+For a page, write `-o lesson.html`. It is one self-contained file with the player, the recording and the fonts, and each step can add Markdown `detail` with cited code. [A low-level example: a walkthrough of a pull request](evaluations/page-01/README.md)
 
 Read `drawcast guide` for authoring and `drawcast guide narration` for the TTS handoff. [Example scripts](examples) · [Format reference](docs/format.md) · [Contributing](CONTRIBUTING.md)
 

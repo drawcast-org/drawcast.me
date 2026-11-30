@@ -100,6 +100,10 @@ export interface ElementSpec extends Style {
   yLabel?: string;
   /** How this element appears, when it is not the action's `enter`. */
   enter?: Enter;
+  /** Page only: where clicking the element goes, an http(s) or mailto: URL or "#step-N". */
+  link?: string;
+  /** Page only: a short explanation shown when the reader points at the element. */
+  note?: string;
   /** Place the middle on a shape center [id], a function value [plot,x] or a reading [axes,x,y]. */
   on?: ShapeCenter | [string, number] | [string, number, number];
 }
@@ -173,8 +177,12 @@ export interface Action {
 }
 
 export interface Step {
+  /** Page only: a short heading for the step in the page's outline. */
+  title?: string;
   /** Narration, spoken while the step's actions play. */
   say?: string;
+  /** Page only: Markdown shown under the narration, for code, exact values, tables and sources. */
+  detail?: string;
   do?: Action[];
   /** Seconds of silence after the step. */
   pause?: number;
@@ -185,6 +193,10 @@ export interface Step {
 export interface Script {
   drawcast: 1;
   title?: string;
+  /** Page only: Markdown shown under the title. */
+  summary?: string;
+  /** Page only: a URL that code-block file paths are appended to, e.g. https://github.com/o/r/blob/<sha>. */
+  source?: string;
   canvas?: { width?: number; height?: number; background?: string };
   /** Burn the narration into the picture as captions (default true). */
   captions?: boolean;

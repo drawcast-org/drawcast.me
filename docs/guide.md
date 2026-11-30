@@ -6,6 +6,7 @@ Use the same CLI invocation that printed this guide for the commands below.
 2. Write `lesson.drawcast.json`. Tie each spoken idea to a visible change. Use `drawcast snapshot lesson.drawcast.json --sheet` to review the layout.
 3. Export `drawcast narration export lesson.drawcast.json -o request.json`. Read the sentence IDs and text, generate WAVs with the chosen tool, and write `result.json`. Keep the working TTS command, model, voice and rate in the project's agent notes for repeat runs.
 4. Run `drawcast render lesson.drawcast.json --narration result.json -o lesson.mp4`. Review the MP4 with `drawcast inspect lesson.mp4 --motion` and return it to the user. For a silent script, omit `--narration`.
+5. For a reader who needs code, exact values or sources, also write a page: `-o lesson.html` makes one self-contained file where the steps sit beside the live whiteboard, phrases link to their moments, and each step can carry Markdown `detail`. See `drawcast guide page`.
 
 Video defaults to 1080p at 30 fps. Use `--width` and `--fps` on render.
 
@@ -49,4 +50,5 @@ Start with the topic for your visual. For a pie chart, `drawcast guide pie` give
 | `actions` | Motion along a path, simultaneous actions, camera, signals |
 | `layout` | Spacing, overlap, label and caption clearance |
 | `narration` | Choose and remember a TTS setup, generate WAVs and a result JSON |
+| `page` | Interactive HTML: step titles, Markdown detail, cited code, element notes and links |
 | `full` | Complete script reference and longer worked example. Includes every topic. |

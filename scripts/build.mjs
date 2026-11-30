@@ -49,6 +49,33 @@ await build({
   logLevel: "warning",
 });
 
+// The interactive page is one HTML file, so its player is one script. It draws with Excalidraw but never
+// edits, imports or exports: diagrams from Mermaid, other languages, font subsetting for SVG export and
+// image resizing are left out of it.
+const unused = {
+  name: "unused",
+  setup(b) {
+    b.onResolve({ filter: /^(@excalidraw\/mermaid-to-excalidraw|mermaid|katex|cytoscape[\w-]*|image-blob-reduce|pica)(\/|$)/ }, (args) => ({ path: args.path, namespace: "unused" }));
+    b.onResolve({ filter: /^\.\/(subset-worker|subset-shared)\.chunk\.js$/ }, (args) => ({ path: args.path, namespace: "unused" }));
+    b.onResolve({ filter: /\/locales\/[\w-]+\.js$/ }, (args) => (/\/en(-US)?\b/.test(args.path) ? undefined : { path: args.path, namespace: "unused" }));
+    b.onLoad({ filter: /.*/, namespace: "unused" }, () => ({ contents: "const unused = () => { throw new Error('not in the drawcast page'); }; export default unused; export { unused as parseMermaidToExcalidraw };", loader: "js" }));
+  },
+};
+await mkdir(path.join(dist, "page"), { recursive: true });
+await build({
+  entryPoints: [path.join(root, "src/page/main.ts")],
+  outfile: path.join(dist, "page/page.js"),
+  bundle: true,
+  format: "esm",
+  target: ["chrome111", "safari16.4", "firefox115"],
+  minify: true,
+  legalComments: "none",
+  define: { "process.env.NODE_ENV": '"production"', "process.env.IS_PREACT": '"false"' },
+  plugins: [unused],
+  logLevel: "warning",
+});
+await cp(path.join(root, "src/page/page.css"), path.join(dist, "page/page.css"));
+
 // Excalidraw fetches its fonts at run time from EXCALIDRAW_ASSET_PATH; serve them from the page's own folder.
 // Only the families a script can ask for: handwriting (with Xiaolai for Chinese), Nunito, and Cascadia.
 const fonts = path.join(root, "node_modules/@excalidraw/excalidraw/dist/prod/fonts");
