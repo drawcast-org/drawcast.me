@@ -1,0 +1,61 @@
+{
+ "points": [
+  {
+   "id": "shor",
+   "covered": true,
+   "note": "Shor breaks RSA/ECC via hidden period, QFT"
+  },
+  {
+   "id": "grover",
+   "covered": false,
+   "note": "Grover never mentioned; only generic 'quantum search' trimming exponent in step 8"
+  },
+  {
+   "id": "lwe",
+   "covered": true,
+   "note": "A s + e with small error; Gaussian elimination works without noise"
+  },
+  {
+   "id": "lattice",
+   "covered": true,
+   "note": "closest grid point in dimension 1024, astronomically large search"
+  },
+  {
+   "id": "noise-no-period",
+   "covered": false,
+   "note": "says lattice has no single hidden period, but doesn't say noise destroys periodic structure"
+  },
+  {
+   "id": "dihedral",
+   "covered": true,
+   "note": "dihedral hidden subgroup, Kuperberg subexponential; non-commutativity not stated but no efficient algorithm"
+  },
+  {
+   "id": "sieving",
+   "covered": true,
+   "note": "sieving exponent 0.292 to 0.265, ~2^230 quantum, far beyond feasible"
+  },
+  {
+   "id": "reduction",
+   "covered": true,
+   "note": "Regev worst-case reduction, holds against quantum attackers"
+  },
+  {
+   "id": "caveat",
+   "covered": true,
+   "note": "not a proof, 2024 claim withdrawn due to bug; hybrid key exchange not mentioned"
+  }
+ ],
+ "mistakes": [
+  "\"Kyber 1024 needs a block size near 875... roughly 2 to the 254 operations classically, and about 2 to the 230 on a quantum computer\" - 0.292 x 875 is about 255 and 0.265 x 875 is about 232, so these are roughly consistent; but a block size of 875 is higher than commonly cited estimates for Kyber-1024 (around 870-ish is fine), so this is a minor point, not a real error.",
+  "\"Kyber 1024 works with polynomials of degree 256... arranged in a 4 by 4 matrix\" - correct for Kyber-1024 (k=4), no error."
+ ],
+ "visual": 4,
+ "visual_issues": [
+  "step 2: the 'period' label and the 'QFT' arrow label are tiny and hard to read",
+  "step 1: the two boxes are small and their text is tiny, and the slide is mostly empty",
+  "step 6: the lattice picture has clipped dots at the left edge and the highlighted point is small, so the 'closest point' idea is faint",
+  "step 7: the 'no period' label on the dashed arrow is very small",
+  "steps 8-9: axis and line labels are small, though the chart is readable"
+ ]
+}

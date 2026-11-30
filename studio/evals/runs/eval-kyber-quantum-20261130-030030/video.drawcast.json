@@ -1,0 +1,90 @@
+{"drawcast": 1, "title": "Why Kyber-1024 resists quantum computers", "steps": [
+  {"say": "Kyber 1024, standardized by NIST as ML-KEM 1024, is a key exchange built to survive quantum computers. To see why, compare what quantum computers are good at with the problem Kyber poses.", "do": [
+    {"at":"Kyber 1024","add":{"id":"title","type":"text","x":640,"y":110,"textAlign":"center","fontSize":40,"text":"Kyber-1024 = ML-KEM-1024"}},
+    {"at":"what quantum computers are good at","add":{"id":"qs","type":"rectangle","x":160,"y":300,"width":360,"height":120,"label":"Quantum strengths","color":"blue"}},
+    {"at":"the problem Kyber poses","add":{"id":"kp","type":"rectangle","x":760,"y":300,"width":360,"height":120,"label":"Kyber's hard problem","color":"violet"}}
+  ]},
+  {"say": "Shor's algorithm breaks RSA and elliptic curves because both hide a repeating pattern, a period. The quantum Fourier transform finds that period in polynomial time.", "do": [
+    {"at":"Shor's","remove":["title","qs","kp"]},
+    {"at":"repeating pattern","add":{"id":"wave","type":"line","fn":"sin(x)","domain":[0,18.85],"range":[-1.2,1.2],"x":120,"y":200,"width":600,"height":200,"color":"blue","strokeWidth":3}},
+    {"at":"a period","add":{"id":"per","type":"arrow","from":["wave",1.5708],"to":["wave",7.854],"startArrowhead":"arrow","label":"period","color":"orange"}},
+    {"at":"quantum Fourier transform","add":{"id":"rsa","type":"rectangle","x":880,"y":240,"width":300,"height":120,"label":"RSA, ECC: broken","color":"red"}},
+    {"add":{"id":"qft","type":"arrow","from":[740,300],"to":"rsa","label":"QFT"}},
+    {"at":"polynomial time","send":"qft"}
+  ]},
+  {"say": "Kyber instead uses learning with errors. The public key is a matrix A and a vector t, equal to A times s plus a small error e. Recover the secret s, and you break it.", "do": [
+    {"at":"Kyber instead","remove":["wave","per","rsa","qft"]},
+    {"at":"learning with errors","add":{"id":"eq","type":"math","x":640,"y":240,"textAlign":"center","fontSize":56,"tex":"t = A\\,s + e"}},
+    {"at":"public key","add":{"id":"pub","type":"text","x":420,"y":400,"textAlign":"center","fontSize":28,"text":"public: A, t","strokeColor":"#1971c2"}},
+    {"at":"Recover the secret","add":{"id":"sec","type":"text","x":860,"y":400,"textAlign":"center","fontSize":28,"text":"secret: s, e","strokeColor":"#e03131"}}
+  ]},
+  {"say": "Without the error, this is plain linear algebra. Gaussian elimination solves it in a blink. The tiny noise ruins that, because every elimination step amplifies it until the answer is garbage.", "do": [
+    {"at":"Without the error","remove":["pub","sec"]},
+    {"at":"Without the error","update":{"id":"eq","tex":"t = A\\,s"}},
+    {"at":"Gaussian elimination","add":{"id":"easy","type":"text","x":640,"y":400,"textAlign":"center","fontSize":28,"text":"Gaussian elimination: easy","strokeColor":"#2f9e44"}},
+    {"at":"tiny noise","update":{"id":"eq","tex":"t = A\\,s + \\textcolor{#e03131}{e}"}},
+    {"at":"amplifies","update":{"id":"easy","text":"noise blows up: garbage","strokeColor":"#e03131"}}
+  ]},
+  {"say": "Kyber 1024 works with polynomials of degree 256, with coefficients modulo 3329, arranged in a 4 by 4 matrix. That is a lattice problem in dimension 1024, with secret and error coefficients between minus 2 and 2.", "do": [
+    {"at":"Kyber 1024","remove":["eq","easy"]},
+    {"at":"polynomials of degree 256","add":{"id":"f1","type":"text","x":640,"y":120,"textAlign":"center","fontSize":28,"text":"degree 256, mod q = 3329"}},
+    {"at":"4 by 4 matrix","add":{"id":"f2","type":"text","x":640,"y":200,"textAlign":"center","fontSize":28,"text":"4 × 4 matrix of polynomials"}},
+    {"at":"dimension 1024","add":{"id":"f3","type":"text","x":640,"y":290,"textAlign":"center","fontSize":48,"text":"dimension 1024","strokeColor":"#6741d9"}},
+    {"at":"between minus 2 and 2","add":{"id":"f4","type":"text","x":640,"y":410,"textAlign":"center","fontSize":28,"text":"small coefficients: −2 … 2","strokeColor":"#e03131"}}
+  ]},
+  {"say": "Geometrically, the noisy public key is a point near a lattice, a vast regular grid. Finding the secret means finding the closest grid point, and in 1024 dimensions that search is astronomically large.", "do": [
+    {"at":"Geometrically","remove":["f1","f2","f3","f4"]},
+    {"at":"near a lattice","add":{"id":"lat","type":"image","x":300,"y":110,"width":680,"height":420,"svg":"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 680 420'><defs><pattern id='p' width='100' height='200' patternUnits='userSpaceOnUse'><circle cx='50' cy='50' r='7' fill='#1971c2'/><circle cx='0' cy='150' r='7' fill='#1971c2'/><circle cx='100' cy='150' r='7' fill='#1971c2'/></pattern></defs><rect width='680' height='420' fill='url(#p)'/></svg>"}},
+    {"add":{"id":"tgt","type":"ellipse","x":680,"y":380,"width":22,"height":22,"color":"red"}},
+    {"at":"closest grid point","add":{"id":"near","type":"arrow","from":"tgt","to":[655,365],"color":"red"}},
+    {"at":"astronomically large","pulse":"lat"}
+  ]},
+  {"say": "Why can't Shor help here? A lattice has no single hidden period to find. The closest known quantum route leads to the dihedral hidden subgroup problem, and the best algorithm for it, Kuperberg's, still needs subexponential time and memory, nowhere near enough.", "do": [
+    {"at":"Why can't Shor","remove":["lat","tgt","near"]},
+    {"add":{"id":"pf","type":"rectangle","x":100,"y":200,"width":300,"height":110,"label":"Period finding","color":"green"}},
+    {"at":"no single hidden period","add":{"id":"lp","type":"rectangle","x":880,"y":200,"width":300,"height":110,"label":"Lattice problem","color":"violet"}},
+    {"add":{"id":"nop","type":"arrow","from":"pf","to":"lp","label":"no period","color":"red","strokeStyle":"dashed"}},
+    {"at":"dihedral hidden subgroup problem","add":{"id":"dh","type":"rectangle","x":470,"y":390,"width":340,"height":100,"label":"Dihedral subgroup problem","color":"orange"}},
+    {"add":{"id":"toDh","type":"arrow","from":"lp","to":"dh"}},
+    {"at":"Kuperberg's","add":{"id":"kup","type":"text","x":640,"y":530,"textAlign":"center","fontSize":24,"text":"Kuperberg: subexponential, huge memory","strokeColor":"#e8590c"}}
+  ]},
+  {"say": "So the best attacks remain classical in spirit: lattice reduction with sieving. Its cost grows exponentially with the block size. Quantum search only trims the exponent, from about 0.292 times the block size to about 0.265.", "do": [
+    {"at":"So the best attacks","remove":["pf","lp","nop","dh","toDh","kup"]},
+    {"at":"lattice reduction","add":{"id":"scale","type":"axes","x":200,"y":120,"width":740,"height":400,"domain":[0,900],"range":[0,280],"xTicks":[300,600,875],"yTicks":[100,200],"xLabel":"BKZ block size","yLabel":"log₂ cost"}},
+    {"at":"grows exponentially","add":{"id":"clas","type":"line","fn":"0.292 x","domain":[0,900],"range":[0,280],"x":200,"y":120,"width":740,"height":400,"color":"gray","strokeWidth":3}},
+    {"add":{"id":"clab","type":"text","x":960,"y":125,"fontSize":22,"text":"classical 0.292","strokeColor":"#868e96"}},
+    {"at":"trims the exponent","add":{"id":"quan","type":"line","fn":"0.265 x","domain":[0,900],"range":[0,280],"x":200,"y":120,"width":740,"height":400,"color":"blue","strokeWidth":3}},
+    {"add":{"id":"qlab","type":"text","x":960,"y":172,"fontSize":22,"text":"quantum 0.265","strokeColor":"#1971c2"}}
+  ]},
+  {"say": "Kyber 1024 needs a block size near 875. That means roughly 2 to the 254 operations classically, and about 2 to the 230 on a quantum computer. Both are far past anything physically runnable.", "do": [
+    {"at":"block size near 875","add":{"id":"mark","type":"arrow","from":["scale",875,0],"to":["scale",875,256],"endArrowhead":null,"strokeStyle":"dashed","color":"red"}},
+    {"at":"2 to the 254","add":{"id":"n1","type":"text","x":250,"y":150,"fontSize":30,"text":"classical ≈ 2²⁵⁴","strokeColor":"#868e96"}},
+    {"at":"2 to the 230","add":{"id":"n2","type":"text","x":250,"y":210,"fontSize":30,"text":"quantum ≈ 2²³⁰","strokeColor":"#1971c2"}},
+    {"at":"far past","pulse":["n1","n2"]}
+  ]},
+  {"say": "There is a deeper reason for confidence. Regev proved that solving random learning with errors instances is as hard as solving certain lattice problems in their worst case, and the proof holds against quantum attackers too. Kyber's exact parameters sit outside the proof, but it anchors the design.", "do": [
+    {"at":"deeper reason","remove":["scale","clas","quan","clab","qlab","mark","n1","n2"]},
+    {"at":"random learning with errors","add":{"id":"br","type":"rectangle","x":100,"y":220,"width":320,"height":110,"label":"Break random LWE","color":"red"}},
+    {"at":"worst case","add":{"id":"wc","type":"rectangle","x":840,"y":220,"width":340,"height":110,"label":"Solve worst-case lattices","color":"violet"}},
+    {"add":{"id":"imp","type":"arrow","from":"br","to":"wc","label":"implies"}},
+    {"at":"quantum attackers","add":{"id":"hq","type":"text","x":640,"y":400,"textAlign":"center","fontSize":26,"text":"holds for quantum attackers","strokeColor":"#2f9e44"}},
+    {"at":"Kyber's exact parameters","add":{"id":"heur","type":"text","x":640,"y":470,"textAlign":"center","fontSize":22,"text":"Kyber's parameters: heuristic, not proven","strokeColor":"#868e96"}}
+  ]},
+  {"say": "That foundation is tested hard. In 2024 a paper claimed a quantum algorithm for learning with errors. Within about ten days, experts found a bug, and the claim was withdrawn.", "do": [
+    {"at":"tested hard","remove":["br","wc","imp","hq","heur"]},
+    {"add":{"id":"tl","type":"line","points":[[160,320],[1120,320]],"color":"gray"}},
+    {"at":"claimed","add":{"id":"d1","type":"ellipse","x":308,"y":308,"width":24,"height":24,"color":"orange"}},
+    {"add":{"id":"t1","type":"text","x":320,"y":360,"textAlign":"center","fontSize":24,"text":"Apr 2024: quantum LWE claim","strokeColor":"#e8590c"}},
+    {"at":"found a bug","add":{"id":"d2","type":"ellipse","x":928,"y":308,"width":24,"height":24,"color":"green"}},
+    {"add":{"id":"t2","type":"text","x":940,"y":360,"textAlign":"center","fontSize":24,"text":"~10 days later: bug found","strokeColor":"#2f9e44"}},
+    {"at":"withdrawn","update":{"id":"t1","text":"Apr 2024: claim withdrawn","strokeColor":"#868e96"}}
+  ]},
+  {"say": "The honest caveats: none of this is a proof, the ring structure could someday be exploited, and real implementations can still leak through side channels. But after decades of quantum research, no known attack comes close.", "do": [
+    {"at":"honest caveats","remove":["tl","d1","t1","d2","t2"]},
+    {"add":{"id":"cv","type":"text","x":640,"y":90,"textAlign":"center","fontSize":36,"text":"Caveats"}},
+    {"at":"none of this is a proof","add":{"id":"c1","type":"text","x":300,"y":180,"fontSize":26,"text":"• hardness is conjectured, not proven"}},
+    {"at":"ring structure","add":{"id":"c2","type":"text","x":300,"y":250,"fontSize":26,"text":"• extra algebraic structure: a risk"}},
+    {"at":"side channels","add":{"id":"c3","type":"text","x":300,"y":320,"fontSize":26,"text":"• implementations can leak"}},
+    {"at":"no known attack","add":{"id":"verdict","type":"text","x":640,"y":440,"textAlign":"center","fontSize":36,"text":"No known attack comes close","strokeColor":"#2f9e44"}}
+  ]}
+]}
