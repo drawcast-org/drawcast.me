@@ -1106,7 +1106,7 @@
        "type": "text",
        "x": 570,
        "y": 328,
-       "text": "token expires in 15 min, never refreshed",
+       "text": "login expires at 15 min; nothing renews it",
        "fontSize": 22,
        "fontFamily": "code",
        "strokeColor": "#868e96"
@@ -1245,7 +1245,7 @@
    "pause": 0.4
   },
   {
-   "say": "But what if your agent drew the answer instead? Your login token lives fifteen minutes, and nothing refreshes it. You'd spot the bug in five seconds.",
+   "say": "But what if your agent drew the answer? Each login expires after fifteen minutes, and nothing renews it. So at minute fifteen, everyone gets kicked out.",
    "do": [
     {
      "at": "But what if",
@@ -1283,7 +1283,7 @@
       "id": "q2",
       "type": "rectangle",
       "x": 405,
-      "y": 50,
+      "y": 40,
       "width": 470,
       "height": 70,
       "label": "Why do my users get logged out?",
@@ -1292,122 +1292,263 @@
      }
     },
     {
-     "at": "login",
+     "at": "Each login",
+     "duration": 0.4,
      "add": {
-      "id": "login",
-      "type": "rectangle",
-      "x": 80,
-      "y": 260,
-      "width": 170,
-      "height": 90,
-      "label": "login",
-      "color": "blue",
-      "fontSize": 28
-     }
-    },
-    {
-     "at": "token",
-     "add": {
-      "id": "token",
-      "type": "rectangle",
-      "x": 300,
-      "y": 265,
-      "width": 380,
-      "height": 80,
-      "label": "token",
-      "color": "green",
-      "fontSize": 28
-     }
-    },
-    {
-     "add": {
-      "id": "a_login",
+      "id": "tl",
       "type": "arrow",
-      "from": "login",
-      "to": "token"
+      "from": [
+       110,
+       430
+      ],
+      "to": [
+       1190,
+       430
+      ],
+      "strokeColor": "#1e1e1e"
+     }
+    },
+    {
+     "at": "Each login",
+     "enter": "fade",
+     "duration": 0.08,
+     "add": [
+      {
+       "id": "tick0",
+       "type": "text",
+       "x": 140.0,
+       "y": 446,
+       "text": "0",
+       "fontSize": 22,
+       "textAlign": "center",
+       "strokeColor": "#1e1e1e"
+      },
+      {
+       "id": "tick5",
+       "type": "text",
+       "x": 373.33333333333337,
+       "y": 446,
+       "text": "5",
+       "fontSize": 22,
+       "textAlign": "center",
+       "strokeColor": "#1e1e1e"
+      },
+      {
+       "id": "tick10",
+       "type": "text",
+       "x": 606.6666666666667,
+       "y": 446,
+       "text": "10",
+       "fontSize": 22,
+       "textAlign": "center",
+       "strokeColor": "#1e1e1e"
+      },
+      {
+       "id": "tick15",
+       "type": "text",
+       "x": 840.0,
+       "y": 446,
+       "text": "15 min",
+       "fontSize": 22,
+       "textAlign": "center",
+       "strokeColor": "#1e1e1e"
+      },
+      {
+       "id": "tick20",
+       "type": "text",
+       "x": 1073.3333333333335,
+       "y": 446,
+       "text": "20",
+       "fontSize": 22,
+       "textAlign": "center",
+       "strokeColor": "#1e1e1e"
+      }
+     ]
+    },
+    {
+     "at": "login",
+     "duration": 0.3,
+     "add": [
+      {
+       "id": "user",
+       "type": "ellipse",
+       "x": 118.0,
+       "y": 255,
+       "width": 44,
+       "height": 44,
+       "color": "blue"
+      },
+      {
+       "id": "user_tag",
+       "type": "text",
+       "x": 140.0,
+       "y": 205,
+       "text": "log in",
+       "fontSize": 24,
+       "textAlign": "center",
+       "strokeColor": "#1971c2"
+      }
+     ]
+    },
+    {
+     "at": "login",
+     "enter": "fade",
+     "duration": 0.3,
+     "add": {
+      "id": "bar",
+      "type": "rectangle",
+      "x": 140.0,
+      "y": 330,
+      "width": 24,
+      "height": 60,
+      "color": "green"
+     }
+    },
+    {
+     "at": "expires",
+     "duration": 1.6,
+     "update": {
+      "id": "bar",
+      "width": 700.0
+     }
+    },
+    {
+     "at": "expires",
+     "duration": 1.6,
+     "update": {
+      "id": "user",
+      "along": [
+       [
+        140.0,
+        277
+       ],
+       [
+        800.0,
+        277
+       ]
+      ]
      }
     },
     {
      "at": "fifteen minutes",
+     "duration": 0.4,
+     "add": [
+      {
+       "id": "exp",
+       "type": "line",
+       "points": [
+        [
+         840.0,
+         225
+        ],
+        [
+         840.0,
+         410
+        ]
+       ],
+       "strokeColor": "#e03131",
+       "strokeStyle": "dashed",
+       "strokeWidth": 2
+      },
+      {
+       "id": "exp_tag",
+       "type": "text",
+       "x": 830.0,
+       "y": 200,
+       "text": "expires",
+       "fontSize": 24,
+       "textAlign": "right",
+       "strokeColor": "#e03131"
+      }
+     ]
+    },
+    {
+     "enter": "fade",
      "duration": 0.3,
      "add": {
-      "id": "out",
+      "id": "bar_tag",
+      "type": "text",
+      "x": 490.0,
+      "y": 343,
+      "text": "logged in",
+      "fontSize": 28,
+      "textAlign": "center",
+      "strokeColor": "#2f9e44"
+     }
+    },
+    {
+     "at": "nothing renews",
+     "duration": 0.5,
+     "add": {
+      "id": "ghost",
       "type": "rectangle",
-      "x": 860,
-      "y": 260,
-      "width": 230,
-      "height": 90,
-      "label": "logged out",
-      "color": "red",
-      "fontSize": 28
-     }
-    },
-    {
-     "add": {
-      "id": "a_out",
-      "type": "arrow",
-      "from": "token",
-      "to": "out",
-      "label": "15 min",
-      "fontSize": 22
-     }
-    },
-    {
-     "send": {
-      "along": "a_out",
-      "color": "red"
-     }
-    },
-    {
-     "at": "nothing refreshes",
-     "duration": 0.7,
-     "add": {
-      "id": "loop",
-      "type": "arrow",
-      "from": [
-       650,
-       262
-      ],
-      "via": [
-       [
-        660,
-        175
-       ],
-       [
-        330,
-        175
-       ]
-      ],
-      "to": [
-       330,
-       262
-      ],
-      "rounded": true,
-      "strokeColor": "#e03131",
+      "x": 850.0,
+      "y": 330,
+      "width": 223.33333333333348,
+      "height": 60,
+      "label": "renew",
+      "strokeColor": "#2f9e44",
+      "backgroundColor": "transparent",
       "strokeStyle": "dashed",
-      "label": "no refresh",
       "fontSize": 24
      }
     },
     {
-     "at": "spot the bug",
-     "pulse": "out"
+     "duration": 0.3,
+     "add": {
+      "id": "ghost_x",
+      "type": "text",
+      "x": 961.6666666666667,
+      "y": 262,
+      "text": "✗",
+      "fontSize": 52,
+      "textAlign": "center",
+      "strokeColor": "#e03131"
+     }
     },
     {
-     "at": "five seconds",
+     "at": "minute fifteen",
+     "pulse": "exp"
+    },
+    {
+     "at": "minute fifteen",
+     "duration": 0.2,
+     "update": {
+      "id": "user",
+      "color": "red"
+     }
+    },
+    {
+     "at": "everyone",
+     "duration": 0.6,
+     "update": {
+      "id": "user",
+      "along": [
+       [
+        800.0,
+        277
+       ],
+       [
+        800.0,
+        540
+       ]
+      ]
+     }
+    },
+    {
+     "at": "kicked out",
      "add": {
-      "id": "five",
+      "id": "kicked",
       "type": "text",
-      "x": 640,
-      "y": 430,
-      "text": "✓ seen in 5 seconds",
-      "fontSize": 36,
-      "textAlign": "center",
-      "strokeColor": "#2f9e44"
+      "x": 846.0,
+      "y": 522,
+      "text": "kicked out",
+      "fontSize": 34,
+      "strokeColor": "#e03131"
      }
     }
    ],
-   "pause": 0.5
+   "pause": 0.9
   },
   {
    "say": "That's Drawcast. Your coding agent writes a short script: what to say, and what to draw. Drawcast draws each shape the moment the voice names it, then exports an MP4.",
@@ -1417,13 +1558,21 @@
      "duration": 0.4,
      "remove": [
       "q2",
-      "login",
-      "token",
-      "loop",
-      "out",
-      "a_login",
-      "a_out",
-      "five"
+      "tl",
+      "user",
+      "user_tag",
+      "bar",
+      "bar_tag",
+      "exp",
+      "exp_tag",
+      "ghost",
+      "ghost_x",
+      "kicked",
+      "tick0",
+      "tick5",
+      "tick10",
+      "tick15",
+      "tick20"
      ]
     },
     {
