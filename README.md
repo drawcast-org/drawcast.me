@@ -71,6 +71,24 @@ drawcast render lesson.drawcast.json --narration result.json -o lesson.mp4
 Change the drawings and render again with the same recordings. Drawcast only asks for new ones when the
 words change.
 
+## Live: watch your agent work
+
+On a long task, the agent can report as it goes instead of afterwards. It keeps one whiteboard for the
+task, with the plan and what it has found, and pushes a step at each milestone. `drawcast live play`
+serves a page that draws each step as it arrives, captioned and in the agent's voice if it records one.
+Anyone who opens the page later sees the board as it stands.
+
+```sh
+drawcast live push status.drawcast.jsonl '{"drawcast": 1, "title": "Fixing the login timeout"}'
+drawcast live play status.drawcast.jsonl    # serves http://127.0.0.1:4747/
+drawcast live push status.drawcast.jsonl '{"say": "Found the cause.", "do": [...]}'
+```
+
+A stream is a script written one step to a line. Push checks each step against the board before it
+goes out, so the page never stalls on a broken one, and `drawcast render status.drawcast.jsonl` turns
+the whole session into an MP4. [examples/status.drawcast.jsonl](examples/status.drawcast.jsonl) is a
+bug fix reported this way, and `drawcast guide live` is the agent's guide to it.
+
 ## Bring your own voice
 
 Drawcast doesn't speak. Your agent uses whatever you already have: a local model, a hosted service, a

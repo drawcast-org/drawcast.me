@@ -560,6 +560,80 @@ option to `snapshot` for a timed preview. Imported audio plays at its recorded s
 fingerprint lets you reuse recordings after visual edits and catches changes to the narration
 text or its step grouping.
 
+## Live
+
+A live stream reports on your own work while you do it. You keep one whiteboard for the task and
+add a step at each milestone. Someone watching the live page sees each step drawn and captioned
+as it arrives, and anyone who opens the page later sees the board as it stands.
+
+### Start a stream
+
+A stream is a `.jsonl` file, such as `status.drawcast.jsonl`. Start it with a header, then start
+the player in the background and give the user the address it prints:
+
+```sh
+drawcast live push status.drawcast.jsonl '{"drawcast": 1, "title": "Fixing the login timeout"}'
+drawcast live play status.drawcast.jsonl
+```
+
+The header takes the script properties `title`, `canvas` and `captions`. It is optional and
+can only be the first line. `live play` serves the page on `http://127.0.0.1:4747/` (another
+port with `--port`) until it is stopped. It can start before the first step, and it follows
+the file as it grows.
+
+### Push a step at each milestone
+
+Every other line of the stream is a step, written exactly like a step of a script:
+
+```sh
+drawcast live push status.drawcast.jsonl '{"say": "Found the cause: the session store reads seconds as milliseconds.", "do": [{"at": "session store", "add": {"id": "store", "type": "rectangle", "x": 520, "y": 300, "width": 280, "height": 90, "label": "Session store", "color": "blue"}}]}'
+```
+
+`live push` also reads a step from a file, or from standard input when none is given, which avoids
+quoting in the shell. A list, or one step to a line, pushes several. Push checks each step against
+everything already on the board, the way `check` does. When the step has an error, push prints it
+and writes nothing, so the player never gets a step it cannot play. Use push rather than writing to
+the file yourself. Element ids stay unique for the whole stream.
+
+The player starts a step when it arrives and plays it for as long as its narration takes. If steps
+arrive faster than they play, they queue. To start over, delete the file. A player that is
+running then starts again from the next step pushed.
+
+### A status board
+
+Keep one board for the whole task, and change it instead of adding to it:
+
+- Open with the plan: a column of the tasks as gray boxes on the left. `update` a task to `blue`
+  when you start it, `green` when it is done and `red` when it is blocked.
+- Use the right side for what you are working on now: the failing test, the module, the finding.
+  `remove` it when you move on, so the board never fills up.
+- Push when something changes that the viewer cares about: a task starts or ends, you find a
+  cause, tests pass, or you need a decision. Do not push for every command you run.
+- Say one or two sentences: what you did, what you found and what comes next. Tie each to a change
+  on the board with `at`, and `point` at what needs the viewer's attention.
+- End on the outcome: everything green, and what the viewer should do now.
+
+`examples/status.drawcast.jsonl` is a bug fix reported this way.
+
+### Voice
+
+A step is captioned and silent unless it names a recording of its `say` in `audio`, a file beside
+the stream in any format ffmpeg reads:
+
+```json
+{"say": "All tests pass, and the pull request is open.", "audio": "step-5.mp3", "do": []}
+```
+
+Record the step's whole `say` in one file with the user's text-to-speech tool, then push the step.
+The player times the step to the recording and plays it once the viewer turns sound on.
+
+### After the session
+
+`check`, `snapshot` and `render` take a stream like a script, so the session becomes a video. In
+the video the steps play one after another, without the waits between them. When every spoken step
+has `audio`, `render` uses those recordings. Otherwise run `narration export` and record the
+sentences as for any script.
+
 ## A longer example
 
 ```json

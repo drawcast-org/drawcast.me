@@ -9,13 +9,14 @@ import type { PrepareRequest } from "../player/main.ts";
 import { segmentFrames } from "../shared/h264.ts";
 import { prepareOutputFiles, publishFile, writeFileAtomic } from "../shared/files.ts";
 import { importNarration, narrationRequest } from "../narration/manifest.ts";
-import { DEFAULT_CANVAS, type Formula, imageKey, OUTPUT_SCALE, type Script, type StepAudio } from "../shared/types.ts";
+import { DEFAULT_CANVAS, type Formula, imageKey, OUTPUT_SCALE, type Script, type Step, type StepAudio } from "../shared/types.ts";
 import { SAMPLE_RATE, estimateNarration } from "../narration/timing.ts";
 import { type Audio, pcm16 } from "../narration/audio.ts";
 import { type Output, requireFfmpeg, startEncoder, startMuxer } from "./encode.ts";
 import { type Player, openPlayer } from "./player.ts";
 import { checkVideo } from "./verify.ts";
 import { parseSteps, SHEET_COLUMNS, SHEET_STEPS, SHEET_TILE, sheetPage } from "../shared/steps.ts";
+import { isStream, missingRecordings, parseStream, streamNarration, streamScript } from "../live/stream.ts";
 export { parseSteps } from "../shared/steps.ts";
 
 type Log = (line: string) => void;
@@ -23,6 +24,8 @@ type Log = (line: string) => void;
 /** A script the checker turned down. */
 export class ScriptError extends Error {
   report: Report;
+  /** what to do about it, after the errors */
+  hint = `Run "drawcast guide" for the format.`;
 
   constructor(report: Report) {
     super(`The script has ${report.errors.length} error(s).`);
@@ -35,15 +38,27 @@ export interface Loaded {
   sourceFile: string;
   baseDir: string;
   report: Report;
+  /** A live stream's recordings, one for each step that names one, as written in the stream. */
+  recordings?: (string | undefined)[];
 }
 
+/** Reads and checks a script, or a live stream (`.jsonl`) as the script it has become so far. */
 export async function loadScript(file: string, signal?: AbortSignal): Promise<Loaded> {
   const baseDir = path.dirname(path.resolve(file));
   let parsed: unknown;
+  let recordings: (string | undefined)[] | undefined;
   try {
-    parsed = JSON.parse((await readFile(file, { encoding: "utf8", signal })).replace(/^\uFEFF/, ""));
+    const text = await readFile(file, { encoding: "utf8", signal });
+    if (isStream(file)) {
+      const stream = parseStream(text);
+      const errors = [...(stream.error ? [stream.error] : []), ...missingRecordings(stream, baseDir)];
+      if (errors.length) throw new ScriptError({ errors, warnings: [] });
+      parsed = streamScript(stream);
+      recordings = stream.audio;
+    } else parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch (e) {
     signal?.throwIfAborted();
+    if (e instanceof ScriptError) throw e;
     const { message } = e as Error;
     // LaTeX is full of backslashes, and JSON takes one as the start of an escape
     const hint = /escape/i.test(message) ? `. In JSON a backslash is written twice: "\\\\alpha", not "\\alpha".` : "";
@@ -53,12 +68,12 @@ export async function loadScript(file: string, signal?: AbortSignal): Promise<Lo
   const report = await check(parsed, baseDir, geometry);
   signal?.throwIfAborted();
   if (report.errors.length) throw new ScriptError(report);
-  return { script: expand(parsed as Script, geometry), sourceFile: path.resolve(file), baseDir, report };
+  return { script: expand(parsed as Script, geometry), sourceFile: path.resolve(file), baseDir, report, ...(recordings?.some(Boolean) ? { recordings } : {}) };
 }
 
-/** Every formula the script draws, typeset and keyed by its LaTeX. */
-export async function typesetFormulas(script: Script): Promise<Record<string, Formula>> {
-  const actions = script.steps.flatMap((s) => s.do ?? []);
+/** Every formula the steps draw, typeset and keyed by its LaTeX. */
+export async function typesetFormulas(steps: Step[]): Promise<Record<string, Formula>> {
+  const actions = steps.flatMap((s) => s.do ?? []);
   const specs = [...actions.flatMap((a) => a.add ?? []), ...actions.flatMap((a) => a.update ?? [])];
   const sources = specs.map((spec) => spec.tex).filter((tex): tex is string => !!tex);
   if (!sources.length) return {};
@@ -72,18 +87,36 @@ const svgDataUrl = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg
 /** DRAWCAST_ENCODER=ffmpeg turns the browser's encoder down, to compare the two ways or to get past one that misbehaves. */
 const browserMayEncode = () => process.env.DRAWCAST_ENCODER !== "ffmpeg";
 
-function imageSources(script: Script): Set<string> {
-  return new Set(script.steps.flatMap((s) => s.do ?? []).flatMap((a) => a.add ? [a.add].flat() : []).map((el) => el.src).filter((s): s is string => !!s));
+function imageSources(steps: Step[]): Set<string> {
+  return new Set(steps.flatMap((s) => s.do ?? []).flatMap((a) => a.add ? [a.add].flat() : []).map((el) => el.src).filter((s): s is string => !!s));
 }
 
 async function prepareOutputs(loaded: Loaded, outputs: string[], narrationInputs: string[] = []) {
-  const inputs = [loaded.sourceFile, ...Array.from(imageSources(loaded.script), (src) => path.resolve(loaded.baseDir, src))];
+  const inputs = [loaded.sourceFile, ...Array.from(imageSources(loaded.script.steps), (src) => path.resolve(loaded.baseDir, src))];
   await prepareOutputFiles([...inputs, ...narrationInputs], outputs, narrationInputs.length ? "input script, images and narration files" : "input script and its images");
 }
 
 export async function exportNarration(loaded: Loaded, output: string) {
   await prepareOutputs(loaded, [output]);
   await writeFileAtomic(output, Buffer.from(JSON.stringify(narrationRequest(loaded.script), null, 2) + "\n"));
+}
+
+/** What the steps draw that the page cannot make itself: images as data URLs, and formulas typeset. */
+export async function drawingAssets(steps: Step[], baseDir: string, signal?: AbortSignal): Promise<{ images: Record<string, string>; math: Record<string, Formula> }> {
+  const images: Record<string, string> = {};
+  for (const step of steps) for (const action of step.do ?? []) {
+    for (const el of [action.add ?? []].flat()) {
+      if (el.type === "axes") images[axesImageKey(el.id)] = svgDataUrl(axesSvg(el));
+      if (el.type === "image" && el.svg !== undefined) images[imageKey(el)] = svgDataUrl(el.svg);
+    }
+  }
+  for (const src of imageSources(steps)) {
+    const data = await readFile(path.resolve(baseDir, src), { signal });
+    images[src] = `data:${IMAGE_MIME[path.extname(src).toLowerCase()]};base64,${data.toString("base64")}`;
+  }
+  const math = await typesetFormulas(steps);
+  signal?.throwIfAborted();
+  return { images, math };
 }
 
 /**
@@ -99,19 +132,7 @@ export async function playerRequest(loaded: Loaded, width: number | undefined, c
   const outWidth = Math.round(width ?? canvas.width * OUTPUT_SCALE);
   const outHeight = Math.max(1, Math.round((outWidth * canvas.height) / canvas.width));
   if (!Number.isSafeInteger(outWidth) || !Number.isSafeInteger(outHeight) || outWidth < 1) throw new Error("The canvas and output width must give a usable image size.");
-  const images: Record<string, string> = {};
-  for (const step of script.steps) for (const action of step.do ?? []) {
-    for (const el of [action.add ?? []].flat()) {
-      if (el.type === "axes") images[axesImageKey(el.id)] = svgDataUrl(axesSvg(el));
-      if (el.type === "image" && el.svg !== undefined) images[imageKey(el)] = svgDataUrl(el.svg);
-    }
-  }
-  for (const src of imageSources(script)) {
-    const data = await readFile(path.resolve(baseDir, src), { signal });
-    images[src] = `data:${IMAGE_MIME[path.extname(src).toLowerCase()]};base64,${data.toString("base64")}`;
-  }
-  const math = await typesetFormulas(script);
-  signal?.throwIfAborted();
+  const { images, math } = await drawingAssets(script.steps, baseDir, signal);
   if (fps === undefined) return { script, images, math, output: { width: outWidth, height: outHeight } };
   return {
     script,
@@ -216,11 +237,11 @@ export async function renderVideo(loaded: Loaded, o: RenderOptions): Promise<{ d
   const { signal, fps } = o;
   signal?.throwIfAborted();
   if (!Number.isFinite(fps) || fps <= 0) throw new Error("--fps must be a positive frame rate.");
-  if (!o.narration && script.steps.some(step => step.say?.trim())) {
+  if (!o.narration && !loaded.recordings && script.steps.some(step => step.say?.trim())) {
     throw new Error("Spoken steps need --narration result.json. Run drawcast narration export, generate WAVs with your TTS tool, then render. See drawcast guide narration.");
   }
   const ffmpeg = requireFfmpeg();
-  const imported = o.narration ? await importNarration(script, o.narration, ffmpeg, signal) : undefined;
+  const imported = await recordedNarration(loaded, o.narration, ffmpeg, signal);
   await prepareOutputs(loaded, [o.output], imported?.inputs);
   const captions = o.captions ?? script.captions ?? true;
   const request = await playerRequest(loaded, o.width, captions, fps, signal);
@@ -259,6 +280,13 @@ export async function renderVideo(loaded: Loaded, o: RenderOptions): Promise<{ d
   } finally {
     try { await player?.close(); } finally { await rm(work, { recursive: true, force: true }); }
   }
+}
+
+/** The narration from a result JSON when one is given, or else from a stream's own recordings, if it has any. */
+async function recordedNarration(loaded: Loaded, result: string | undefined, ffmpeg: string, signal?: AbortSignal) {
+  if (result) return importNarration(loaded.script, result, ffmpeg, signal);
+  if (loaded.recordings) return streamNarration(loaded.script.steps, loaded.recordings, loaded.baseDir, ffmpeg, signal);
+  return undefined;
 }
 
 /** Gaps and holds stay silent. Write each recorded step at its scheduled sample offset. */
@@ -317,7 +345,7 @@ export async function renderSnapshot(loaded: Loaded, o: SnapshotOptions): Promis
     if (o.sheet) return sheetPage(o.output, i);
     return o.output.replace(/(\.png)?$/i, `-step${part[0]}.png`);
   });
-  const imported = o.narration ? await importNarration(script, o.narration, requireFfmpeg(), o.signal) : undefined;
+  const imported = o.narration || loaded.recordings ? await recordedNarration(loaded, o.narration, requireFfmpeg(), o.signal) : undefined;
   await prepareOutputs(loaded, outputs, imported?.inputs);
   const captions = o.captions ?? script.captions ?? true;
   // a still is looked at, not watched: the canvas's own size is plenty, and quicker to make and to read
@@ -328,7 +356,7 @@ export async function renderSnapshot(loaded: Loaded, o: SnapshotOptions): Promis
     player = await openPlayer(request, o.signal);
     const narration = imported ?? estimateNarration(script);
     const { duration, stepDone } = await player.load(narration.steps.map(step => timing(step, captions)));
-    const timingNote = imported ? "timing from imported narration" : narration.steps.some(Boolean)
+    const timingNote = imported ? (o.narration ? "timing from imported narration" : "timing from the stream's recordings") : narration.steps.some(Boolean)
       ? "timing estimated: pass --narration for recorded timings" : "timing exact: the script has no narration";
     const files: { file: string; shows: string }[] = [];
 

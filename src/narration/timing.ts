@@ -48,8 +48,32 @@ function stepAudio(spoken: { sentence: string; seconds: number }[]): StepAudio {
   return out;
 }
 
-/** Timing without a voice: every sentence is assumed to take as long as its syllables suggest. */
+/** A step's timing without a voice: every sentence is assumed to take as long as its syllables suggest. */
+export const estimateStep = (say: string | undefined): StepAudio | null =>
+  say?.trim() ? stepAudio(sentences(say).map((sentence) => ({ sentence, seconds: estimateSeconds(sentence) }))) : null;
+
+/** Timing without a voice, for every step. */
 export function estimateNarration(script: Script): Narration {
-  const steps = script.steps.map((step) => (step.say?.trim() ? stepAudio(sentences(step.say).map((sentence) => ({ sentence, seconds: estimateSeconds(sentence) }))) : null));
+  const steps = script.steps.map((step) => estimateStep(step.say));
   return { steps, clips: steps.map(() => null) };
+}
+
+/**
+ * A step's timing from one recording of all of its `say`, `duration` seconds long. The sentences share
+ * the recording in proportion to how long each takes to say, pauses between them included.
+ */
+export function recordedStep(say: string, duration: number): StepAudio {
+  const spoken = sentences(say);
+  const weights = spoken.map(estimateSeconds);
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  const out: StepAudio = { duration, tokens: [], captions: [] };
+  let at = 0;
+  spoken.forEach((sentence, i) => {
+    const seconds = (duration * weights[i]) / total;
+    out.tokens.push(...timeTokens(sentence, seconds).map((w) => ({ token: w.token, t: at + w.t })));
+    // the last caption stays up as long as a sentence's does in a step of separate recordings
+    out.captions.push({ text: sentence, t0: at, t1: at + seconds + (i === spoken.length - 1 ? SENTENCE_GAP : 0) });
+    at += seconds;
+  });
+  return out;
 }

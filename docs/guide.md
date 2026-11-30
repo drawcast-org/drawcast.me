@@ -48,6 +48,8 @@ Copy `at` phrases from `say` in spoken order. Without `at`, the action follows t
 
 Use `pulse` for emphasis, `point` for a pointer and `remove` to clear space. A step's `pause` adds seconds of silence at the end.
 
+To show a user your progress while you work, instead of making a video afterwards, run `drawcast guide live`.
+
 Start with the topic for your visual. For a pie chart, `drawcast guide pie` gives a complete narrated script. Combine topics when needed, e.g. `drawcast guide plots math`.
 
 | Topic | Use it for |
@@ -61,4 +63,5 @@ Start with the topic for your visual. For a pie chart, `drawcast guide pie` give
 | `actions` | Motion along a path, simultaneous actions, camera, signals |
 | `layout` | Spacing, overlap, label and caption clearance |
 | `narration` | Record the sentences and write a result JSON |
+| `live` | Report on your own work as you do it, on a whiteboard someone watches live |
 | `full` | Complete script reference and longer worked example. Includes every topic. |

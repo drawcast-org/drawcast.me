@@ -1,6 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { text } from "node:stream/consumers";
 import { parseArgs } from "node:util";
+import { push } from "./live/push.ts";
+import { DEFAULT_PORT, serveLive } from "./live/server.ts";
+import { isStream } from "./live/stream.ts";
 import { packageRoot } from "./paths.ts";
 import { ScriptError, exportNarration, loadScript, parseSteps, renderSnapshot, renderVideo } from "./render/render.ts";
 
@@ -12,6 +17,11 @@ Usage
   drawcast narration export <script>  write a sentence request for an external TTS provider
   drawcast snapshot <script>          save the canvas as a PNG, to look at the layout
   drawcast render <script>            render the MP4 from the script and recorded audio
+  drawcast live play <stream>         play a live stream in the browser while an agent writes it
+  drawcast live push <stream> [step]  add a step to a live stream: JSON, a file of it, or standard input
+
+A live stream is a script written a step at a time, as JSON Lines: status.drawcast.jsonl. check,
+snapshot and render take one too. "drawcast guide live" explains it.
 
 Options
   -o, --output <file>     where to write (default: the script's name with .mp4 or .png)
@@ -24,6 +34,7 @@ Options
                           2,5,9 or 3-6 or all, a file each
   --sheet                 snapshot: the steps (default all) on one picture, in a grid
   --at <seconds>          snapshot: the video at that moment, with pointer and captions
+  --port <n>              live play: the port to serve the page on (default ${DEFAULT_PORT})
   -h, --help, -v, --version
 
 Rendering uses an installed Chrome, Chromium or Edge (or DRAWCAST_BROWSER) and the ffmpeg that comes
@@ -36,7 +47,7 @@ function printReport(report: { errors: string[]; warnings: string[] }) {
   for (const w of report.warnings) log(`warning  ${w}`);
 }
 
-const withExtension = (file: string, ext: string) => path.join(path.dirname(file), `${path.basename(file).replace(/(\.drawcast)?\.json$/i, "")}${ext}`);
+const withExtension = (file: string, ext: string) => path.join(path.dirname(file), `${path.basename(file).replace(/(\.drawcast)?\.jsonl?$/i, "")}${ext}`);
 
 function number(value: string | undefined, name: string): number | undefined {
   if (value === undefined) return undefined;
@@ -57,13 +68,15 @@ async function main(signal: AbortSignal): Promise<number> {
       at: { type: "string" },
       step: { type: "string" },
       sheet: { type: "boolean" },
+      port: { type: "string" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
   });
   const [command, argument] = positionals;
   const exporting = command === "narration" && argument === "export";
-  const file = exporting ? positionals[2] : argument;
+  const live = command === "live" ? argument : undefined;
+  const file = exporting || live ? positionals[2] : argument;
 
   const version: string = JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8")).version;
   if (values.version) return console.log(version), 0;
@@ -75,14 +88,15 @@ async function main(signal: AbortSignal): Promise<number> {
     setup: "rendering uses an installed Chrome, Chromium or Edge, or DRAWCAST_BROWSER, and the ffmpeg that comes with drawcast.",
   };
   if (removed[command]) throw new Error(`${command} was removed: ${removed[command]}`);
-  if (!["guide", "check", "narration", "snapshot", "render"].includes(command)) throw new Error(`Unknown command "${command}". Run drawcast --help.`);
+  if (!["guide", "check", "narration", "snapshot", "render", "live"].includes(command)) throw new Error(`Unknown command "${command}". Run drawcast --help.`);
   const takesScript = ["check", "snapshot", "render"].includes(command);
   if (command === "narration" && !exporting) throw new Error("Usage: drawcast narration export <script> [-o request.json]");
-  const maxArgs = exporting ? 3 : takesScript ? 2 : 1;
+  if (command === "live" && live !== "play" && live !== "push") throw new Error("Usage: drawcast live play <stream> [--port n], or drawcast live push <stream> [step]");
+  const maxArgs = live === "push" ? 4 : exporting || live ? 3 : takesScript ? 2 : 1;
   if (command !== "guide" && positionals.length > maxArgs) throw new Error(`Unexpected argument for ${command}: ${positionals[maxArgs]}.`);
   const allowed = command === "render" || command === "snapshot"
     ? ["output", "width", "no-captions", "narration", ...(command === "snapshot" ? ["sheet", "at", "step"] : ["fps"])]
-    : exporting ? ["output"] : [];
+    : exporting ? ["output"] : live === "play" ? ["port"] : [];
   for (const [option, value] of Object.entries(values)) {
     if (!allowed.includes(option)) throw new Error(`--${option} does not apply to ${command}.`);
     if (typeof value === "string" && !value.trim()) throw new Error(`--${option} needs a nonempty value.`);
@@ -90,7 +104,7 @@ async function main(signal: AbortSignal): Promise<number> {
 
   switch (command) {
     case "guide": {
-      const topics = ["practice", "script", "pie", "plots", "math", "elements", "actions", "layout", "narration", "full"];
+      const topics = ["practice", "script", "pie", "plots", "math", "elements", "actions", "layout", "narration", "live", "full"];
       const requested = new Set(positionals.slice(1));
       for (const topic of requested) {
         if (!topics.includes(topic)) throw new Error(`Unknown guide topic "${topic}". Choose from ${topics.join(", ")}.`);
@@ -118,6 +132,36 @@ async function main(signal: AbortSignal): Promise<number> {
         console.log(output);
         return 0;
       }
+    case "live": {
+      if (!file) throw new Error(`Which stream? Usage: drawcast live ${live} <stream>`);
+      if (!isStream(file)) throw new Error(`A live stream is a .jsonl file, one step to a line, such as status.drawcast.jsonl (got ${file}).`);
+      if (live === "play") {
+        const port = number(values.port, "port");
+        if (port !== undefined && !(Number.isInteger(port) && port >= 0 && port <= 65535)) throw new Error("--port must be a port number, 0 to 65535.");
+        const { url, done } = await serveLive(file, { port, signal, log });
+        log(`Playing ${file} live. Open the page below in a browser; Ctrl-C stops it.`);
+        console.log(url);
+        await done;
+        return 0;
+      }
+      const given = positionals[3];
+      if (given === undefined && process.stdin.isTTY) {
+        throw new Error(`Give the step to push as JSON, a file of it, or on standard input: drawcast live push ${file} '{"say": "...", "do": [...]}'`);
+      }
+      const input = given === undefined || given === "-" ? await text(process.stdin) : /^\s*[[{]/.test(given) ? given : await readFile(given, { encoding: "utf8", signal });
+      try {
+        const pushed = await push(file, input, signal);
+        printReport({ errors: [], warnings: pushed.warnings });
+        const { steps } = pushed;
+        const which = steps.length === 1 ? `step ${steps[0]}` : steps.length ? `steps ${steps[0]}-${steps.at(-1)}` : "";
+        console.log(pushed.header ? `Started ${file}${which ? ` with ${which}` : ""}.` : `Pushed ${which} to ${file}.`);
+        return 0;
+      } catch (error) {
+        if (error instanceof ScriptError) error.hint = `Nothing was pushed. Run "drawcast guide live" for the format.`;
+        throw error;
+      }
+    }
+
     case "check":
     case "snapshot":
     case "render": {
@@ -183,7 +227,7 @@ main(controller.signal).then(
     if (interrupted) e = controller.signal.reason;
     if (e instanceof ScriptError) {
       printReport(e.report);
-      log(`\n${e.report.errors.length} error(s). Run "drawcast guide" for the format.`);
+      log(`\n${e.report.errors.length} error(s). ${e.hint}`);
     } else log(`drawcast: ${e instanceof Error ? e.message : e}`);
     process.exitCode = interrupted || 1;
   },

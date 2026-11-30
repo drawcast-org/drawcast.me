@@ -5,7 +5,7 @@
  * a final state. A frame is each track's latest segment evaluated at that time. Actions only ever append
  * segments, so the result is a pure function of time and any frame can be rendered on its own.
  */
-import { type Action, type CameraSpec, type ColorName, DEFAULT_CANVAS, type ElementSpec, type Enter, imageKey, PALETTE, type Point, type Script, type StepAudio, type TextAlign, type UpdateSpec, alignOffset } from "../shared/types.ts";
+import { type Action, type CameraSpec, type ColorName, DEFAULT_CANVAS, type ElementSpec, type Enter, imageKey, PALETTE, type Point, type Script, type Step, type StepAudio, type TextAlign, type UpdateSpec, alignOffset } from "../shared/types.ts";
 import { findPhrase, tokens } from "../shared/text.ts";
 import * as E from "./elements.ts";
 import { axesImageKey, axesLayout } from "../shared/axes.ts";
@@ -736,24 +736,38 @@ function spokenAt(at: string, audio: StepAudio, from: number): { t: number; inde
   return found >= 0 ? { t: audio.tokens[found].t, index: found } : null;
 }
 
-export function timeline(script: Script, images: Map<string, ImageInfo>, formula: FormulaFile, audio: (StepAudio | null)[]): Timeline {
+/**
+ * A timeline that grows a step at a time, for a live stream. The elements built for the steps so far are
+ * kept, so the strokes Excalidraw draws them with stay as they are when another step comes.
+ */
+export interface GrowingTimeline {
+  /**
+   * Adds a step, which starts no sooner than `notBefore` seconds (and after the steps before it). Every
+   * frame before it starts stays the same.
+   */
+  add(step: Step, voice: StepAudio | null, notBefore?: number): void;
+  /** The timeline of the steps added so far. One from before a step was added is not to be used after. */
+  current(): Timeline;
+}
+
+/** With `captions`, whether captions cover the bottom of the picture is fixed, rather than read from the steps. */
+export function growingTimeline(script: Script, images: Map<string, ImageInfo>, formula: FormulaFile, captions?: boolean): GrowingTimeline {
   const size = { ...DEFAULT_CANVAS, ...script.canvas };
   const canvas: Rect = { x: 0, y: 0, w: size.width, h: size.height };
-  const b = new Builder(canvas, images, formula, script.captions !== false && script.steps.some((s) => !!s.say?.trim()));
+  const b = new Builder(canvas, images, formula, captions ?? (script.captions !== false && script.steps.some((s) => !!s.say?.trim())));
   const stepStarts: number[] = [];
   const stepEnds: number[] = [];
   const stepDone: number[] = [];
-  const captions: { t0: number; t1: number; text: string }[] = [];
+  const captionLines: { t0: number; t1: number; text: string }[] = [];
   let free = LEAD_IN; // when the next step may start speaking
   let busy = 0; // when the last animation ends
-  if (audio.length !== script.steps.length) throw new Error("Expected audio timing for every step.");
-  for (const voice of audio) {
-    const step = script.steps[stepStarts.length];
-    const start = Math.max(free, busy - OVERLAP);
+
+  const add = (step: Step, voice: StepAudio | null, notBefore = 0) => {
+    const start = Math.max(free, busy - OVERLAP, notBefore);
     b.step = stepStarts.length;
     stepStarts.push(start);
     let done = start;
-    for (const c of voice?.captions ?? []) captions.push({ t0: start + c.t0, t1: start + c.t1, text: c.text });
+    for (const c of voice?.captions ?? []) captionLines.push({ t0: start + c.t0, t1: start + c.t1, text: c.text });
 
     let next = start; // where an action without `at` starts
     let from = 0;
@@ -776,10 +790,23 @@ export function timeline(script: Script, images: Map<string, ImageInfo>, formula
     free = voice ? start + length + STEP_GAP : Math.max(start + length, next);
     if (step.pause) free = Math.max(free, busy) + step.pause;
     stepEnds.push(Math.max(free, busy - OVERLAP) - STEP_END);
-  }
+  };
+
+  return { add, current: () => frames(b, stepStarts, stepEnds, stepDone, captionLines, Math.max(free, busy) + TAIL) };
+}
+
+export function timeline(script: Script, images: Map<string, ImageInfo>, formula: FormulaFile, audio: (StepAudio | null)[]): Timeline {
+  if (audio.length !== script.steps.length) throw new Error("Expected audio timing for every step.");
+  const line = growingTimeline(script, images, formula);
+  script.steps.forEach((step, i) => line.add(step, audio[i]));
+  return line.current();
+}
+
+/** The frames of what has been compiled, which lasts until `duration`. */
+function frames(b: Builder, stepStarts: number[], ends: number[], stepDone: number[], captions: { t0: number; t1: number; text: string }[], duration: number): Timeline {
   const tracks = b.order.map((id) => b.tracks.get(id)!.sort((x, y) => x.t0 - y.t0));
-  const duration = Math.max(free, busy) + TAIL;
-  stepEnds[stepEnds.length - 1] = duration;
+  // the last step lasts until the end
+  const stepEnds = [...ends.slice(0, -1), ...(ends.length ? [duration] : [])];
 
   const pointersAt = (t: number, upTo: number): Pointer[] =>
     b.pointers
@@ -820,5 +847,5 @@ export function timeline(script: Script, images: Map<string, ImageInfo>, formula
     };
   };
 
-  return { schedule: { duration, stepStarts, stepEnds, stepDone }, frameAt };
+  return { schedule: { duration, stepStarts: [...stepStarts], stepEnds, stepDone: [...stepDone] }, frameAt };
 }

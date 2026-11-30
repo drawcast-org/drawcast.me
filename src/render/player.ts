@@ -15,20 +15,26 @@ const MIME: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
+/** A file of the built player page, by its path in a URL; null when there is no such file. */
+export async function playerFile(pathname: string, index = "index.html"): Promise<{ body: Buffer; type: string } | null> {
+  const root = path.join(packageRoot, "dist", "player");
+  try {
+    const name = decodeURIComponent(pathname);
+    const file = path.join(root, name === "/" ? index : name);
+    const relative = path.relative(root, file);
+    if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null;
+    return { body: await readFile(file), type: MIME[path.extname(file)] ?? "application/octet-stream" };
+  } catch {
+    return null;
+  }
+}
+
 /** Serves the player's files. Fonts and module scripts do not load from file:// URLs. */
 async function servePlayer(): Promise<{ url: string; close: () => void }> {
-  const root = path.join(packageRoot, "dist", "player");
   const server = createServer(async (req, res) => {
-    try {
-      const name = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
-      const file = path.join(root, name === "/" ? "index.html" : name);
-      const relative = path.relative(root, file);
-      if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error("outside the player folder");
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": MIME[path.extname(file)] ?? "application/octet-stream" }).end(body);
-    } catch {
-      res.writeHead(404).end();
-    }
+    const found = await playerFile(new URL(req.url ?? "/", "http://localhost").pathname);
+    if (found) res.writeHead(200, { "content-type": found.type }).end(found.body);
+    else res.writeHead(404).end();
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

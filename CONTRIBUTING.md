@@ -13,7 +13,8 @@ node dist/cli.js snapshot examples/dns.drawcast.json --sheet
 
 `src/player` runs in the browser and turns a script into frames. `src/narration` exports text and imports recording timings,
 `src/format/check.ts` the checker, `src/math` typesets formulas, and `src/render` drives the browser
-and ffmpeg.
+and ffmpeg. `src/live` reads and appends to live streams and serves them to `src/player/live.ts`,
+the page that plays a stream as it grows.
 
 `docs/guide.md` is the quick start printed by `drawcast guide`. `docs/format.md` supplies
 `guide full` and the named topics. Give each topic a level-two heading and use level-three
