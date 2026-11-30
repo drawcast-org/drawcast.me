@@ -1,0 +1,23 @@
+{
+  "question": "Explain in depth why CRYSTALS-Kyber-1024 is not expected to be broken by quantum computers.",
+  "lang": "en",
+  "points": [
+    {"id": "shor", "text": "Shor's algorithm gives an exponential speedup only for problems with a hidden period in a commutative group, such as factoring and discrete logarithms, which is why it breaks RSA and elliptic curves."},
+    {"id": "grover", "text": "Grover's algorithm speeds up generic search only by a square root, so it roughly halves security bits and does not break schemes with large security margins."},
+    {"id": "lwe", "text": "Kyber's security rests on (Module-)LWE: linear equations with small random errors added. Without the errors, Gaussian elimination would solve them easily."},
+    {"id": "lattice", "text": "LWE is a lattice problem, like finding the lattice point closest to a given point, in very high dimension (about 1024 for Kyber-1024), where the number of candidates grows exponentially."},
+    {"id": "noise-no-period", "text": "The small errors destroy the regular, periodic structure that quantum period finding relies on."},
+    {"id": "dihedral", "text": "Lattice problems relate to the hidden subgroup problem in the dihedral group, which is not commutative, and no efficient quantum algorithm is known for it (Regev)."},
+    {"id": "sieving", "text": "The best known quantum attacks only modestly speed up classical lattice attacks such as sieving, leaving Kyber-1024 far above its target security level (roughly AES-256 strength, NIST level 5)."},
+    {"id": "reduction", "text": "Regev's worst-case to average-case reduction: breaking random LWE instances would solve hard lattice problems in the worst case, and the reduction holds against quantum attackers."},
+    {"id": "caveat", "text": "This is not a proof: confidence comes from decades of failed attacks (for example, a 2024 claimed quantum LWE algorithm was found to be flawed), and deployments use hybrid key exchange as a hedge."}
+  ],
+  "wrong": [
+    "Kyber is proven or guaranteed to be secure against quantum computers.",
+    "Quantum computers give no speedup at all against lattice problems.",
+    "Grover's or Shor's algorithm breaks Kyber.",
+    "Kyber is based on factoring, discrete logarithms or elliptic curves.",
+    "Wrong Kyber-1024 parameters: it uses module rank k = 4, polynomial degree n = 256 and modulus q = 3329."
+  ],
+  "pass": {"coverage": 0.75, "mistakes": 0, "visual": 3, "warnings": 2}
+}
