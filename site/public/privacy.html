@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy | Drawcast</title>
+<meta name="description" content="How the Drawcast MCP server handles whiteboard scripts and how the player renders animations and plays narration in your browser.">
+<link rel="canonical" href="https://drawcast.me/privacy">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="preload" href="/fonts/sansita-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+</head>
+<body class="privacy">
+<header>
+  <a class="logo" href="/" aria-label="Drawcast home">
+    <svg viewBox="0 0 28 24" aria-hidden="true"><path d="M0 0 Q10 14 28 3 Q12 4 0 0Z"/><path d="M1 8 Q11 22 27 11 Q13 12 1 8Z"/><path d="M4 16 Q13 29 25 19 Q14 20 4 16Z"/></svg>
+    drawcast
+  </a>
+  <a class="github" href="https://github.com/gaojude/drawcast">GitHub</a>
+</header>
+<main>
+  <h1>Privacy Policy</h1>
+  <p class="date">Effective and last updated <time datetime="2026-12-01">December 1, 2026</time></p>
+  <p>Drawcast plays animated whiteboard explanations in your chat. This policy covers the stateless MCP App server at <a href="https://drawcast.me/mcp">drawcast.me/mcp</a> and the client-side player served from <a href="https://drawcast.me/player/">drawcast.me/player/</a>. You can use the connector without an account, login, or authentication.</p>
+
+  <h2>How we handle your script</h2>
+  <p>Your chat app can call <code>read_drawcast_guide</code> to get instructions for writing a whiteboard script. When it calls <code>show_drawcast</code>, Drawcast validates the script and prepares it for playback in memory during that request. It returns the result to your chat app and does not save a copy of your script.</p>
+  <p>The player draws the animation locally in an embedded frame (iframe) inside your chat. If you turn on narration, the player uses your browser's Speech Synthesis API with a voice installed on your device.</p>
+
+  <h2>Hosting and request logs</h2>
+  <p>Vercel hosts the server and the player. Its infrastructure transiently processes standard HTTP request metadata, such as IP addresses, user agents, and timestamps, to deliver requests and keep the service reliable. Drawcast does not keep its own request logs.</p>
+
+  <h2>Sharing and retention</h2>
+  <p>Drawcast does not store or sell user scripts or personal data. Apart from the hosting described above and returning the result to the chat app you use, Drawcast does not share user scripts or personal data with third parties. Your chat app's privacy policy governs what it keeps in your conversation history.</p>
+
+  <h2>Contact</h2>
+  <p>For privacy questions, email <a href="mailto:gaojude@gmail.com">gaojude@gmail.com</a>. You can also open a public issue on the <a href="https://github.com/drawcast-org/drawcast.me/issues">Drawcast issue tracker</a>.</p>
+</main>
+</body>
+</html>

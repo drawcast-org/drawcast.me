@@ -100,7 +100,7 @@ let nextLine = 0;
 /** A voice for the script's language, preferring the better-sounding ones systems ship. */
 function pickVoice(): SpeechSynthesisVoice | null {
   const base = lang.slice(0, 2);
-  const voices = (synth?.getVoices() ?? []).filter((v) => v.lang.replace("_", "-").toLowerCase().startsWith(base));
+  const voices = (synth?.getVoices() ?? []).filter((v) => v.localService && v.lang.replace("_", "-").toLowerCase().startsWith(base));
   const good = /natural|neural|premium|enhanced|siri|google/i;
   return voices.find((v) => good.test(v.name)) ?? voices.find((v) => v.default) ?? voices[0] ?? null;
 }
@@ -127,11 +127,11 @@ function resync(rewind: boolean) {
 }
 
 function speak(index: number) {
-  if (!synth) return;
+  const voice = pickVoice();
+  if (!synth || !voice) return;
   const utterance = new SpeechSynthesisUtterance(lines[index].text);
   utterance.lang = lang;
-  const voice = pickVoice();
-  if (voice) utterance.voice = voice;
+  utterance.voice = voice;
   const entry = { index, ended: false, at: performance.now(), utterance };
   utterance.onend = utterance.onerror = () => {
     entry.ended = true;
@@ -166,6 +166,13 @@ function setSound(on: boolean) {
 }
 
 soundButton.addEventListener("click", () => setSound(!soundOn));
+
+function updateSoundButton() {
+  soundButton.hidden = !lines.length || !pickVoice();
+  if (soundButton.hidden && soundOn) setSound(false);
+}
+
+synth?.addEventListener("voiceschanged", updateSoundButton);
 
 function setPlaying(playing: boolean) {
   if (playing && !ready) return;
@@ -233,7 +240,7 @@ async function play(request: PrepareRequest) {
     duration = schedule.duration;
     lines = narration.steps.flatMap((step, i) => (step?.captions ?? []).map((c) => ({ text: c.text, t0: schedule.stepStarts[i] + c.t0, t1: schedule.stepStarts[i] + c.t1 })));
     lang = /[\u3400-\u9fff]/.test(lines.map((l) => l.text).join("")) ? "zh-CN" : "en-US";
-    soundButton.hidden = !synth || !lines.length;
+    updateSoundButton();
     const canvas = drawcast.canvas();
     canvas.className = "dc-canvas";
     stage.replaceChildren(canvas, caption);

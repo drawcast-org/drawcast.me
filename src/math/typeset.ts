@@ -36,11 +36,10 @@ const PACKAGES = ["base", "ams", "newcommand", "boldsymbol", "braket", "cancel",
 /** MathJax's SVG is drawn in units of a thousandth of an em. */
 const UNITS_PER_EM = 1000;
 
-let convert: ((tex: string) => Formula) | undefined;
+const adaptor = liteAdaptor();
+RegisterHTMLHandler(adaptor);
 
 function start(): (tex: string) => Formula {
-  const adaptor = liteAdaptor();
-  RegisterHTMLHandler(adaptor);
   // The TeX font has all of its glyphs in the program. MathJax's default font fetches the rarer ones when
   // they are first used, which would make typesetting a formula something to wait for.
   const output = new SVG({ fontData: MathJaxTexFont, fontCache: "local" });
@@ -82,23 +81,28 @@ function bare(tex: string): string {
   return t;
 }
 
-const done = new Map<string, Formula | Error>();
+export interface FormulaCache {
+  results: Map<string, Formula | Error>;
+  convert?: (tex: string) => Formula;
+}
+
+const cliCache: FormulaCache = { results: new Map() };
 
 /**
  * Typesets a formula. Throws an Error whose message says what is wrong with the LaTeX ("Undefined control
  * sequence \foo", "Missing close brace"), worded to follow "the formula could not be typeset: ".
  */
-export function typeset(tex: string): Formula {
-  let result = done.get(tex);
+export function typeset(tex: string, cache = cliCache): Formula {
+  let result = cache.results.get(tex);
   if (!result) {
     try {
-      result = (convert ??= start())(bare(tex));
+      result = (cache.convert ??= start())(bare(tex));
     } catch (e) {
       // MathJax throws an object of its own for a mistake in the LaTeX, with the reason in `message`
       const message = (e as { message?: unknown } | null)?.message;
       result = new Error(typeof message === "string" ? message : String(e));
     }
-    done.set(tex, result);
+    cache.results.set(tex, result);
   }
   if (result instanceof Error) throw result;
   return result;

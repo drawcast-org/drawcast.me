@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { preparePreview } from "../src/mcp/prepare.ts";
 import { createMcpHandler } from "../src/mcp/server.ts";
 
 const root = path.join(import.meta.dirname, "..");
@@ -82,6 +83,15 @@ test("a good script comes back ready for the player, with formulas typeset", asy
   // a script sent as a JSON string works too
   const asText = await rpc("tools/call", { name: "show_drawcast", arguments: { script: JSON.stringify(example("dns")) } });
   assert.ok(asText.result._meta.drawcast);
+});
+
+test("concurrent previews keep their formula results request-local", async () => {
+  const script = example("pythagoras");
+  const [first, second] = await Promise.all([preparePreview(script), preparePreview(script)]);
+  const [tex] = Object.keys(first.request.math);
+  assert.ok(tex);
+  assert.equal(first.request.math[tex].width, second.request.math[tex].width);
+  assert.notEqual(first.request.math[tex], second.request.math[tex]);
 });
 
 test("a script with errors is returned for fixing, and files are refused", async () => {

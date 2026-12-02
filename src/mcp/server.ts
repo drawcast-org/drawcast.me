@@ -156,7 +156,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       inputSchema: z.object({
         topics: z.union([z.array(z.enum(TOPICS)), z.string()]).optional().describe("Sections of the format reference. Leave out for the quick start."),
       }),
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { title: "Read the Drawcast guide", readOnlyHint: true, openWorldHint: false },
     }, async ({ topics }) => {
       try {
         return text(await guide(topics));
@@ -168,7 +168,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       title: "Show a whiteboard animation",
       description: "Check a Drawcast script and play it in the chat as an animated whiteboard: the diagram is drawn step by step with each step's sentences as captions. Use it to explain how something works. Read the guide first.",
       inputSchema: z.object({ script: SCRIPT }),
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { title: "Show a whiteboard animation", readOnlyHint: true, openWorldHint: false },
       _meta: {
         ui: { resourceUri: APP_URI },
         "ui/resourceUri": APP_URI,

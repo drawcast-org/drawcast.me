@@ -6,6 +6,7 @@ import { check, type Report } from "../format/check.ts";
 import { expand, type ResolvedGeometry } from "../format/expand.ts";
 import type { PrepareRequest } from "../player/main.ts";
 import { typesetFormulas } from "../math/formulas.ts";
+import type { FormulaCache } from "../math/typeset.ts";
 import { generatedImages } from "../shared/images.ts";
 import { DEFAULT_CANVAS, type Script } from "../shared/types.ts";
 
@@ -42,13 +43,15 @@ export async function preparePreview(input: unknown): Promise<Preview> {
   const files = fileImages(input);
   if (files.length) return { report: { errors: files, warnings: [] } };
   const geometry: ResolvedGeometry = new WeakMap();
+  // Validation and playback reuse formulas only within this request.
+  const formulas: FormulaCache = { results: new Map() };
   // no image is read from disk: fileImages turned away every "src"
-  const report = await check(input, "/", geometry);
+  const report = await check(input, "/", geometry, formulas);
   if (report.errors.length) return { report };
   const script = expand(input as Script, geometry);
   const canvas = { ...DEFAULT_CANVAS, ...script.canvas };
   const width = PREVIEW_WIDTH;
   const height = Math.max(1, Math.round((width * canvas.height) / canvas.width));
-  const math = await typesetFormulas(script);
+  const math = await typesetFormulas(script, formulas);
   return { report, request: { script, images: generatedImages(script), math, output: { width, height } } };
 }

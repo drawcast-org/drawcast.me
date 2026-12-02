@@ -16,7 +16,8 @@ import { partialPolyline, rotatePath, type Pt } from "../player/motion.ts";
 import { arrowCourse, arrowLabelCenter, type ArrowEnd } from "../shared/arrows.ts";
 import { type Slice, followingSlice, separateSlices, sliceBounds } from "../shared/slice.ts";
 import type { ResolvedGeometry } from "./expand.ts";
-import { DEFAULT_CANVAS, type ElementSpec, type Formula, PALETTE, type Point, type Script, type TextAlign, alignOffset, isShapeCenter } from "../shared/types.ts";
+import type { FormulaCache } from "../math/typeset.ts";
+import { DEFAULT_CANVAS, type ElementSpec, PALETTE, type Point, type Script, type TextAlign, alignOffset, isShapeCenter } from "../shared/types.ts";
 
 export interface Report {
   errors: string[];
@@ -191,9 +192,9 @@ const LATEX = new RegExp(`\\\\(?:${TEX_COMMANDS})(?![a-zA-Z])|[\\^_]\\{|\\$(?![\
 /** A tab, line break or other control character: what JSON makes of `\t`, `\n`, `\f`, `\b` and `\r`. */
 const CONTROL = /[\u0000-\u001f]/;
 
-export async function check(input: unknown, baseDir: string, geometry?: ResolvedGeometry): Promise<Report> {
+export async function check(input: unknown, baseDir: string, geometry?: ResolvedGeometry, formulaCache?: FormulaCache): Promise<Report> {
   // MathJax is large and most scripts have no formulas, so it is loaded only for those that do
-  const typeset: ((tex: string) => Formula) | null = JSON.stringify(input ?? null).includes('"type":"math"') ? (await import("../math/typeset.ts")).typeset : null;
+  const typeset = JSON.stringify(input ?? null).includes('"type":"math"') ? (await import("../math/typeset.ts")).typeset : null;
   const errors: string[] = [];
   const warnings: string[] = [];
   const fail = (where: string, message: string) => errors.push(`${where}: ${message}`);
@@ -224,7 +225,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
       return fail(where, `"tex" has a tab, line break or other control character in it, which is what JSON makes of "\\t", "\\n", "\\f", "\\b" and "\\r". Write every backslash of the LaTeX twice: "\\\\theta", "\\\\frac{a}{b}".`), null;
     }
     try {
-      const formula = typeset!(tex);
+      const formula = typeset!(tex, formulaCache);
       return { w: formula.width * fontSize, h: formula.height * fontSize };
     } catch (e) {
       return fail(where, `the formula ${quote(tex)} could not be typeset: ${(e as Error).message}.`), null;

@@ -71,6 +71,10 @@
     {
       "source": "/game",
       "destination": "/game.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/privacy.html"
     }
   ]
 }
