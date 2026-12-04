@@ -189,7 +189,21 @@ function setPlaying(playing: boolean) {
 
 function showPosition() {
   seek.value = String(duration ? Math.round((position / duration) * 1000) : 0);
-  time.textContent = `${clock(position)} / ${clock(duration)}`;
+  const label = `${clock(position)} / ${clock(duration)}`;
+  time.textContent = label;
+  seek.setAttribute("aria-valuetext", label);
+}
+
+/** How far an arrow key on the seek bar moves, in seconds. Page keys move at least this far, or 10% of the video. */
+const SEEK_ARROW = 5;
+
+function seekTo(t: number) {
+  if (!ready) return;
+  position = Math.min(duration, Math.max(0, t));
+  if (startedAt !== null) startedAt = performance.now() - position * 1000;
+  if (soundOn) resync(false);
+  showPosition();
+  void paintAt(position);
 }
 
 function tick(now: number) {
@@ -211,12 +225,21 @@ function tick(now: number) {
 
 playButton.addEventListener("click", () => setPlaying(startedAt === null));
 seek.addEventListener("input", () => {
-  if (!ready) return;
-  position = (Number(seek.value) / 1000) * duration;
-  if (startedAt !== null) startedAt = performance.now() - position * 1000;
-  if (soundOn) resync(false);
-  showPosition();
-  void paintAt(position);
+  seekTo((Number(seek.value) / 1000) * duration);
+});
+seek.addEventListener("keydown", (e) => {
+  const page = Math.max(SEEK_ARROW, duration * 0.1);
+  const jump =
+    e.key === "ArrowRight" || e.key === "ArrowUp" ? SEEK_ARROW :
+    e.key === "ArrowLeft" || e.key === "ArrowDown" ? -SEEK_ARROW :
+    e.key === "PageUp" ? page :
+    e.key === "PageDown" ? -page :
+    e.key === "Home" ? -position :
+    e.key === "End" ? duration - position :
+    null;
+  if (jump === null) return;
+  e.preventDefault();
+  seekTo(position + jump);
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === " " && e.target === document.body) {
