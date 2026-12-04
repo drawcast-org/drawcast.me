@@ -243,6 +243,8 @@ async function play(request: PrepareRequest) {
     updateSoundButton();
     const canvas = drawcast.canvas();
     canvas.className = "dc-canvas";
+    // the stage takes the canvas's shape, so captions sit on the picture and are sized by its height, as in the video
+    stage.style.aspectRatio = `${request.output.width} / ${request.output.height}`;
     stage.replaceChildren(canvas, caption);
     controls.hidden = false;
     position = 0;

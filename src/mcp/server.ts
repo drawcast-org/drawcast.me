@@ -62,8 +62,11 @@ function playerPage(base: string): string {
   #drawcast { max-width: 960px; margin: 0 auto; }
   .dc-stage { position: relative; aspect-ratio: 16 / 9; background: #fff; border-radius: 10px; overflow: hidden; border: 1px solid rgba(0,0,0,.1); display: flex; align-items: center; justify-content: center; }
   .dc-canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
-  .dc-stage { container-type: inline-size; }
-  .dc-caption { position: absolute; left: 50%; bottom: 2.6%; transform: translateX(-50%); max-width: 78%; margin: 0; padding: .35em .8em; border-radius: .45em; background: rgba(20,20,24,.82); color: #fff; text-align: center; font: 500 clamp(12px, 2.3cqw, 22px)/1.4 Nunito, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif; }
+  /* the stage takes the canvas's shape (live.ts), so its height is the picture's */
+  .dc-stage { container-type: size; }
+  /* as the video draws them (drawCaption in src/player/main.ts): a 38th of the picture's height, at most 70% of its
+     width a line, inside the strip that the check keeps clear. Never smaller than 11px, to stay readable in a narrow chat. */
+  .dc-caption { position: absolute; left: 50%; bottom: 1em; transform: translateX(-50%); width: max-content; max-width: 70%; margin: 0; padding: .4em .8em; border-radius: .5em; background: rgba(20,20,24,.82); color: #fff; text-align: center; font: 500 max(11px, calc(100cqh / 38))/1.4 Nunito, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif; }
   .dc-caption[hidden] { display: none; }
   .dc-status { margin: 0; padding: 16px; color: #666; text-align: center; }
   .dc-controls { display: flex; align-items: center; gap: 10px; padding: 8px 2px 2px; }
@@ -139,7 +142,14 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       return text(`The script has ${report.errors.length} error(s). Fix them and call show_drawcast again.\n${lines.join("\n")}`, true);
     }
     const steps = request.script.steps.length;
-    return { ...text([`Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).`, ...warnings].join("\n")), _meta: { drawcast: request } };
+    const result = text([`Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).`, ...warnings].join("\n"));
+    const probe = process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "fix/chat-captions-image-preview";
+    const content = probe ? [...result.content, {
+      type: "image" as const,
+      mimeType: "image/png",
+      data: "iVBORw0KGgoAAAANSUhEUgAAAMAAAABACAMAAAB7sojtAAAADFBMVEX////OODglcMAolk2E++TPAAAA7UlEQVR42u3ZUQ7CMAwE0exw/zvzixAVxRvJ3eI5gZ8qaBOvNU3TNE3TcaTPD+nzRwugU6DXnPl7BHrPmL9BoE/V5z8veHyvPP+PAqgItgB0XHn+s4IdAGmDAGqCDQBpgwCKgosAoCrwAZIvgLLABki+AOqCKwDAELgAyRaAI+gHgCUwAZIrAE/QDQBT0AwAV9ALAFvQCgBf0AmADYJGAOwQzBP4599A/r9Q/nsg/03c/i0U/zWafx6IP5Hln4njbyXy74Xyb+bi70bzb6fz9wM32NDk78husKW8wZ54m2CtbMHKLn3+aZqm6do9AVUDG9vnngt/AAAAAElFTkSuQmCC",
+    }] : result.content;
+    return { content, _meta: { drawcast: request } };
   }
 
   const csp = { connectDomains: [origin], resourceDomains: [origin] };
