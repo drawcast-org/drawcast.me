@@ -92,6 +92,8 @@ let soundOn = false;
 let speaking: { index: number; ended: boolean; at: number; utterance: SpeechSynthesisUtterance } | null = null;
 /** A voice may run this many times the estimate before the picture stops waiting for it. */
 const HOLD_LIMIT = 2.5;
+/** How far before a sentence's end the picture waits for the voice, in seconds. */
+const HOLD_MARGIN = 0.001;
 /** A line reached later than this, after the clock jumped, is skipped rather than read behind the picture. */
 const LATE = 1;
 /** The first line not yet spoken. */
@@ -147,12 +149,15 @@ function speak(index: number) {
 function voiceTime(t: number, now: number): number {
   if (!soundOn || !synth || !speaking || speaking.ended) return t;
   const line = lines[speaking.index];
-  if (t <= line.t1) return t;
+  // Just short of the end: the next sentence starts where this one ends, and its caption and drawing must not
+  // begin, nor the voice be asked for it, until this one has been said.
+  const limit = line.t1 - HOLD_MARGIN;
+  if (t <= limit) return t;
   if (now - speaking.at > (line.t1 - line.t0) * HOLD_LIMIT * 1000) {
     stopSpeech();
     return t;
   }
-  return line.t1;
+  return limit;
 }
 
 function setSound(on: boolean) {
