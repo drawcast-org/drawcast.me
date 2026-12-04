@@ -14,6 +14,9 @@ window.drawcast = {
 };
 `;
 
+const STEP = 5;
+const TOLERANCE = 0.6;
+
 test("the chat player's seek control", async (t) => {
   if (!findBrowser()) return t.skip("requires an installed Chrome, Chromium or Edge");
   const root = path.join(import.meta.dirname, "..");
@@ -42,28 +45,40 @@ test("the chat player's seek control", async (t) => {
       window.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { _meta: { drawcast: payload } } }, "*");
     }, payload, seconds);
     await page.waitForSelector(".dc-controls:not([hidden])");
-    await page.click(".dc-play"); // pause; playback starts on load
+    // Controls can appear before autoplay starts. Wait for play, then pause, so keys are not racing the clock.
+    await page.waitForFunction(() => document.querySelector(".dc-play")?.getAttribute("aria-label") === "Pause");
+    await page.click(".dc-play");
+    await page.waitForFunction(() => document.querySelector(".dc-play")?.getAttribute("aria-label") === "Play");
     return page;
   }
 
-  const read = (page) => page.evaluate(() => ({
-    time: document.querySelector(".dc-time").textContent,
-    value: document.querySelector(".dc-seek").value,
-    valuetext: document.querySelector(".dc-seek").getAttribute("aria-valuetext"),
-    playing: document.querySelector(".dc-play").getAttribute("aria-label") === "Pause",
-  }));
+  const read = (page) => page.evaluate(() => {
+    const seek = document.querySelector(".dc-seek");
+    const duration = window.testDuration ?? 28;
+    const value = seek.value;
+    return {
+      time: document.querySelector(".dc-time").textContent,
+      value,
+      valuetext: seek.getAttribute("aria-valuetext"),
+      playing: document.querySelector(".dc-play").getAttribute("aria-label") === "Pause",
+      seconds: (Number(value) / 1000) * duration,
+    };
+  });
+
+  const about = (got, want, label) => {
+    assert.ok(Math.abs(got - want) <= TOLERANCE, `${label}: ${got.toFixed(3)}s, expected about ${want}`);
+  };
 
   await t.test("ArrowRight on the seek bar jumps about five seconds, not a thousandth of the video", async () => {
     const page = await openPlayer();
     try {
-      const before = await read(page);
-      assert.equal(before.time, "0:00 / 0:28");
+      assert.equal((await read(page)).playing, false);
       await page.focus(".dc-seek");
+      const before = await read(page);
       await page.keyboard.press("ArrowRight");
       const after = await read(page);
-      const seconds = (Number(after.value) / 1000) * 28;
-      assert.ok(seconds >= 4.5 && seconds <= 5.5, `ArrowRight moved ${seconds.toFixed(3)}s, expected about 5`);
-      assert.equal(after.time, "0:05 / 0:28");
+      assert.equal(after.playing, false);
+      about(after.seconds - before.seconds, STEP, "ArrowRight moved");
     } finally {
       await page.close();
     }
@@ -72,10 +87,13 @@ test("the chat player's seek control", async (t) => {
   await t.test("aria-valuetext is the same mm:ss clock the player shows", async () => {
     const page = await openPlayer();
     try {
-      assert.equal((await read(page)).valuetext, "0:00 / 0:28");
+      const before = await read(page);
+      assert.equal(before.valuetext, before.time);
       await page.focus(".dc-seek");
       await page.keyboard.press("ArrowRight");
-      assert.equal((await read(page)).valuetext, "0:05 / 0:28");
+      const after = await read(page);
+      assert.equal(after.valuetext, after.time);
+      about(after.seconds - before.seconds, STEP, "ArrowRight moved");
     } finally {
       await page.close();
     }
@@ -86,21 +104,19 @@ test("the chat player's seek control", async (t) => {
     try {
       await page.focus(".dc-seek");
       await page.keyboard.press("End");
-      assert.equal((await read(page)).time, "0:28 / 0:28");
+      about((await read(page)).seconds, 28, "End");
       await page.keyboard.press("ArrowRight");
-      assert.equal((await read(page)).time, "0:28 / 0:28");
+      about((await read(page)).seconds, 28, "ArrowRight at the end");
       await page.keyboard.press("Home");
-      assert.equal((await read(page)).time, "0:00 / 0:28");
+      about((await read(page)).seconds, 0, "Home");
       await page.keyboard.press("ArrowLeft");
-      assert.equal((await read(page)).time, "0:00 / 0:28");
+      about((await read(page)).seconds, 0, "ArrowLeft at the start");
       await page.keyboard.press("PageUp");
       const pageUp = await read(page);
-      const seconds = (Number(pageUp.value) / 1000) * 28;
-      assert.ok(seconds >= 4.5, `PageUp moved ${seconds.toFixed(3)}s, expected at least 5`);
-      assert.ok(seconds <= 28, "PageUp stays within the duration");
+      about(pageUp.seconds, STEP, "PageUp");
+      assert.ok(pageUp.seconds <= 28, "PageUp stays within the duration");
       await page.keyboard.press("ArrowLeft");
-      const back = (Number((await read(page)).value) / 1000) * 28;
-      assert.ok(Math.abs(back - (seconds - 5)) < 0.6, "ArrowLeft goes back about five seconds");
+      about((await read(page)).seconds, pageUp.seconds - STEP, "ArrowLeft");
     } finally {
       await page.close();
     }
@@ -115,8 +131,7 @@ test("the chat player's seek control", async (t) => {
         el.dispatchEvent(new Event("input", { bubbles: true }));
       });
       const dragged = await read(page);
-      const seconds = (Number(dragged.value) / 1000) * 28;
-      assert.ok(Math.abs(seconds - 2.8) < 0.05, `input at 100 should be 2.8s, got ${seconds}`);
+      assert.ok(Math.abs(dragged.seconds - 2.8) < 0.05, `input at 100 should be 2.8s, got ${dragged.seconds}`);
       assert.equal(dragged.valuetext, dragged.time);
       // focus the play button; arrow keys must not seek
       await page.focus(".dc-play");
@@ -134,8 +149,9 @@ test("the chat player's seek control", async (t) => {
       await page.focus(".dc-seek");
       await page.keyboard.press("ArrowRight");
       const after = await read(page);
-      assert.equal(after.time, "0:03 / 0:03");
-      assert.equal(after.valuetext, "0:03 / 0:03");
+      about(after.seconds, 3, "ArrowRight on a short video");
+      assert.ok(after.seconds <= 3 + 1e-9, "does not go past the end");
+      assert.equal(after.valuetext, after.time);
     } finally {
       await page.close();
     }
