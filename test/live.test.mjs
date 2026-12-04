@@ -93,6 +93,20 @@ test("the chat player", async (t) => {
           if (window.captions.at(-1)?.text !== text) window.captions.push({ text, at: performance.now() });
         }, 10);
       }, payload);
+      // The player starts playing silently as soon as it has the script. On a busy machine a click can land seconds
+      // later, and sound turned on then starts at the sentence the picture has reached, so first pause, go back to
+      // the start, and turn sound on from there: that plays the script from the beginning with the voice.
+      await page.waitForSelector(".dc-controls:not([hidden]) .dc-play[aria-label=Pause]");
+      await page.evaluate(() => {
+        const playButton = document.querySelector(".dc-play");
+        if (playButton.getAttribute("aria-label") === "Pause") playButton.click();
+      });
+      await page.focus(".dc-seek");
+      await page.keyboard.press("Home");
+      // only the captions from here on count: the silent start may already have shown some
+      await page.evaluate(() => {
+        window.captions = [];
+      });
       await page.waitForSelector(".dc-sound:not([hidden])");
       await page.click(".dc-sound");
       await page.waitForFunction(() => document.querySelector(".dc-play")?.getAttribute("aria-label") === "Play" && window.voiceLog.some((v) => v.event === "start"), { timeout: 20000 });
