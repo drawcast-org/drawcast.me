@@ -1,14 +1,20 @@
 /**
  * The player as an app inside a chat (MCP Apps, or ChatGPT's Apps SDK). The MCP server checks the script and
  * sends what `prepare` needs in the tool result's `_meta.drawcast`; this page plays it on a canvas with the
- * narration as captions, each sentence timed by estimate. With sound on, the browser's own speech synthesis
- * reads each sentence as it starts, and the picture waits at a sentence's end until the voice has finished it.
+ * narration as captions. When the result brings recordings (`voice`, one link per step, from a text-to-speech tool
+ * by way of the relay in src/mcp/relay.ts), each step lasts as long as its recording and sound on plays them.
+ * Otherwise each sentence is timed by estimate; with sound on, the browser's own speech synthesis reads each
+ * sentence as it starts, and the picture waits at a sentence's end until the voice has finished it.
  */
 import "./main.ts";
-import { estimateNarration } from "./timing.ts";
+import { estimateNarration, fitStep } from "./timing.ts";
+import type { StepAudio } from "../shared/types.ts";
 import type { PlayerApi, PrepareRequest } from "./main.ts";
 
 declare const drawcast: PlayerApi;
+
+/** What show_drawcast sends: with `voice`, the address of each step's recording, or null for a silent step. */
+type LiveRequest = PrepareRequest & { voice?: (string | null)[] };
 
 const PROTOCOL_VERSION = "2026-01-26";
 
@@ -160,20 +166,97 @@ function voiceTime(t: number, now: number): number {
   return limit;
 }
 
+// ---- recorded voice ----
+
+/** How long the player waits for the recordings before it draws with the browser's voice instead. */
+const RECORDING_TIMEOUT = 15_000;
+
+/** The recordings of every step laid end to end on the script's clock, with silence where no one speaks. */
+let recorded: { context: AudioContext; track: AudioBuffer } | null = null;
+let recordedSource: AudioBufferSourceNode | null = null;
+let audioContext: AudioContext | null = null;
+
+/** Each step's recording, decoded; throws if any is missing, so the player can fall back as a whole. */
+async function fetchRecordings(voice: (string | null)[], context: AudioContext): Promise<(AudioBuffer | null)[]> {
+  const signal = AbortSignal.timeout(RECORDING_TIMEOUT);
+  return Promise.all(voice.map(async (src) => {
+    if (!src) return null;
+    const response = await fetch(src, { signal });
+    if (!response.ok) throw new Error(`${response.status} ${await response.text().catch(() => "")}`.trim());
+    return context.decodeAudioData(await response.arrayBuffer());
+  }));
+}
+
+/** One mono track as long as the script, each step's recording starting where its step starts. */
+function layTrack(context: AudioContext, clips: (AudioBuffer | null)[], stepStarts: number[], length: number): AudioBuffer {
+  const rate = context.sampleRate;
+  const track = context.createBuffer(1, Math.max(1, Math.ceil(length * rate)), rate);
+  const out = track.getChannelData(0);
+  clips.forEach((clip, i) => {
+    if (!clip) return;
+    const at = Math.round(stepStarts[i] * rate);
+    const channels = Array.from({ length: clip.numberOfChannels }, (_, c) => clip.getChannelData(c));
+    for (let j = 0; j < clip.length && at + j < out.length; j++) {
+      let sum = 0;
+      for (const data of channels) sum += data[j];
+      out[at + j] = sum / channels.length;
+    }
+  });
+  return track;
+}
+
+function stopRecorded() {
+  if (!recordedSource) return;
+  recordedSource.onended = null;
+  try {
+    recordedSource.stop();
+  } catch {
+    // already stopped
+  }
+  recordedSource.disconnect();
+  recordedSource = null;
+}
+
+/** Plays the track from the playhead. */
+function startRecorded() {
+  stopRecorded();
+  if (!recorded || position >= duration) return;
+  const { context, track } = recorded;
+  void context.resume();
+  recordedSource = context.createBufferSource();
+  recordedSource.buffer = track;
+  recordedSource.connect(context.destination);
+  recordedSource.start(0, Math.min(position, track.duration));
+}
+
+/** Sound follows the playhead: whichever voice this script has starts again from it, or stops. */
+function restartVoice(rewind: boolean) {
+  if (recorded) {
+    if (soundOn && startedAt !== null) startRecorded();
+    else stopRecorded();
+  } else if (soundOn) resync(rewind);
+}
+
 function setSound(on: boolean) {
-  soundOn = on && !!synth;
+  soundOn = on && (!!recorded || !!synth);
   soundButton.textContent = soundOn ? "🔊" : "🔇";
   soundButton.setAttribute("aria-label", soundOn ? "Turn sound off" : "Turn sound on");
-  if (!soundOn) return stopSpeech();
-  resync(true);
+  if (!soundOn) {
+    stopRecorded();
+    return stopSpeech();
+  }
+  if (!recorded) resync(true);
   if (startedAt === null) setPlaying(true);
-  else startedAt = performance.now() - position * 1000;
+  else {
+    startedAt = performance.now() - position * 1000;
+    restartVoice(true);
+  }
 }
 
 soundButton.addEventListener("click", () => setSound(!soundOn));
 
 function updateSoundButton() {
-  soundButton.hidden = !lines.length || !pickVoice();
+  soundButton.hidden = !lines.length || (!recorded && !pickVoice());
   if (soundButton.hidden && soundOn) setSound(false);
 }
 
@@ -182,11 +265,12 @@ synth?.addEventListener("voiceschanged", updateSoundButton);
 function setPlaying(playing: boolean) {
   if (playing && !ready) return;
   if (playing && position >= duration) position = 0;
-  if (soundOn) {
+  if (soundOn && !recorded) {
     if (playing) resync(true);
     else stopSpeech();
   }
   startedAt = playing ? performance.now() - position * 1000 : null;
+  if (recorded) restartVoice(false);
   playButton.textContent = playing ? "❚❚" : "▶";
   playButton.setAttribute("aria-label", playing ? "Pause" : "Play");
   if (playing) requestAnimationFrame(tick);
@@ -206,17 +290,18 @@ function seekTo(t: number) {
   if (!ready) return;
   position = Math.min(duration, Math.max(0, t));
   if (startedAt !== null) startedAt = performance.now() - position * 1000;
-  if (soundOn) resync(false);
+  restartVoice(false);
   showPosition();
   void paintAt(position);
 }
 
 function tick(now: number) {
   if (startedAt === null) return;
-  const t = voiceTime(Math.min(duration, (now - startedAt) / 1000), now);
+  // a frame's timestamp can come from just before play was pressed
+  const t = voiceTime(Math.max(0, Math.min(duration, (now - startedAt) / 1000)), now);
   if (t < (now - startedAt) / 1000) startedAt = now - t * 1000;
   position = t;
-  if (soundOn) {
+  if (soundOn && !recorded) {
     // After a jump (a background tab pauses frames) several lines are due: say none of the passed ones.
     let due = -1;
     while (nextLine < lines.length && lines[nextLine].t0 <= position) due = nextLine++;
@@ -253,20 +338,38 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-async function play(request: PrepareRequest) {
+/** The recordings for `request`, or null to time the script by estimate (none sent, or one could not be had). */
+async function recordings(request: LiveRequest): Promise<{ context: AudioContext; clips: (AudioBuffer | null)[] } | null> {
+  if (!request.voice?.some(Boolean) || typeof AudioContext === "undefined") return null;
+  // one for the page: browsers allow only a few, and a chat may replace the script many times
+  const context = (audioContext ??= new AudioContext());
+  try {
+    return { context, clips: await fetchRecordings(request.voice, context) };
+  } catch (e) {
+    console.warn("drawcast: playing with the browser's voice, since a recording could not be loaded:", e);
+    return null;
+  }
+}
+
+async function play(request: LiveRequest) {
   const key = JSON.stringify(request);
   if (key === loaded) return;
   loaded = key;
   setPlaying(false);
   ready = false;
-  status.textContent = "Drawing…";
+  stopRecorded();
+  recorded = null;
+  status.textContent = request.voice?.some(Boolean) ? "Loading the voice…" : "Drawing…";
   try {
-    await drawcast.prepare(request);
-    const narration = estimateNarration(request.script);
+    const [voice] = await Promise.all([recordings(request), drawcast.prepare(request)]);
+    const narration: (StepAudio | null)[] = voice
+      ? request.script.steps.map((step, i) => (voice.clips[i] ? fitStep(step.say ?? "", voice.clips[i]!.duration) : null))
+      : estimateNarration(request.script).steps;
     const captions = request.script.captions !== false;
-    const schedule = drawcast.load(narration.steps.map((step) => step && (captions ? step : { ...step, captions: [] })));
+    const schedule = drawcast.load(narration.map((step) => step && (captions ? step : { ...step, captions: [] })));
     duration = schedule.duration;
-    lines = narration.steps.flatMap((step, i) => (step?.captions ?? []).map((c) => ({ text: c.text, t0: schedule.stepStarts[i] + c.t0, t1: schedule.stepStarts[i] + c.t1 })));
+    if (voice) recorded = { context: voice.context, track: layTrack(voice.context, voice.clips, schedule.stepStarts, duration) };
+    lines = narration.flatMap((step, i) => (step?.captions ?? []).map((c) => ({ text: c.text, t0: schedule.stepStarts[i] + c.t0, t1: schedule.stepStarts[i] + c.t1 })));
     lang = /[\u3400-\u9fff]/.test(lines.map((l) => l.text).join("")) ? "zh-CN" : "en-US";
     updateSoundButton();
     const canvas = drawcast.canvas();
@@ -289,15 +392,15 @@ async function play(request: PrepareRequest) {
 }
 
 /** The payload in a tool result, wherever the host put it. */
-function payload(result: unknown): PrepareRequest | null {
-  const r = result as { _meta?: { drawcast?: PrepareRequest }; drawcast?: PrepareRequest } | null | undefined;
+function payload(result: unknown): LiveRequest | null {
+  const r = result as { _meta?: { drawcast?: LiveRequest }; drawcast?: LiveRequest } | null | undefined;
   return r?._meta?.drawcast ?? r?.drawcast ?? null;
 }
 
 // ---- ChatGPT (window.openai) ----
 
 interface OpenAiGlobals {
-  toolResponseMetadata?: { drawcast?: PrepareRequest } | null;
+  toolResponseMetadata?: { drawcast?: LiveRequest } | null;
 }
 const openai = () => (window as unknown as { openai?: OpenAiGlobals }).openai;
 

@@ -50,3 +50,21 @@ export function estimateNarration(script: Script): Narration {
   const steps = script.steps.map((step) => (step.say?.trim() ? stepAudio(sentences(step.say).map((sentence) => ({ sentence, seconds: estimateSeconds(sentence) }))) : null));
   return { steps };
 }
+
+/**
+ * Timing for one recording of a whole step's `say`, `duration` seconds long. Its pauses are in the recording, so
+ * each sentence gets a share of it in proportion to its estimate, back to back.
+ */
+export function fitStep(say: string, duration: number): StepAudio {
+  const parts = sentences(say).map((sentence) => ({ sentence, weight: estimateSeconds(sentence) }));
+  const total = parts.reduce((n, p) => n + p.weight, 0);
+  const out: StepAudio = { duration, tokens: [], captions: [] };
+  let at = 0;
+  for (const { sentence, weight } of parts) {
+    const seconds = total ? (weight / total) * duration : 0;
+    out.tokens.push(...timeTokens(sentence, seconds).map((w) => ({ token: w.token, t: at + w.t })));
+    out.captions.push({ text: sentence, t0: at, t1: at + seconds });
+    at += seconds;
+  }
+  return out;
+}

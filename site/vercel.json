@@ -35,6 +35,10 @@
       "destination": "/api/mcp"
     },
     {
+      "source": "/audio",
+      "destination": "/api/audio"
+    },
+    {
       "source": "/",
       "has": [
         {

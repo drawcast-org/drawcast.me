@@ -11,6 +11,7 @@ import { createMcpHandler as serveMcp, McpServer } from "@modelcontextprotocol/s
 import { z } from "zod";
 import { packageRoot } from "../paths.ts";
 import { preparePreview } from "./prepare.ts";
+import { audioLinkProblem, relayLink } from "./relay.ts";
 
 /** Set by the site build (scripts/build-site.mjs), which has no docs folder or package.json beside the function. */
 declare const DRAWCAST_DOCS: Record<string, string> | undefined;
@@ -25,6 +26,8 @@ export interface McpOptions {
   docsDir?: string;
   /** Defaults to the version in package.json. */
   version?: string;
+  /** Where the player fetches recorded narration (relay.ts). Defaults to /audio on the player's origin. */
+  audioRelay?: string;
 }
 
 /** The handshake-free revision first, then the ones that start with `initialize`. */
@@ -47,6 +50,31 @@ const SCRIPT = z.union([
   // a model sometimes sends the script as a JSON string
   z.string(),
 ]).describe('A Drawcast script: {"drawcast": 1, "steps": [{"say": "...", "do": [...]}]}. Read the guide for the format.');
+
+const NARRATION = z.array(z.looseObject({ step: z.number(), audio: z.string() })).optional().describe(
+  'Recorded narration, if the user wants a real voice: [{"step": 1, "audio": "https://..."}], one entry for each step that has "say", ' +
+  'with the link a text-to-speech tool returned for exactly that step\'s "say" text. Leave out to use the browser\'s voice.',
+);
+
+/** Problems with `narration` for `steps`, or the relay address of each step's recording (null for a silent step). */
+function narrationLinks(narration: { step: number; audio: string }[], steps: { say?: string }[], relay: string): { errors: string[]; voice: (string | null)[] } {
+  const errors: string[] = [];
+  const voice: (string | null)[] = steps.map(() => null);
+  for (const entry of narration) {
+    const at = `narration step ${entry.step}`;
+    if (!Number.isInteger(entry.step) || entry.step < 1 || entry.step > steps.length) errors.push(`${at}: there is no such step (the script has ${steps.length}).`);
+    else if (!steps[entry.step - 1].say?.trim()) errors.push(`${at}: the step has no "say" to read.`);
+    else if (voice[entry.step - 1]) errors.push(`${at}: the step has two recordings. Give one link for its whole "say".`);
+    else {
+      const problem = audioLinkProblem(entry.audio);
+      if (problem) errors.push(`${at}: the audio link ${problem}. Pass the https link the text-to-speech tool returned; a local file path or inline audio can't be played here.`);
+      else voice[entry.step - 1] = relayLink(relay, entry.audio);
+    }
+  }
+  const missing = steps.flatMap((step, i) => (step.say?.trim() && !voice[i] && !narration.some((e) => e.step === i + 1) ? [i + 1] : []));
+  if (missing.length) errors.push(`narration: steps ${missing.join(", ")} have "say" but no recording. Record every spoken step, or leave narration out.`);
+  return { errors, voice };
+}
 
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], ...(isError && { isError: true }) });
 
@@ -94,6 +122,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
   const base = options.playerBase.endsWith("/") ? options.playerBase : `${options.playerBase}/`;
   const origin = new URL(base).origin;
   const page = playerPage(base);
+  const relay = options.audioRelay ?? new URL("/audio", origin).href;
   const docsDir = options.docsDir ?? path.join(packageRoot, "docs");
   const version = options.version ?? embeddedVersion ?? JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8")).version;
   const docs = new Map<string, Promise<string>>();
@@ -126,7 +155,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     }).join("\n\n");
   }
 
-  async function show(input: unknown) {
+  async function show(input: unknown, narration?: { step: number; audio: string }[]) {
     let script = input;
     if (typeof script === "string") {
       try {
@@ -142,7 +171,14 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       return text(`The script has ${report.errors.length} error(s). Fix them and call show_drawcast again.\n${lines.join("\n")}`, true);
     }
     const steps = request.script.steps.length;
-    return { ...text([`Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).`, ...warnings].join("\n")), _meta: { drawcast: request } };
+    let voiced = "";
+    if (narration?.length) {
+      const { errors, voice } = narrationLinks(narration, request.script.steps, relay);
+      if (errors.length) return text(`The narration has ${errors.length} error(s). Fix them and call show_drawcast again.\n${errors.map((e) => `error    ${e}`).join("\n")}`, true);
+      Object.assign(request, { voice });
+      voiced = " The viewer hears the recorded narration when they turn sound on. If a recording can't be fetched (links expire), the browser's voice reads it instead.";
+    }
+    return { ...text([`Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).${voiced}`, ...warnings].join("\n")), _meta: { drawcast: request } };
   }
 
   const csp = { connectDomains: [origin], resourceDomains: [origin] };
@@ -169,8 +205,8 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     });
     s.registerTool("show_drawcast", {
       title: "Show a whiteboard animation",
-      description: "Check a Drawcast script and play it in the chat as an animated whiteboard: the diagram is drawn step by step with each step's sentences as captions. Use it to explain how something works. Read the guide first.",
-      inputSchema: z.object({ script: SCRIPT }),
+      description: "Check a Drawcast script and play it in the chat as an animated whiteboard: the diagram is drawn step by step with each step's sentences as captions, and optionally with recorded narration from a text-to-speech tool. Use it to explain how something works. Read the guide first.",
+      inputSchema: z.object({ script: SCRIPT, narration: NARRATION }),
       annotations: { title: "Show a whiteboard animation", readOnlyHint: true, openWorldHint: false },
       _meta: {
         ui: { resourceUri: APP_URI },
@@ -179,7 +215,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
         "openai/toolInvocation/invoking": "Drawing the whiteboard…",
         "openai/toolInvocation/invoked": "Whiteboard ready",
       },
-    }, ({ script }) => show(script));
+    }, ({ script, narration }) => show(script, narration));
     const appMeta = { ui: { csp, prefersBorder: false } };
     s.registerResource("drawcast-player", APP_URI, { title: "Drawcast player", mimeType: APP_MIME, _meta: appMeta }, () => ({
       contents: [{ uri: APP_URI, mimeType: APP_MIME, text: page, _meta: appMeta }],

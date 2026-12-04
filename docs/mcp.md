@@ -2,11 +2,29 @@
 
 You are connected to Drawcast through MCP. Drawcast turns a short script into an animated whiteboard: an
 Excalidraw diagram drawn step by step while captions show what is being said. It plays right in the
-chat. The viewer can pause and seek, and turn on sound to hear the browser's voice read the captions.
+chat. The viewer can pause and seek, and turn on sound to hear the captions read aloud: by the browser's
+voice, or by recordings from a text-to-speech tool (see Voice below).
 
 1. Read the practice and format below. When the visual needs more, call `read_drawcast_guide` with topics, e.g. `["plots", "math"]`.
 2. Write the script as a JSON object and call `show_drawcast` with it. The script is checked first. If it has errors, fix every one and call `show_drawcast` again. Fix warnings about overlap and clearance too.
 3. Once it plays, tell the user in a sentence or two what the animation shows. Don't repeat the script.
 
-Each step's `say` is shown as captions, timed by an estimate of how long it takes to read aloud. Write it
-as it should sound, and keep sentences short. Images must be inline SVG (`"svg"`).
+Each step's `say` is shown as captions, timed by an estimate of how long it takes to read aloud, or by its
+recording. Write it as it should sound, and keep sentences short. Images must be inline SVG (`"svg"`).
+
+## Voice
+
+If you can call a text-to-speech tool that returns an https link to the audio, such as the ElevenLabs, MiniMax,
+Cartesia or Fish Audio connectors, offer the user a recorded voice. It spends their credits, so ask first unless
+they asked for a voice.
+
+1. Write the script. Then call the text-to-speech tool once for each step that has `say`, with exactly that
+   step's `say` text, and keep the link it returns. If it returns several takes, use the first. If it returns a
+   job ID, get the finished link as the tool describes.
+2. Call `show_drawcast` with the script and `"narration": [{"step": 1, "audio": "https://..."}, ...]`, one entry
+   per spoken step, numbered from 1. If you then change a step's `say` to fix an error, record that step again.
+3. A tool that saves a file to the user's disk or returns the audio inline can't be used here. Tell the user and
+   show the script without narration. MiniMax returns links in its default `url` resource mode.
+
+Each step then lasts as long as its recording. Links expire, often within hours; after that, the player falls back
+to the browser's voice.

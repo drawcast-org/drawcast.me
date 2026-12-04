@@ -1,7 +1,8 @@
 /**
  * The MCP endpoint drawcast.me serves at /mcp (site/api/mcp.js). The chat loads the player from the same site,
- * at /player/, so a preview deployment points at its own copy.
+ * at /player/, and recorded narration through /audio (site/api/audio.js), so a preview deployment points at its own copies.
  */
+import { relayAudio } from "./relay.ts";
 import { createMcpHandler } from "./server.ts";
 
 const handlers = new Map<string, (request: Request) => Promise<Response>>();
@@ -28,4 +29,9 @@ export function handle(request: Request): Promise<Response> {
     handlers.set(origin, handler);
   }
   return handler(request);
+}
+
+/** The narration relay at /audio. */
+export function handleAudio(request: Request): Promise<Response> {
+  return relayAudio(request);
 }
