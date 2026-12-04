@@ -106,6 +106,21 @@
    "contentUrl": "https://drawcast.me/videos/drawcast.zh.mp4",
    "transcript": "运动的钟，会走得更慢。这是爱因斯坦的相对论，用这一行公式就能算出来。想弄懂它，你可以一页一页地读。可是，纸上的东西不会动。大脑接收语言和画面，走的是两条通道。文字只占了一条，会动的画面，只能靠你自己想象。让语言和画面一起出现，人会学得更好。一项涵盖 1189 项研究的综述发现，这是收益最大的做法之一。所以，直接跟你的智能体说：用 drawcast.me 讲解时间膨胀。先做一个光钟：两面镜子，中间有一道闪光。闪光在镜子之间来回反射。每碰到一次镜子，钟就响一下。再把同样的钟放到火车上，我们站在站台上看。闪光往上走的时候，火车也在往前开。所以在我们看来，它走的是一条更长的斜线。接下来是爱因斯坦的规则：光速，对谁都一样。现在，让两个钟比一比。两道闪光一样快，但是火车上的那一道，要走更远的路。站台上的钟响了五下。火车上的钟，只响了三下。运动的钟，真的更慢。到底慢多少？只看其中一下。光走的斜线、火车走的路，还有镜子之间的高度，正好围成一个直角三角形。用勾股定理列出方程，把 t 解出来，就是开头的那行公式。当火车达到光速的百分之八十，正好是勾三股四弦五。火车上三下，站台上五下，和刚才看到的一模一样。你刚刚，推出了爱因斯坦的公式。下次再遇到看着很难的东西，就让它画给你看。跟你的智能体说：安装 drawcast.me skill。",
    "isFamilyFriendly": true
+  },
+  {
+   "@type": "VideoObject",
+   "@id": "https://drawcast.me/zh#how",
+   "name": "Drawcast 是怎么工作的，算力又花在哪儿",
+   "description": "用 Drawcast 制作的白板视频。它跟着一份脚本，从模型到 Vercel 上的 Drawcast MCP 服务器，再到对话里，讲清楚每一部分在哪里运行：模型写脚本，服务器只做检查，ElevenLabs 这样的语音工具可以录配音，每一帧都由观看者自己的浏览器来画。",
+   "inLanguage": "zh-Hans",
+   "uploadDate": "2026-12-04T14:36:00-05:00",
+   "duration": "PT2M12S",
+   "thumbnailUrl": [
+    "https://drawcast.me/videos/how.zh.webp"
+   ],
+   "contentUrl": "https://drawcast.me/videos/how.zh.mp4",
+   "transcript": "Drawcast 的白板视频，从来不在服务器上渲染。模型写脚本，drawcast.me 检查脚本，你自己的浏览器画出每一帧。一切从模型开始。Claude 或 ChatGPT 先读 Drawcast 的指南，再写一段简短的 JSON 脚本：每一步说一句话，并标明在哪个词上画什么。写脚本是唯一真正需要思考的部分，它跑在模型服务商的 GPU 上。聊天应用把脚本发给 Drawcast 的 MCP 服务器，它是一个无状态的 Vercel 函数。它检查格式，找出重叠的标签，再把数学公式排好版。如果有问题，错误会发回去，模型改好再发。服务器从不画任何一帧。它只返回检查过的脚本，聊天界面会在沙盒 iframe 里打开 Drawcast 播放器，播放器再从 drawcast.me 加载静态的 JS 文件。再来看视频本身。其实根本没有视频文件。播放器把脚本变成一条时间线，也就是一个从时间到画面的函数。屏幕每刷新一次，Excalidraw 就把那一刻画到 canvas 上，全都在你的设备上完成。所以暂停和拖动进度条都是瞬间响应。就连下载按钮，也是在你设备上的新标签页里生成 MP4。如果想要真人一样的配音，ElevenLabs 会在自己的服务器上为每一步录一段语音，并返回一个 https 链接。模型把这些链接和脚本一起传过去。聊天界面只允许播放器访问 drawcast.me，所以音频要经过那里的一个中转站。它只负责转发，什么都不保存。你的浏览器把各段音频解码成一条音轨，每一步有多长，就跟着录音走。总结一下：模型负责思考，ElevenLabs 负责说话，Vercel 只做检查和中转，而每一帧，都由你的浏览器来画。",
+   "isFamilyFriendly": true
   }
  ]
 }
@@ -125,6 +140,7 @@
   <video id="video" src="/videos/drawcast.zh.mp4" poster="/videos/drawcast.zh.webp" width="1920" height="1080" controls playsinline preload="metadata" aria-label="用 Drawcast 讲解时间膨胀"></video>
 </main>
 <footer>
+  <nav class="videos" aria-label="视频"><a href="/videos/drawcast.zh.mp4" data-poster="/videos/drawcast.zh.webp" data-label="用 Drawcast 讲解时间膨胀" aria-current="true">为什么用 Drawcast</a><a href="/videos/how.zh.mp4" data-poster="/videos/how.zh.webp" data-label="Drawcast 是怎么工作的，算力又花在哪儿" data-hash="how">它是怎么工作的</a></nav>
   <nav aria-label="语言"><a href="/" lang="en" hreflang="en">English</a><a href="/zh" lang="zh-Hans" hreflang="zh-Hans" aria-current="page">中文</a></nav>
   <button id="copy" type="button" aria-describedby="prompt" data-copied="已复制，请在 ChatGPT 或 Claude 中添加为自定义连接器" data-manual="请复制这个地址，在 ChatGPT 或 Claude 中添加为自定义连接器：">复制连接器地址</button>
   <p class="unseen" id="prompt">https://drawcast.me/mcp</p>

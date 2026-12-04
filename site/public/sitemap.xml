@@ -2,7 +2,7 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
   <url>
     <loc>https://drawcast.me/</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-04</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://drawcast.me/"/>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://drawcast.me/zh"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://drawcast.me/"/>
@@ -14,10 +14,18 @@
       <video:duration>104</video:duration>
       <video:publication_date>2026-11-28T15:18:00-05:00</video:publication_date>
     </video:video>
+    <video:video>
+      <video:thumbnail_loc>https://drawcast.me/videos/how.en.webp</video:thumbnail_loc>
+      <video:title>How Drawcast works, and where it runs</video:title>
+      <video:description>A whiteboard video made with Drawcast. It follows a script from the model to the Drawcast MCP server on Vercel and into the chat, and shows where each part runs: the model writes the script, the server only checks it, a text-to-speech tool such as ElevenLabs can record the voice, and the viewer's own browser draws every frame.</video:description>
+      <video:content_loc>https://drawcast.me/videos/how.en.mp4</video:content_loc>
+      <video:duration>112</video:duration>
+      <video:publication_date>2026-12-04T14:36:00-05:00</video:publication_date>
+    </video:video>
   </url>
   <url>
     <loc>https://drawcast.me/zh</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-04</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://drawcast.me/"/>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://drawcast.me/zh"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://drawcast.me/"/>
@@ -28,6 +36,14 @@
       <video:content_loc>https://drawcast.me/videos/drawcast.zh.mp4</video:content_loc>
       <video:duration>100</video:duration>
       <video:publication_date>2026-11-28T15:18:00-05:00</video:publication_date>
+    </video:video>
+    <video:video>
+      <video:thumbnail_loc>https://drawcast.me/videos/how.zh.webp</video:thumbnail_loc>
+      <video:title>Drawcast 是怎么工作的，算力又花在哪儿</video:title>
+      <video:description>用 Drawcast 制作的白板视频。它跟着一份脚本，从模型到 Vercel 上的 Drawcast MCP 服务器，再到对话里，讲清楚每一部分在哪里运行：模型写脚本，服务器只做检查，ElevenLabs 这样的语音工具可以录配音，每一帧都由观看者自己的浏览器来画。</video:description>
+      <video:content_loc>https://drawcast.me/videos/how.zh.mp4</video:content_loc>
+      <video:duration>132</video:duration>
+      <video:publication_date>2026-12-04T14:36:00-05:00</video:publication_date>
     </video:video>
   </url>
   <url>

@@ -106,6 +106,21 @@
    "contentUrl": "https://drawcast.me/videos/drawcast.en.mp4",
    "transcript": "A moving clock ticks slower. That's Einstein's relativity, and this is the formula. You could read page after page about it. But on a page, nothing moves. Your mind takes in words and pictures through two channels. Text fills one. The moving picture, you have to imagine. Keep words and pictures together, and people learn more. In a review of 1,189 studies, that was among the biggest gains. So ask your agent: use drawcast.me to explain time dilation. Start with a clock made of light: two mirrors, and one flash between them. The flash bounces back and forth. Every time it hits a mirror, the clock ticks. Now put the same clock on a train, and watch it from the platform. While the flash travels up, the train moves forward. So from here, its path is slanted, and longer. Now Einstein's rule: light moves at the same speed for everyone. So watch them race. Both flashes move at exactly the same speed, but the one on the train has farther to go. The platform clock ticks five times. The clock on the train, only three. The moving clock really is slower. How much slower? Take one tick. The light's path, the train's path, and the height between the mirrors make a right triangle. Pythagoras gives us an equation. Solve it for t, and there's the formula from the start. At 80 percent of light speed, it's the three-four-five triangle from school. Three ticks on the train, five on the platform, just like you saw. You just worked out Einstein's formula. Next time something looks too hard, ask for a drawing. Tell your agent: install drawcast.me skill.",
    "isFamilyFriendly": true
+  },
+  {
+   "@type": "VideoObject",
+   "@id": "https://drawcast.me/#how",
+   "name": "How Drawcast works, and where it runs",
+   "description": "A whiteboard video made with Drawcast. It follows a script from the model to the Drawcast MCP server on Vercel and into the chat, and shows where each part runs: the model writes the script, the server only checks it, a text-to-speech tool such as ElevenLabs can record the voice, and the viewer's own browser draws every frame.",
+   "inLanguage": "en",
+   "uploadDate": "2026-12-04T14:36:00-05:00",
+   "duration": "PT1M52S",
+   "thumbnailUrl": [
+    "https://drawcast.me/videos/how.en.webp"
+   ],
+   "contentUrl": "https://drawcast.me/videos/how.en.mp4",
+   "transcript": "Drawcast's whiteboard video is never rendered on a server. The model writes a script, drawcast.me checks it, and your own browser draws every frame. It starts with the model. Claude or ChatGPT reads the Drawcast guide, then writes a short JSON script: a sentence for each step, and what to draw on which word. That writing is the only real thinking, and it runs on the model provider's GPUs. The chat app sends the script to the Drawcast MCP server, a stateless Vercel function. It checks the format, catches overlapping labels, and typesets any math. If something's wrong, the errors go back, and the model fixes them. The server never draws a frame. It returns the checked script, and the chat opens Drawcast's player in a sandboxed frame, which loads its code from drawcast.me as plain static files. Now the video itself. There is no video file. The player turns the script into a timeline, a function from time to picture. On every screen refresh, Excalidraw paints that moment onto a canvas, right on your device. That's why pausing and seeking are instant. Even the download button makes its MP4 in a new tab, on your device. For a real voice, ElevenLabs reads each step on its own servers and returns an https link. The model passes those links along with the script. The chat only lets the player talk to drawcast.me, so the audio goes through a relay there that streams each clip and keeps nothing. Your browser decodes the clips into one track, and each step lasts as long as its recording. So: the model thinks, ElevenLabs speaks, Vercel only checks and relays, and your browser draws every frame.",
+   "isFamilyFriendly": true
   }
  ]
 }
@@ -125,6 +140,7 @@
   <video id="video" src="/videos/drawcast.en.mp4" poster="/videos/drawcast.en.webp" width="1920" height="1080" controls playsinline preload="metadata" aria-label="Time dilation, explained with Drawcast"></video>
 </main>
 <footer>
+  <nav class="videos" aria-label="Videos"><a href="/videos/drawcast.en.mp4" data-poster="/videos/drawcast.en.webp" data-label="Time dilation, explained with Drawcast" aria-current="true">Why Drawcast</a><a href="/videos/how.en.mp4" data-poster="/videos/how.en.webp" data-label="How Drawcast works, and where it runs" data-hash="how">How does it work</a></nav>
   <nav aria-label="Language"><a href="/" lang="en" hreflang="en" aria-current="page">English</a><a href="/zh" lang="zh-Hans" hreflang="zh-Hans">中文</a></nav>
   <button id="copy" type="button" aria-describedby="prompt" data-copied="Copied. Add it as a custom connector in ChatGPT or Claude." data-manual="Copy this address and add it as a custom connector in ChatGPT or Claude:">Copy the connector URL</button>
   <p class="unseen" id="prompt">https://drawcast.me/mcp</p>

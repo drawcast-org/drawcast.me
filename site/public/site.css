@@ -1,4 +1,4 @@
-/* Drawcast: a logo, privacy and GitHub links, a video, a language switch and one button. The rules are in /design.md. */
+/* Drawcast: a logo, privacy and GitHub links, a video with a switch between two, a language switch and one button. The rules are in /design.md. */
 @font-face { font-family: "Sansita"; font-weight: 800; font-display: swap; src: url("/fonts/sansita-800.woff2") format("woff2"); }
 @font-face { font-family: "Onest"; font-weight: 100 900; font-display: swap; src: url("/fonts/onest.woff2") format("woff2"); }
 
@@ -67,6 +67,8 @@ button:active { background: var(--gold-press); transform: translateY(1px); }
   footer { flex-direction: column-reverse; align-items: stretch; }
   nav a { flex: 1; }
   button { width: 100%; }
+  .videos { order: 1; } /* the footer runs bottom up here, so this puts the video switch nearest the video */
+  .videos a { flex: auto; padding: 0 12px; white-space: nowrap; } /* its two names differ in length: each gets the room it needs */
 }
 @media (prefers-reduced-motion: reduce) {
   button { transition: none; }
