@@ -142,14 +142,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       return text(`The script has ${report.errors.length} error(s). Fix them and call show_drawcast again.\n${lines.join("\n")}`, true);
     }
     const steps = request.script.steps.length;
-    const result = text([`Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).`, ...warnings].join("\n"));
-    const probe = process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "fix/chat-captions-image-preview";
-    const content = probe ? [...result.content, {
-      type: "image" as const,
-      mimeType: "image/png",
-      data: "iVBORw0KGgoAAAANSUhEUgAAAMAAAABACAMAAAB7sojtAAAADFBMVEX////OODglcMAolk2E++TPAAAA7UlEQVR42u3ZUQ7CMAwE0exw/zvzixAVxRvJ3eI5gZ8qaBOvNU3TNE3TcaTPD+nzRwugU6DXnPl7BHrPmL9BoE/V5z8veHyvPP+PAqgItgB0XHn+s4IdAGmDAGqCDQBpgwCKgosAoCrwAZIvgLLABki+AOqCKwDAELgAyRaAI+gHgCUwAZIrAE/QDQBT0AwAV9ALAFvQCgBf0AmADYJGAOwQzBP4599A/r9Q/nsg/03c/i0U/zWafx6IP5Hln4njbyXy74Xyb+bi70bzb6fz9wM32NDk78husKW8wZ54m2CtbMHKLn3+aZqm6do9AVUDG9vnngt/AAAAAElFTkSuQmCC",
-    }] : result.content;
-    return { content, _meta: { drawcast: request } };
+    return { ...text([`Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).`, ...warnings].join("\n")), _meta: { drawcast: request } };
   }
 
   const csp = { connectDomains: [origin], resourceDomains: [origin] };
