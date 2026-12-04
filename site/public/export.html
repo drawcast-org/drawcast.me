@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saving the video | Drawcast</title>
+<meta name="description" content="Save a Drawcast whiteboard from your chat as an MP4 video, made on your device.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="preload" href="/fonts/sansita-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<script>window.EXCALIDRAW_ASSET_PATH = "/player/";</script>
+<script type="module" src="/player/export.js"></script>
+</head>
+<body class="privacy export">
+<header>
+  <a class="logo" href="/" aria-label="Drawcast home">
+    <svg viewBox="0 0 28 24" aria-hidden="true"><path d="M0 0 Q10 14 28 3 Q12 4 0 0Z"/><path d="M1 8 Q11 22 27 11 Q13 12 1 8Z"/><path d="M4 16 Q13 29 25 19 Q14 20 4 16Z"/></svg>
+    drawcast
+  </a>
+  <a class="github" href="/privacy">Privacy</a>
+</header>
+<main>
+  <h1 id="title">Save as a video</h1>
+  <p id="status" role="status">Reading the whiteboard…</p>
+  <progress id="progress" max="1" value="0" aria-label="How much of the video is drawn"></progress>
+  <p id="sound" hidden></p>
+  <div id="done" hidden>
+    <p><a id="save" class="save" href="#">Download the MP4</a></p>
+    <video id="preview" controls playsinline preload="metadata" aria-label="The saved video"></video>
+  </div>
+  <p class="small">The video is made in this tab, on your device. The whiteboard came in the part of the link after #, which your browser does not send to drawcast.me. Keep this tab open until it is done.</p>
+</main>
+</body>
+</html>

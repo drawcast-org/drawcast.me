@@ -5,16 +5,17 @@
  * by way of the relay in src/mcp/relay.ts), each step lasts as long as its recording and sound on plays them.
  * Otherwise each sentence is timed by estimate; with sound on, the browser's own speech synthesis reads each
  * sentence as it starts, and the picture waits at a sentence's end until the voice has finished it.
+ * The download button opens drawcast.me/export in a new tab with the script in the link, and that page saves it as
+ * an MP4 (src/player/export.ts): a chat's frame is not allowed to save files itself.
  */
 import "./main.ts";
 import { estimateNarration, fitStep } from "./timing.ts";
+import { EXPORT_PAGE, MAX_LINK, packRequest, type LiveRequest } from "./share.ts";
+import { fetchRecordings, layTrack } from "./voice.ts";
 import type { StepAudio } from "../shared/types.ts";
-import type { PlayerApi, PrepareRequest } from "./main.ts";
+import type { PlayerApi } from "./main.ts";
 
 declare const drawcast: PlayerApi;
-
-/** What show_drawcast sends: with `voice`, the address of each step's recording, or null for a silent step. */
-type LiveRequest = PrepareRequest & { voice?: (string | null)[] };
 
 const PROTOCOL_VERSION = "2026-01-26";
 
@@ -26,7 +27,9 @@ root.innerHTML = `
     <input class="dc-seek" type="range" min="0" max="1000" value="0" aria-label="Position">
     <span class="dc-time">0:00 / 0:00</span>
     <button class="dc-sound" type="button" aria-label="Turn sound on" title="Read the narration aloud">🔇</button>
-  </div>`;
+    <button class="dc-download" type="button" aria-label="Download as a video" title="Save as an MP4 video, made in a new tab">⬇</button>
+  </div>
+  <p class="dc-note" role="status" hidden></p>`;
 const stage = root.querySelector<HTMLDivElement>(".dc-stage")!;
 const caption = document.createElement("p");
 caption.className = "dc-caption";
@@ -36,6 +39,8 @@ const playButton = root.querySelector<HTMLButtonElement>(".dc-play")!;
 const seek = root.querySelector<HTMLInputElement>(".dc-seek")!;
 const time = root.querySelector<HTMLSpanElement>(".dc-time")!;
 const soundButton = root.querySelector<HTMLButtonElement>(".dc-sound")!;
+const downloadButton = root.querySelector<HTMLButtonElement>(".dc-download")!;
+const note = root.querySelector<HTMLParagraphElement>(".dc-note")!;
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -52,6 +57,8 @@ let wanted: number | null = null;
 let loaded: string | null = null;
 /** Whether a script is loaded and can be played. */
 let ready = false;
+/** The request being played, which the download button sends on. */
+let current: LiveRequest | null = null;
 
 async function paintAt(t: number) {
   if (painting) {
@@ -168,42 +175,10 @@ function voiceTime(t: number, now: number): number {
 
 // ---- recorded voice ----
 
-/** How long the player waits for the recordings before it draws with the browser's voice instead. */
-const RECORDING_TIMEOUT = 15_000;
-
 /** The recordings of every step laid end to end on the script's clock, with silence where no one speaks. */
 let recorded: { context: AudioContext; track: AudioBuffer } | null = null;
 let recordedSource: AudioBufferSourceNode | null = null;
 let audioContext: AudioContext | null = null;
-
-/** Each step's recording, decoded; throws if any is missing, so the player can fall back as a whole. */
-async function fetchRecordings(voice: (string | null)[], context: AudioContext): Promise<(AudioBuffer | null)[]> {
-  const signal = AbortSignal.timeout(RECORDING_TIMEOUT);
-  return Promise.all(voice.map(async (src) => {
-    if (!src) return null;
-    const response = await fetch(src, { signal });
-    if (!response.ok) throw new Error(`${response.status} ${await response.text().catch(() => "")}`.trim());
-    return context.decodeAudioData(await response.arrayBuffer());
-  }));
-}
-
-/** One mono track as long as the script, each step's recording starting where its step starts. */
-function layTrack(context: AudioContext, clips: (AudioBuffer | null)[], stepStarts: number[], length: number): AudioBuffer {
-  const rate = context.sampleRate;
-  const track = context.createBuffer(1, Math.max(1, Math.ceil(length * rate)), rate);
-  const out = track.getChannelData(0);
-  clips.forEach((clip, i) => {
-    if (!clip) return;
-    const at = Math.round(stepStarts[i] * rate);
-    const channels = Array.from({ length: clip.numberOfChannels }, (_, c) => clip.getChannelData(c));
-    for (let j = 0; j < clip.length && at + j < out.length; j++) {
-      let sum = 0;
-      for (const data of channels) sum += data[j];
-      out[at + j] = sum / channels.length;
-    }
-  });
-  return track;
-}
 
 function stopRecorded() {
   if (!recordedSource) return;
@@ -357,6 +332,8 @@ async function play(request: LiveRequest) {
   loaded = key;
   setPlaying(false);
   ready = false;
+  current = request;
+  showNote("");
   stopRecorded();
   recorded = null;
   status.textContent = request.voice?.some(Boolean) ? "Loading the voice…" : "Drawing…";
@@ -401,6 +378,7 @@ function payload(result: unknown): LiveRequest | null {
 
 interface OpenAiGlobals {
   toolResponseMetadata?: { drawcast?: LiveRequest } | null;
+  openExternal?: (options: { href: string }) => unknown;
 }
 const openai = () => (window as unknown as { openai?: OpenAiGlobals }).openai;
 
@@ -413,13 +391,20 @@ window.addEventListener("openai:set_globals", fromOpenAi);
 // ---- MCP Apps (JSON-RPC over postMessage with the host) ----
 
 let nextId = 1;
-const pending = new Map<number, (result: unknown) => void>();
+/** What the host answered: its result, or its error. */
+interface Answer {
+  result?: unknown;
+  error?: { message?: string };
+}
+const pending = new Map<number, (answer: Answer) => void>();
+/** What the host said it can do, in its answer to ui/initialize. */
+let hostCapabilities: { openLinks?: unknown } = {};
 
 function send(message: object) {
   window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
 }
 
-function request(method: string, params: object): Promise<unknown> {
+function request(method: string, params: object): Promise<Answer> {
   const id = nextId++;
   send({ id, method, params });
   return new Promise((resolve) => pending.set(id, resolve));
@@ -427,10 +412,10 @@ function request(method: string, params: object): Promise<unknown> {
 
 window.addEventListener("message", (event) => {
   if (event.source !== window.parent) return;
-  const m = event.data as { jsonrpc?: string; id?: number; method?: string; params?: unknown; result?: unknown; error?: unknown };
+  const m = event.data as { jsonrpc?: string; id?: number; method?: string; params?: unknown; result?: unknown; error?: Answer["error"] };
   if (m?.jsonrpc !== "2.0") return;
   if (m.method === undefined && m.id !== undefined) {
-    pending.get(m.id)?.(m.result ?? m.error);
+    pending.get(m.id)?.({ result: m.result, error: m.error });
     pending.delete(m.id);
     return;
   }
@@ -441,6 +426,58 @@ window.addEventListener("message", (event) => {
   }
   // requests from the host get an empty answer: teardown needs no cleanup, and a ping only wants a reply
   if (m.id !== undefined && m.method) send({ id: m.id, result: {} });
+});
+
+// ---- download ----
+
+function showNote(text: string) {
+  note.textContent = text;
+  note.hidden = !text;
+}
+
+/** The page that saves `request` as a video, with the script in the link's fragment. */
+async function exportLink(request: LiveRequest): Promise<string> {
+  const base = (window as unknown as { EXCALIDRAW_ASSET_PATH?: string }).EXCALIDRAW_ASSET_PATH ?? location.href;
+  const url = new URL(EXPORT_PAGE, base);
+  url.hash = await packRequest(request);
+  return url.href;
+}
+
+/**
+ * Opens `url` in a new tab: through the host, which a chat's frame needs, or the browser when there is no host
+ * that offers it. Returns why it could not, or null.
+ */
+async function openTab(url: string): Promise<string | null> {
+  const chatgpt = openai();
+  if (chatgpt?.openExternal) {
+    try {
+      await chatgpt.openExternal({ href: url });
+      return null;
+    } catch (e) {
+      return (e as Error)?.message || String(e);
+    }
+  }
+  if (!chatgpt && hostCapabilities.openLinks) {
+    const { error } = await request("ui/open-link", { url });
+    return error ? error.message || "the chat app refused" : null;
+  }
+  return window.open(url, "_blank", "noopener") ? null : "the browser blocked the new tab";
+}
+
+downloadButton.addEventListener("click", async () => {
+  if (!current || downloadButton.disabled) return;
+  downloadButton.disabled = true;
+  showNote("");
+  try {
+    const url = await exportLink(current);
+    if (url.length > MAX_LINK) throw new Error("this script is too large to send to a new tab");
+    const problem = await openTab(url);
+    if (problem) throw new Error(problem);
+  } catch (e) {
+    showNote(`Could not open the page that saves the video: ${(e as Error)?.message ?? e}.`);
+  } finally {
+    downloadButton.disabled = false;
+  }
 });
 
 let lastHeight = 0;
@@ -458,6 +495,9 @@ else {
     protocolVersion: PROTOCOL_VERSION,
     appInfo: { name: "drawcast", version: "1" },
     appCapabilities: {},
-  }).then(() => send({ method: "ui/notifications/initialized", params: {} }));
+  }).then(({ result }) => {
+    hostCapabilities = (result as { hostCapabilities?: typeof hostCapabilities } | undefined)?.hostCapabilities ?? {};
+    send({ method: "ui/notifications/initialized", params: {} });
+  });
 }
 

@@ -1,8 +1,8 @@
 /**
- * The page the CLI drives in a headless browser. It is handed a script and the timing of its audio, and
- * renders any moment of the result: Excalidraw draws the canvas, and the pointer and captions are painted
- * on top. One moment comes out as a PNG. A video comes out as H.264 from the browser's own encoder, which
- * takes its frames straight from the canvas.
+ * The drawing page. It is handed a script and the timing of its audio, and renders any moment of the result:
+ * Excalidraw draws the canvas, and the pointer and captions are painted on top. The chat player (live.ts) shows
+ * the moments as they come; the page that saves a video (export.ts) hands each to the browser's encoder. One
+ * moment can also come out as a PNG, or a video as raw H.264 from the encoder lanes below.
  */
 import { convertToExcalidrawElements, exportToCanvas } from "@excalidraw/excalidraw";
 import { type ColorSpace, avcCodecs } from "../shared/h264.ts";
@@ -742,6 +742,15 @@ async function show(t: number): Promise<string | null> {
   return line.frameAt(t).caption;
 }
 
-const api = { prepare, load, frame, stepFrame, sheet, elements, scene, encoder, encodeSegment, stopEncoding, canvas, show };
+/**
+ * Paints `canvas()` as a saved video shows the moment `t`: the caption drawn on the picture. With `cover`, the
+ * canvas as that step (1-based) is done instead, which a video shows as its first frame.
+ */
+async function videoFrame(t: number, cover?: number): Promise<void> {
+  if (cover !== undefined) await paint(still, stepDone(cover), true, cover - 1);
+  else await paint(still, t);
+}
+
+const api = { prepare, load, frame, stepFrame, sheet, elements, scene, encoder, encodeSegment, stopEncoding, canvas, show, videoFrame };
 export type PlayerApi = typeof api;
 (window as any).drawcast = api;

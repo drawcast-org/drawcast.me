@@ -79,6 +79,10 @@
     {
       "source": "/privacy",
       "destination": "/privacy.html"
+    },
+    {
+      "source": "/export",
+      "destination": "/export.html"
     }
   ]
 }

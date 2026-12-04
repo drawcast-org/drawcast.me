@@ -3,6 +3,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { findBrowser, launchBrowser } from "./browser.ts";
+import { unpackRequest } from "../src/player/share.ts";
 
 /** A stand-in for the drawing page: it times captions as the real one does, and draws nothing. */
 const DRAWING_STUB = `
@@ -111,6 +112,40 @@ test("the chat player", async (t) => {
     const second = captions.find((c) => c.text.startsWith("Epsilon"));
     assert.ok(second, "the second caption shows");
     assert.ok(second.at >= ends[0].at - 20, `the second caption showed ${Math.round(ends[0].at - second.at)} ms before the voice finished the first sentence`);
+  });
+
+  await t.test("the download button asks the host to open the export page with the script in the link", async () => {
+    const page = await browser.newPage();
+    try {
+      // the page is the chat: it answers the player in its frame as an MCP Apps host that can open links
+      await page.setContent("<!doctype html><iframe></iframe>");
+      await page.evaluate((payload) => {
+        window.opened = [];
+        const frame = document.querySelector("iframe").contentWindow;
+        addEventListener("message", ({ data: m }) => {
+          if (m?.jsonrpc !== "2.0") return;
+          const reply = (result) => frame.postMessage({ jsonrpc: "2.0", id: m.id, result }, "*");
+          if (m.method === "ui/initialize") reply({ protocolVersion: "2026-01-26", hostCapabilities: { openLinks: {} } });
+          if (m.method === "ui/notifications/initialized") frame.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { _meta: { drawcast: payload } } }, "*");
+          if (m.method === "ui/open-link") { window.opened.push(m.params.url); reply({}); }
+        });
+      }, payload);
+      const frame = page.frames().find((f) => f !== page.mainFrame());
+      await frame.evaluate(() => {
+        document.body.innerHTML = "<div id=drawcast></div>";
+        window.EXCALIDRAW_ASSET_PATH = "https://drawcast.example/player/";
+      });
+      await frame.addScriptTag({ content: outputFiles[0].text });
+      await frame.waitForSelector(".dc-controls:not([hidden])");
+      await frame.click(".dc-download");
+      const [link] = await page.waitForFunction(() => window.opened.length && window.opened, { timeout: 10000 }).then((h) => h.jsonValue());
+      const url = new URL(link);
+      assert.equal(`${url.origin}${url.pathname}`, "https://drawcast.example/export");
+      assert.deepEqual(await unpackRequest(url.hash.slice(1)), payload);
+      assert.equal(await frame.$eval(".dc-note", (el) => el.hidden), true, "no error shows");
+    } finally {
+      await page.close();
+    }
   });
 
   await t.test("a voice that is quicker than the estimate does not hold the picture back", async () => {

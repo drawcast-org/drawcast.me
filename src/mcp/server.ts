@@ -101,13 +101,17 @@ function playerPage(base: string): string {
   .dc-controls { display: flex; align-items: center; gap: 10px; padding: 8px 2px 2px; }
   .dc-controls[hidden] { display: none; }
   .dc-play { width: 34px; height: 30px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
-  .dc-sound { width: 34px; height: 30px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; }
+  .dc-sound, .dc-download { width: 34px; height: 30px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; }
   .dc-sound[hidden] { display: none; }
+  .dc-download:disabled { cursor: progress; opacity: .6; }
+  .dc-note { margin: 6px 2px 0; color: #c92a2a; font-size: 13px; }
+  .dc-note[hidden] { display: none; }
   .dc-seek { flex: 1; accent-color: #1971c2; }
   .dc-time { font-variant-numeric: tabular-nums; color: #555; min-width: 84px; text-align: right; }
   @media (prefers-color-scheme: dark) {
     body { color: #ddd; }
-    .dc-play, .dc-sound { background: #2a2a2a; color: #eee; border-color: rgba(255,255,255,.2); }
+    .dc-play, .dc-sound, .dc-download { background: #2a2a2a; color: #eee; border-color: rgba(255,255,255,.2); }
+    .dc-note { color: #ff8787; }
     .dc-time { color: #aaa; }
   }
 </style>

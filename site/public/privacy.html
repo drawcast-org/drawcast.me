@@ -22,13 +22,16 @@
 <main>
   <h1>Privacy Policy</h1>
   <p class="date">Effective and last updated <time datetime="2026-12-04">December 4, 2026</time></p>
-  <p>Drawcast plays animated whiteboard explanations in your chat. This policy covers the stateless MCP App server at <a href="https://drawcast.me/mcp">drawcast.me/mcp</a>, the narration relay at drawcast.me/audio, and the client-side player served from <a href="https://drawcast.me/player/">drawcast.me/player/</a>. You can use the connector without an account, login, or authentication.</p>
+  <p>Drawcast plays animated whiteboard explanations in your chat. This policy covers the stateless MCP App server at <a href="https://drawcast.me/mcp">drawcast.me/mcp</a>, the narration relay at drawcast.me/audio, the client-side player served from <a href="https://drawcast.me/player/">drawcast.me/player/</a>, and the page at drawcast.me/export that saves a whiteboard as a video. You can use the connector without an account, login, or authentication.</p>
 
   <h2>How we handle your script</h2>
   <p>Your chat app can call <code>read_drawcast_guide</code> to get instructions for writing a whiteboard script. When it calls <code>show_drawcast</code>, Drawcast validates the script and prepares it for playback in memory during that request. It returns the result to your chat app and does not save a copy of your script.</p>
   <p>The player draws the animation locally in an embedded frame (iframe) inside your chat. If you turn on narration, the player uses your browser's Speech Synthesis API with a voice installed on your device.</p>
   <h2>Recorded narration</h2>
   <p>Your chat app may record the narration with a text-to-speech service you connected to it, such as ElevenLabs, and pass the links to those recordings to show_drawcast. Drawcast does not call that service and never receives your account details or API keys for it. The player fetches each recording through the relay at drawcast.me/audio, because your chat only lets the player reach drawcast.me. The relay streams the file from the link to the player and does not save a copy. The service that made the recording handles it under its own privacy policy, and its links usually expire within hours.</p>
+
+  <h2>Saving a video</h2>
+  <p>The player's download button opens drawcast.me/export in a new tab. The whiteboard script travels in the part of that link after the # sign, which browsers do not send to servers, so Drawcast never receives it. The page draws the video and encodes it as an MP4 on your device, using your browser's own video encoder, and the file goes straight to your downloads. Nothing is uploaded. If the whiteboard has recorded narration, the page fetches the recordings again through the relay described above, which does not save a copy.</p>
 
   <h2>Hosting and request logs</h2>
   <p>Vercel hosts the server and the player. Its infrastructure transiently processes standard HTTP request metadata, such as IP addresses, user agents, and timestamps, to deliver requests and keep the service reliable. Drawcast does not keep its own request logs.</p>

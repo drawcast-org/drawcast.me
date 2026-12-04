@@ -1,5 +1,6 @@
-// Builds dist/player: the player that plays a script inside a chat (src/player/live.ts), with Excalidraw and
-// its fonts. scripts/build-site.mjs copies it to drawcast.me/player/, where the MCP App loads it.
+// Builds dist/player: the player that plays a script inside a chat (src/player/live.ts) and the page that saves
+// one as a video (src/player/export.ts, which drawcast.me/export loads), with Excalidraw and its fonts.
+// scripts/build-site.mjs copies it to drawcast.me/player/, where the MCP App loads it.
 import { cp, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +13,7 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(path.join(dist, "player"), { recursive: true });
 
 await build({
-  entryPoints: [path.join(root, "src/player/live.ts")],
+  entryPoints: [path.join(root, "src/player/live.ts"), path.join(root, "src/player/export.ts")],
   outdir: path.join(dist, "player"),
   bundle: true,
   splitting: true,

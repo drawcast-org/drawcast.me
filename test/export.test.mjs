@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import path from "node:path";
+import { test } from "node:test";
+import { ALL_FORMATS, BufferSource, Input } from "mediabunny";
+import { findBrowser, launchBrowser } from "./browser.ts";
+import { packRequest, unpackRequest, videoFileName } from "../src/player/share.ts";
+
+const root = path.join(import.meta.dirname, "..");
+const site = path.join(root, "site", "public");
+
+test("a script travels to the export page in the link's fragment and back unchanged", async () => {
+  const request = {
+    script: { drawcast: 1, title: "如何 work", steps: [{ say: "Hello — 你好.", do: [{ add: { id: "a", type: "rectangle", x: 0, y: 0, width: 10, height: 10 } }] }] },
+    images: {}, math: {}, output: { width: 1280, height: 720 }, voice: ["https://drawcast.me/audio?u=x"],
+  };
+  const packed = await packRequest(request);
+  assert.match(packed, /^[A-Za-z0-9_-]+$/, "only characters a fragment keeps as they are");
+  assert.deepEqual(await unpackRequest(packed), request);
+  await assert.rejects(unpackRequest("not-a-script"));
+  await assert.rejects(unpackRequest(await packRequest({ hello: 1 })), /does not hold a whiteboard script/);
+});
+
+test("the video's file name comes from the script's title", () => {
+  assert.equal(videoFileName("How DNS works"), "How DNS works.mp4");
+  assert.equal(videoFileName("二分查找"), "二分查找.mp4");
+  assert.equal(videoFileName('A/B: "why?"'), "A B why.mp4");
+  assert.equal(videoFileName("..hidden"), "hidden.mp4");
+  assert.equal(videoFileName(undefined), "drawcast.mp4");
+  assert.equal(videoFileName(" / "), "drawcast.mp4");
+  assert.equal(videoFileName("x".repeat(200)).length, 84);
+});
+
+/** A second of a 440 Hz tone as a 16-bit mono WAV. */
+function tone(seconds, rate = 22050) {
+  const samples = Math.round(seconds * rate);
+  const data = Buffer.alloc(44 + samples * 2);
+  data.write("RIFF", 0); data.writeUInt32LE(36 + samples * 2, 4); data.write("WAVEfmt ", 8);
+  data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22); data.writeUInt32LE(rate, 24);
+  data.writeUInt32LE(rate * 2, 28); data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34);
+  data.write("data", 36); data.writeUInt32LE(samples * 2, 40);
+  for (let i = 0; i < samples; i++) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 8000), 44 + i * 2);
+  return data;
+}
+
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
+
+test("the export page saves a whiteboard as an MP4 with its recorded voice", async (t) => {
+  if (!findBrowser()) return t.skip("requires an installed Chrome, Chromium or Edge");
+  if (!existsSync(path.join(site, "player", "export.js"))) return t.skip("requires the built site: run `npm run build:site` first");
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/voice.wav") return res.writeHead(200, { "content-type": "audio/wav" }).end(tone(1.5));
+    const file = path.join(site, url.pathname === "/export" ? "export.html" : path.normalize(url.pathname));
+    if (!file.startsWith(site)) return res.writeHead(404).end();
+    try {
+      res.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" }).end(await readFile(file));
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  // the page saves the file as soon as it is made; nothing is to land in this computer's downloads
+  await (await browser.target().createCDPSession()).send("Browser.setDownloadBehavior", { behavior: "deny" });
+  const page = await browser.newPage();
+  await page.goto(`${origin}/export`);
+  const encodes = await page.evaluate(async () => typeof VideoEncoder !== "undefined" && (await VideoEncoder.isConfigSupported({ codec: "avc1.640028", width: 1920, height: 1080 })).supported);
+  if (!encodes) return t.skip("this browser has no H.264 encoder");
+
+  const script = {
+    drawcast: 1,
+    title: "Two boxes",
+    steps: [
+      { say: "A box.", do: [{ add: { id: "a", type: "rectangle", x: 200, y: 200, width: 300, height: 200, label: "A", color: "blue" } }] },
+      { say: "Another box.", do: [{ add: { id: "b", type: "rectangle", x: 800, y: 200, width: 300, height: 200, label: "B", color: "teal" } }] },
+    ],
+  };
+  const request = { script, images: {}, math: {}, output: { width: 1280, height: 720 }, voice: [`${origin}/voice.wav`, `${origin}/voice.wav`] };
+  await page.goto(`${origin}/export#${await packRequest(request)}`);
+  await page.waitForFunction(() => !document.getElementById("done").hidden || /Could not/.test(document.getElementById("status").textContent), { timeout: 120_000 });
+  const result = await page.evaluate(async () => {
+    const save = document.getElementById("save");
+    if (document.getElementById("done").hidden) return { error: document.getElementById("status").textContent };
+    const bytes = new Uint8Array(await (await fetch(save.href)).arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return { name: save.download, mp4: btoa(binary), sound: document.getElementById("sound").hidden };
+  });
+  assert.equal(result.error, undefined, result.error);
+  assert.equal(result.name, "Two boxes.mp4");
+  assert.ok(result.sound, "no note that the video is silent");
+
+  const input = new Input({ source: new BufferSource(Buffer.from(result.mp4, "base64")), formats: ALL_FORMATS });
+  const video = await input.getPrimaryVideoTrack();
+  const audio = await input.getPrimaryAudioTrack();
+  assert.equal(video.codec, "avc");
+  assert.deepEqual([video.displayWidth, video.displayHeight], [1920, 1080]);
+  assert.ok(audio, "the recorded voice is in the file");
+  assert.ok(["aac", "opus"].includes(audio.codec), audio.codec);
+  const duration = await input.computeDuration();
+  // two recordings of 1.5 s and the pauses around them
+  assert.ok(duration > 3 && duration < 6, `${duration} s`);
+  assert.ok(Math.abs((await video.computeDuration()) - (await audio.computeDuration())) < 0.1, "the voice lasts as long as the picture");
+});
