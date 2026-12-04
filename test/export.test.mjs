@@ -84,7 +84,16 @@ test("the export page saves a whiteboard as an MP4 with its recorded voice", asy
   };
   const request = { script, images: {}, math: {}, output: { width: 1280, height: 720 }, voice: [`${origin}/voice.wav`, `${origin}/voice.wav`] };
   await page.goto(`${origin}/export#${await packRequest(request)}`);
-  await page.waitForFunction(() => !document.getElementById("done").hidden || /Could not/.test(document.getElementById("status").textContent), { timeout: 120_000 });
+  const log = [];
+  page.on("console", (message) => log.push(`${message.type()}: ${message.text()}`));
+  page.on("pageerror", (error) => log.push(`page error: ${error.message}`));
+  try {
+    await page.waitForFunction(() => !document.getElementById("done").hidden || /Could not/.test(document.getElementById("status").textContent), { timeout: 120_000 });
+  } catch (error) {
+    // say where it got stuck: loading, drawing, or adding the voice
+    const where = await page.evaluate(() => `${document.getElementById("status").textContent} (frame ${document.getElementById("progress").value} of ${document.getElementById("progress").max})`).catch(() => "unknown");
+    throw new Error(`${error.message}; the page said: ${where}\n${log.join("\n")}`);
+  }
   const result = await page.evaluate(async () => {
     const save = document.getElementById("save");
     if (document.getElementById("done").hidden) return { error: document.getElementById("status").textContent };

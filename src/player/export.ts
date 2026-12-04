@@ -53,9 +53,18 @@ async function recordedTrack(request: LiveRequest): Promise<{ clips: (AudioBuffe
 async function render(request: LiveRequest): Promise<{ blob: Blob; name: string }> {
   const width = VIDEO_WIDTH;
   const height = even((width * request.output.height) / request.output.width);
-  if (typeof VideoEncoder === "undefined" || !(await canEncodeVideo("avc", { width, height }))) {
-    throw new Error("this browser has no H.264 video encoder. Try the latest Chrome, Edge or Safari");
+  // Chrome's own software encoder first, as in main.ts: it is the same in every Chrome, where a platform's encoder
+  // (Media Foundation on Windows, most often) can stall or store colours differently
+  let hardwareAcceleration: "prefer-software" | "no-preference" | null = null;
+  if (typeof VideoEncoder !== "undefined") {
+    for (const choice of ["prefer-software", "no-preference"] as const) {
+      if (await canEncodeVideo("avc", { width, height, frameRate: FPS, hardwareAcceleration: choice })) {
+        hardwareAcceleration = choice;
+        break;
+      }
+    }
   }
+  if (!hardwareAcceleration) throw new Error("this browser has no H.264 video encoder. Try the latest Chrome, Edge or Safari");
 
   say(request.voice?.some(Boolean) ? "Loading the drawing and the recorded voice…" : "Loading the drawing…");
   const [voice] = await Promise.all([recordedTrack(request), drawcast.prepare({ ...request, output: { width, height } })]);
@@ -75,7 +84,7 @@ async function render(request: LiveRequest): Promise<{ blob: Blob; name: string 
 
   const target = new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target });
-  const video = new CanvasSource(drawcast.canvas(), { codec: "avc", quality: QUALITY_HIGH });
+  const video = new CanvasSource(drawcast.canvas(), { codec: "avc", quality: QUALITY_HIGH, hardwareAcceleration });
   output.addVideoTrack(video, { frameRate: FPS });
   let audio: { source: AudioBufferSource; track: AudioBuffer } | null = null;
   if (recorded) {
