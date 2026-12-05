@@ -6,14 +6,14 @@
  *
  * Narration the browser read aloud cannot be recorded, so without recordings the video has captions and no sound.
  */
-import "./main.ts";
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, canEncodeVideo, getFirstEncodableAudioCodec } from "mediabunny";
+import { captionCues, captionPages } from "./captions.ts";
 import { drawHeading, headingBackground, scriptHeading } from "./heading.ts";
+import { CAPTION_FONT, type PlayerApi } from "./main.ts";
 import { estimateNarration, fitStep } from "./timing.ts";
 import { unpackRequest, videoFileName, type LiveRequest } from "./share.ts";
 import { fetchRecordings, layTrack } from "./voice.ts";
 import type { StepAudio } from "../shared/types.ts";
-import type { PlayerApi } from "./main.ts";
 
 declare const drawcast: PlayerApi;
 
@@ -23,6 +23,11 @@ const VIDEO_WIDTH = 1920;
 const HEADING_SCALE = 2;
 const HEADING_HEIGHT = 52;
 const BOARD_INSET = 12 * HEADING_SCALE;
+// The caption strip uses the same proportions as a 960 CSS-pixel chat board.
+const CAPTION_HEIGHT = 152;
+const CAPTION_SIZE = 44;
+const CAPTION_PAD = 0.8 * CAPTION_SIZE;
+const CAPTION_MARGIN = 16;
 const FPS = 30;
 const SAMPLE_RATE = 48_000;
 
@@ -61,7 +66,10 @@ async function render(request: LiveRequest): Promise<{ blob: Blob; name: string 
   const title = scriptHeading(request.script);
   const headingHeight = title ? HEADING_HEIGHT * HEADING_SCALE : 0;
   const boardTop = headingHeight + BOARD_INSET;
-  const height = boardHeight + boardTop;
+  const captions = request.script.captions !== false && request.script.steps.some((step) => !!step.say?.trim());
+  const captionHeight = captions ? CAPTION_HEIGHT : 0;
+  const captionTop = boardTop + boardHeight;
+  const height = captionTop + captionHeight;
   // Chrome's own software encoder first, as in main.ts: it is the same in every Chrome, where a platform's encoder
   // (Media Foundation on Windows, most often) can stall or store colours differently
   let hardwareAcceleration: "prefer-software" | "no-preference" | null = null;
@@ -87,7 +95,6 @@ async function render(request: LiveRequest): Promise<{ blob: Blob; name: string 
   const narration: (StepAudio | null)[] = recorded
     ? request.script.steps.map((step, i) => (recorded.clips[i] ? fitStep(step.say ?? "", recorded.clips[i]!.duration) : null))
     : estimateNarration(request.script).steps;
-  const captions = request.script.captions !== false;
   const schedule = drawcast.load(narration.map((step) => step && (captions ? step : { ...step, captions: [] })));
   const frames = Math.max(1, Math.ceil(schedule.duration * FPS));
 
@@ -109,6 +116,11 @@ async function render(request: LiveRequest): Promise<{ blob: Blob; name: string 
     drawHeading(pen, title, background, width / HEADING_SCALE, HEADING_HEIGHT);
     pen.restore();
   }
+  // after the heading, which sets its own font
+  const captionFont = `500 ${CAPTION_SIZE}px ${CAPTION_FONT}`;
+  pen.font = captionFont;
+  const pages = captions ? captionCues(narration, schedule.stepStarts).flatMap((cue) =>
+    captionPages(cue, width - 2 * (CAPTION_PAD + CAPTION_MARGIN), (text) => pen.measureText(text).width)) : [];
   const video = new CanvasSource(frame, { codec: "avc", quality: QUALITY_HIGH, hardwareAcceleration });
   output.addVideoTrack(video, { frameRate: FPS });
   let audio: { source: AudioBufferSource; track: AudioBuffer } | null = null;
@@ -131,9 +143,30 @@ async function render(request: LiveRequest): Promise<{ blob: Blob; name: string 
     const cover = request.script.cover === false ? undefined : request.script.cover ?? 1;
     let shown = -1;
     for (let i = 0; i < frames; i++) {
-      await drawcast.videoFrame(i / FPS, i === 0 ? cover : undefined);
+      const time = i / FPS;
+      const coverFrame = i === 0 && cover !== undefined;
+      await drawcast.videoFrame(time, coverFrame ? cover : undefined, false);
       pen.drawImage(board, 0, boardTop);
-      await video.add(i / FPS, 1 / FPS);
+      if (captions) {
+        pen.fillStyle = "#fff";
+        pen.fillRect(0, captionTop, width, captionHeight);
+        const page = coverFrame ? undefined : pages.find(({ t0, t1 }) => t0 <= time && time < t1);
+        if (page) {
+          pen.font = captionFont;
+          const boxWidth = pen.measureText(page.text).width + 2 * CAPTION_PAD;
+          const boxHeight = CAPTION_SIZE * 1.9;
+          const center = captionTop + captionHeight / 2;
+          pen.fillStyle = "rgba(20,20,24,.82)";
+          pen.beginPath();
+          pen.roundRect((width - boxWidth) / 2, center - boxHeight / 2, boxWidth, boxHeight, CAPTION_SIZE * 0.45);
+          pen.fill();
+          pen.fillStyle = "#fff";
+          pen.textAlign = "center";
+          pen.textBaseline = "middle";
+          pen.fillText(page.text, width / 2, center);
+        }
+      }
+      await video.add(time, 1 / FPS);
       progress.value = i + 1;
       const percent = Math.floor(((i + 1) / frames) * 100);
       if (percent !== shown) {

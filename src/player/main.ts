@@ -22,7 +22,7 @@ export interface PrepareRequest {
   video?: EncodeRequest;
 }
 
-const CAPTION_FONT = 'Nunito, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", Xiaolai, sans-serif';
+export const CAPTION_FONT = 'Nunito, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", Xiaolai, sans-serif';
 const LASER = "#e03131";
 
 let request: PrepareRequest;
@@ -744,12 +744,13 @@ async function show(t: number): Promise<string | null> {
 }
 
 /**
- * Paints `canvas()` as a saved video shows the moment `t`: the caption drawn on the picture. With `cover`, the
+ * Paints `canvas()` as a saved video shows the moment `t`. Omit the on-picture caption when the export
+ * draws it in its own strip. With `cover`, the
  * canvas as that step (1-based) is done instead, which a video shows as its first frame.
  */
-async function videoFrame(t: number, cover?: number): Promise<void> {
+async function videoFrame(t: number, cover?: number, caption = true): Promise<void> {
   if (cover !== undefined) await paint(still, stepDone(cover), true, cover - 1);
-  else await paint(still, t);
+  else await paint(still, t, false, undefined, caption);
 }
 
 const api = { prepare, load, frame, stepFrame, sheet, elements, scene, encoder, encodeSegment, stopEncoding, canvas, show, videoFrame };

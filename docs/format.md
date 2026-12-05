@@ -38,8 +38,10 @@ too long for their shape and drawings under the captions. Fix the warnings as we
 
 The canvas is 1280 x 720 units, and the chat draws it 1280 pixels wide. Excalidraw's own defaults
 (20 px text, 2 px lines) are the right size at this scale. `x` grows
-to the right and `y` grows downward, from the top left corner. Captions cover the bottom 14% of the
-picture (below y 620 on the default canvas), so keep drawings above that.
+to the right and `y` grows downward, from the top left corner. Chat and its downloaded video reserve a
+caption strip beneath the drawing. The player splits a cue into successive lines when the available
+width is too narrow. For command-line renders with captions, keep drawings above the bottom 14% of
+the canvas (below y 620 on the default canvas).
 
 The animation starts on an empty canvas, and everything is drawn in as it is said.
 

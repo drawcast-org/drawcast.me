@@ -3,6 +3,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { findBrowser, launchBrowser } from "./browser.ts";
+import { createMcpHandler } from "../src/mcp/server.ts";
 import { unpackRequest } from "../src/player/share.ts";
 
 /** A stand-in for the drawing page: it times captions as the real one does, and draws nothing. */
@@ -115,6 +116,50 @@ test("the chat player", async (t) => {
       await page.close();
     }
   }
+
+  await t.test("caption pages follow the player's width without moving the controls", async () => {
+    const page = await browser.newPage();
+    try {
+      const handle = createMcpHandler({ playerBase: "https://drawcast.example/player/" });
+      const response = await handle(new Request("https://drawcast.example/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: "ui://drawcast/player-chatgpt.html" } }),
+      }));
+      const answer = await response.text();
+      const resource = JSON.parse(answer.startsWith("{") ? answer : answer.split("\n").find(line => line.startsWith("data: ")).slice(6));
+      const html = resource.result.contents[0].text.replace(/<script type="module"[^>]*><\/script>/, "");
+      await page.setViewport({ width: 320, height: 740 });
+      await page.setContent(html);
+      const say = "When a request arrives while the server is busy, it waits until a worker is free.";
+      await page.evaluate((payload) => { window.openai = { toolResponseMetadata: { drawcast: payload } }; },
+        { ...payload, script: { drawcast: 1, steps: [{ say, pause: 2 }] } });
+      await page.addScriptTag({ content: outputFiles[0].text });
+      await page.waitForSelector(".dc-controls:not([hidden])");
+      await page.evaluate(() => { if (document.querySelector(".dc-play").getAttribute("aria-label") === "Pause") document.querySelector(".dc-play").click(); });
+      const seekTo = (value) => page.$eval(".dc-seek", (slider, value) => {
+        slider.value = value;
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+      }, value);
+      await seekTo("210");
+      await page.waitForFunction(() => document.querySelector(".dc-caption").textContent?.startsWith("When"));
+      const first = await page.$eval(".dc-caption", (caption) => caption.textContent);
+      assert.ok(say.startsWith(first) && first.length < say.length);
+      const controlTop = await page.$eval(".dc-controls", (controls) => controls.getBoundingClientRect().top);
+      await seekTo("680");
+      await page.waitForFunction(() => document.querySelector(".dc-caption").textContent?.endsWith("free."));
+      assert.equal(await page.$eval(".dc-controls", (controls) => controls.getBoundingClientRect().top), controlTop);
+      await seekTo("1000");
+      await page.waitForSelector(".dc-caption[hidden]");
+      assert.equal(await page.$eval(".dc-controls", (controls) => controls.getBoundingClientRect().top), controlTop);
+
+      await seekTo("210");
+      await page.setViewport({ width: 950, height: 740 });
+      await page.waitForFunction((say) => document.querySelector(".dc-caption").textContent === say, {}, say);
+    } finally {
+      await page.close();
+    }
+  });
 
   await t.test("a caption waits for the voice to finish the sentence before it", async () => {
     const { voice, captions } = await play(3);

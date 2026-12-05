@@ -9,6 +9,7 @@
  * an MP4 (src/player/export.ts): a chat's frame is not allowed to save files itself.
  */
 import "./main.ts";
+import { captionCues, captionPages, type CaptionCue, type CaptionPage } from "./captions.ts";
 import { estimateNarration, fitStep } from "./timing.ts";
 import { drawHeading, headingBackground, scriptHeading } from "./heading.ts";
 import { EXPORT_PAGE, MAX_LINK, packRequest, type LiveRequest } from "./share.ts";
@@ -42,8 +43,13 @@ const inset = document.createElement("div");
 inset.className = "dc-board-inset";
 stage.before(board);
 board.append(boardTitle, inset, stage);
+const captionStrip = document.createElement("div");
+captionStrip.className = "dc-caption-strip";
+captionStrip.hidden = true;
 const caption = document.createElement("p");
 caption.className = "dc-caption";
+captionStrip.append(caption);
+board.append(captionStrip);
 const status = root.querySelector<HTMLParagraphElement>(".dc-status")!;
 const controls = root.querySelector<HTMLDivElement>(".dc-controls")!;
 const playButton = root.querySelector<HTMLButtonElement>(".dc-play")!;
@@ -71,6 +77,28 @@ let ready = false;
 /** The request being played, which the download button sends on. */
 let current: LiveRequest | null = null;
 
+const captionMeasure = document.createElement("canvas").getContext("2d")!;
+let captionWidth = 0;
+let captionLayouts = new WeakMap<CaptionCue, CaptionPage[]>();
+
+function measureCaptions() {
+  captionLayouts = new WeakMap();
+  const style = getComputedStyle(caption);
+  captionWidth = captionStrip.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  captionMeasure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+}
+
+function fitCaption(text: string, t: number): string {
+  const cue = lines.find((line) => t >= line.t0 && t < line.t1);
+  if (!cue || !(captionWidth > 0)) return text;
+  let pages = captionLayouts.get(cue);
+  if (!pages) {
+    pages = captionPages(cue, captionWidth, (value) => captionMeasure.measureText(value).width);
+    captionLayouts.set(cue, pages);
+  }
+  return pages.find((page) => t >= page.t0 && t < page.t1)?.text ?? text;
+}
+
 async function paintAt(t: number) {
   if (painting) {
     wanted = t;
@@ -79,7 +107,8 @@ async function paintAt(t: number) {
   painting = true;
   try {
     const text = await drawcast.show(t);
-    caption.textContent = text ?? "";
+    const line = text ? fitCaption(text, t) : "";
+    if (caption.textContent !== line) caption.textContent = line;
     caption.hidden = !text;
   } catch (e) {
     wanted = null;
@@ -97,16 +126,8 @@ async function paintAt(t: number) {
 
 // ---- voice ----
 
-interface Line {
-  text: string;
-  /** when the sentence starts, in seconds of the script */
-  t0: number;
-  /** when the estimate has it over, pause included: the picture waits here for a slower voice */
-  t1: number;
-}
-
 const synth: SpeechSynthesis | null = "speechSynthesis" in window ? window.speechSynthesis : null;
-let lines: Line[] = [];
+let lines: CaptionCue[] = [];
 let lang = "en-US";
 let soundOn = false;
 /**
@@ -355,6 +376,14 @@ function paintHeading() {
 
 new ResizeObserver(paintHeading).observe(board);
 
+function refreshCaptionLayout() {
+  measureCaptions();
+  if (ready) void paintAt(position);
+}
+
+new ResizeObserver(refreshCaptionLayout).observe(board);
+document.fonts.addEventListener("loadingdone", refreshCaptionLayout);
+
 async function play(request: LiveRequest) {
   const key = JSON.stringify(request);
   if (key === loaded) return;
@@ -382,17 +411,19 @@ async function play(request: LiveRequest) {
     const schedule = drawcast.load(narration.map((step) => step && (captions ? step : { ...step, captions: [] })));
     duration = schedule.duration;
     if (voice) recorded = { context: voice.context, track: layTrack(voice.context, voice.clips, schedule.stepStarts, duration) };
-    lines = narration.flatMap((step, i) => (step?.captions ?? []).map((c) => ({ text: c.text, t0: schedule.stepStarts[i] + c.t0, t1: schedule.stepStarts[i] + c.t1 })));
+    lines = captionCues(narration, schedule.stepStarts);
+    captionStrip.hidden = !captions || lines.length === 0;
     lang = /[\u3400-\u9fff]/.test(lines.map((l) => l.text).join("")) ? "zh-CN" : "en-US";
     updateSoundButton();
     const canvas = drawcast.canvas();
     canvas.className = "dc-canvas";
-    // the stage takes the canvas's shape, so captions sit on the picture and are sized by its height, as in the video
+    // The drawing keeps the canvas aspect ratio, and the captions use a separate row.
     stage.style.aspectRatio = `${request.output.width} / ${request.output.height}`;
-    stage.replaceChildren(canvas, caption);
+    stage.replaceChildren(canvas);
     controls.hidden = false;
     position = 0;
     showPosition();
+    measureCaptions();
     ready = true;
     await paintAt(0);
     setPlaying(true);

@@ -88,7 +88,12 @@ test("the export page saves a whiteboard as an MP4 with its recorded voice", asy
   page.on("console", (message) => log.push(`${message.type()}: ${message.text()}`));
   page.on("pageerror", (error) => log.push(`page error: ${error.message}`));
   try {
-    await page.waitForFunction(() => !document.getElementById("done").hidden || /Could not/.test(document.getElementById("status").textContent), { timeout: 120_000 });
+    // the new fragment reloads the page (its hashchange listener), and a check that lands before the reloaded page has
+    // its elements must wait on rather than throw, which would stop the waiting until the timeout
+    await page.waitForFunction(() => {
+      const done = document.getElementById("done");
+      return (!!done && !done.hidden) || /Could not/.test(document.getElementById("status")?.textContent ?? "");
+    }, { timeout: 120_000 });
   } catch (error) {
     // say where it got stuck: loading, drawing, or adding the voice
     const where = await page.evaluate(() => `${document.getElementById("status").textContent} (frame ${document.getElementById("progress").value} of ${document.getElementById("progress").max})`).catch(() => "unknown");
@@ -110,30 +115,45 @@ test("the export page saves a whiteboard as an MP4 with its recorded voice", asy
   const video = await input.getPrimaryVideoTrack();
   const audio = await input.getPrimaryAudioTrack();
   assert.equal(video.codec, "avc");
-  assert.deepEqual([video.displayWidth, video.displayHeight], [1920, 1208], "128 pixels for the title and inset above the original board");
-  const titlePixels = await page.evaluate(async () => {
+  assert.deepEqual([video.displayWidth, video.displayHeight], [1920, 1360], "128 pixels for the title and inset above the 1080 px drawing, and the 152 px caption row below it");
+  const [titlePixels, captionPixels] = await page.evaluate(async () => {
     const preview = document.querySelector("video");
     if (preview.readyState < 2) await new Promise((resolve) => preview.addEventListener("loadeddata", resolve, { once: true }));
     const canvas = document.createElement("canvas");
     canvas.width = preview.videoWidth;
-    canvas.height = 104;
+    canvas.height = preview.videoHeight;
     const pen = canvas.getContext("2d");
-    const countInk = () => {
-      pen.drawImage(preview, 0, 0);
-      const pixels = pen.getImageData(720, 0, 480, canvas.height).data;
+    const seek = async (time) => {
+      if (preview.currentTime === time) return;
+      const seeked = new Promise((resolve) => preview.addEventListener("seeked", resolve, { once: true }));
+      preview.currentTime = time;
+      await seeked;
+    };
+    // dark pixels in the title, above the drawing
+    const titleInk = () => {
+      const pixels = pen.getImageData(720, 0, 480, 104).data;
       let ink = 0;
       for (let i = 0; i < pixels.length; i += 4) {
         if (pixels[i] < 80 && pixels[i + 1] < 80 && pixels[i + 2] < 80) ink++;
       }
       return ink;
     };
-    const cover = countInk();
-    const seeked = new Promise((resolve) => preview.addEventListener("seeked", resolve, { once: true }));
-    preview.currentTime = preview.duration / 2;
-    await seeked;
-    return [cover, countInk()];
+    // the caption box in the strip below the drawing
+    const captionInk = () => pen.getImageData(860, 1208, 200, 152).data.filter((component, i) => i % 4 === 0 && component < 100).length;
+    const inkAt = async (time) => {
+      await seek(time);
+      pen.drawImage(preview, 0, 0);
+      return [titleInk(), captionInk()];
+    };
+    // seek away first: before any seek, the first frame may not be decoded yet and reads as black
+    const speaking = await inkAt(0.9);
+    const later = await inkAt(preview.duration / 2);
+    const cover = await inkAt(0);
+    return [[cover[0], later[0]], [cover[1], speaking[1]]];
   });
   assert.ok(titlePixels.every((count) => count > 100), "the title is visible in the cover and a later video frame");
+  assert.deepEqual(captionPixels[0], 0, "the silent cover has an empty caption strip");
+  assert.ok(captionPixels[1] > 100, "a spoken cue is visible in the separate strip");
   assert.ok(audio, "the recorded voice is in the file");
   assert.ok(["aac", "opus"].includes(audio.codec), audio.codec);
   const duration = await input.computeDuration();
@@ -141,12 +161,12 @@ test("the export page saves a whiteboard as an MP4 with its recorded voice", asy
   assert.ok(duration > 3 && duration < 6, `${duration} s`);
   assert.ok(Math.abs((await video.computeDuration()) - (await audio.computeDuration())) < 0.1, "the voice lasts as long as the picture");
 
-  const untitled = { ...request, voice: undefined, script: { ...script, title: "  " } };
+  const plain = { ...request, voice: undefined, script: { ...script, title: "  ", captions: false } };
   const blankPage = await browser.newPage();
-  await blankPage.goto(`${origin}/export#${await packRequest(untitled)}`);
+  await blankPage.goto(`${origin}/export#${await packRequest(plain)}`);
   await blankPage.waitForFunction(() => {
     const preview = document.querySelector("video");
     return preview.videoHeight > 0 || /Could not/.test(document.getElementById("status").textContent);
   }, { timeout: 120_000 });
-  assert.equal(await blankPage.$eval("video", (preview) => preview.videoHeight), 1104, "only the top inset adds to the original height");
+  assert.equal(await blankPage.$eval("video", (preview) => preview.videoHeight), 1104, "without a title or captions only the top inset adds to the original height");
 });
