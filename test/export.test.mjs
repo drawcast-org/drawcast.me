@@ -70,6 +70,12 @@ test("the export page saves a whiteboard as an MP4 with its recorded voice", asy
   // the page saves the file as soon as it is made; nothing is to land in this computer's downloads
   await (await browser.target().createCDPSession()).send("Browser.setDownloadBehavior", { behavior: "deny" });
   const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => {
+    const revoked = new Set();
+    const revoke = URL.revokeObjectURL.bind(URL);
+    URL.revokeObjectURL = (url) => { revoked.add(url); revoke(url); };
+    Object.defineProperty(window, "__revokedBlobUrls", { value: revoked });
+  });
   await page.goto(`${origin}/export`);
   const encodes = await page.evaluate(async () => typeof VideoEncoder !== "undefined" && (await VideoEncoder.isConfigSupported({ codec: "avc1.640028", width: 1920, height: 1080 })).supported);
   if (!encodes) return t.skip("this browser has no H.264 encoder");
@@ -84,6 +90,13 @@ test("the export page saves a whiteboard as an MP4 with its recorded voice", asy
   };
   const request = { script, images: {}, math: {}, output: { width: 1280, height: 720 }, voice: [`${origin}/voice.wav`, `${origin}/voice.wav`] };
   await page.goto(`${origin}/export#${await packRequest(request)}`);
+  await page.waitForFunction(() => {
+    const done = document.getElementById("done");
+    return !!done && !done.hidden;
+  }, { timeout: 120_000 });
+  const blobUrl = await page.evaluate(() => ({ save: document.getElementById("save").href, preview: document.getElementById("preview").src }));
+  assert.equal(blobUrl.save, blobUrl.preview, "the preview and download share the retained video URL");
+  assert.match(blobUrl.save, /^blob:/);
   const log = [];
   page.on("console", (message) => log.push(`${message.type()}: ${message.text()}`));
   page.on("pageerror", (error) => log.push(`page error: ${error.message}`));
@@ -169,4 +182,88 @@ test("the export page saves a whiteboard as an MP4 with its recorded voice", asy
     return preview.videoHeight > 0 || /Could not/.test(document.getElementById("status").textContent);
   }, { timeout: 120_000 });
   assert.equal(await blankPage.$eval("video", (preview) => preview.videoHeight), 1104, "without a title or captions only the top inset adds to the original height");
+
+  const bfcache = await page.evaluate(async () => {
+    const preview = document.getElementById("preview");
+    const save = document.getElementById("save");
+    const url = preview.src;
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    const retained = !window.__revokedBlobUrls.has(url) && await fetch(url).then((response) => response.ok, () => false);
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    return { retained, preview: preview.src, download: save.href, url };
+  });
+  assert.equal(bfcache.retained, true, "a preview URL remains usable while the page is in BFCache");
+  assert.equal(bfcache.preview, bfcache.url, "the preview keeps its Blob URL after BFCache restoration");
+  assert.equal(bfcache.download, bfcache.url, "the download link keeps its Blob URL after BFCache restoration");
+});
+
+test("export cancellation during frame rendering is reported normally and never downloads", async (t) => {
+  if (!findBrowser()) return t.skip("requires an installed Chrome, Chromium or Edge");
+  if (!existsSync(path.join(site, "player", "export.js"))) return t.skip("requires the built site: run `npm run build:site` first");
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    const file = path.join(site, url.pathname === "/export" ? "export.html" : path.normalize(url.pathname));
+    if (!file.startsWith(site)) return res.writeHead(404).end();
+    try { res.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" }).end(await readFile(file)); }
+    catch { res.writeHead(404).end(); }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(`${origin}/export`);
+  const script = { drawcast: 1, steps: Array.from({ length: 10 }, (_, i) => ({ say: `Wait ${i}.`, do: [{ add: { id: `a${i}`, type: "rectangle", x: 10 + i, y: 10, width: 10, height: 10 } }] })) };
+  const requestPromise = { script, images: {}, math: {}, output: { width: 1280, height: 720 } };
+  await page.goto(`${origin}/export#${await packRequest(requestPromise)}`);
+  await page.waitForFunction(() => Number(document.getElementById("progress")?.max) > 1);
+  await page.evaluate(() => {
+    document.getElementById("cancel").click();
+    document.getElementById("cancel").click();
+  });
+  await page.waitForFunction(() => /Export cancelled/.test(document.getElementById("status")?.textContent ?? ""), { timeout: 10_000 });
+  assert.equal(await page.$eval("#status", (node) => node.textContent), "Export cancelled.");
+  assert.equal(await page.$eval("#done", (node) => node.hidden), true, "cancelled export does not expose a video");
+  assert.equal(await page.$eval("#retry", (node) => node.hidden), false, "the page offers a fresh export");
+});
+
+test("an export setup failure is handled after Output creation without an unhandled rejection", async (t) => {
+  if (!findBrowser()) return t.skip("requires an installed Chrome, Chromium or Edge");
+  if (!existsSync(path.join(site, "player", "export.js"))) return t.skip("requires the built site: run `npm run build:site` first");
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    const file = path.join(site, url.pathname === "/export" ? "export.html" : path.normalize(url.pathname));
+    if (!file.startsWith(site)) return res.writeHead(404).end();
+    try { res.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" }).end(await readFile(file)); }
+    catch { res.writeHead(404).end(); }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  await page.evaluateOnNewDocument(() => {
+    window.__unhandledRejections = [];
+    addEventListener("unhandledrejection", (event) => window.__unhandledRejections.push(String(event.reason)));
+    let api;
+    Object.defineProperty(window, "drawcast", {
+      configurable: true,
+      get: () => api,
+      set(value) {
+        api = value;
+        api.canvas = () => { throw new Error("injected canvas setup failure"); };
+      },
+    });
+  });
+  await page.goto(`${origin}/export`);
+  const script = { drawcast: 1, steps: [{ say: "Wait.", do: [{ add: { id: "a", type: "rectangle", x: 10, y: 10, width: 10, height: 10 } }] }] };
+  await page.goto(`${origin}/export#${await packRequest({ script, images: {}, math: {}, output: { width: 1280, height: 720 } })}`);
+  await page.waitForFunction(() => document.getElementById("status")?.textContent.includes("injected canvas setup failure"), { timeout: 30_000 });
+  assert.equal(await page.$eval("#done", (node) => node.hidden), true, "setup failure does not expose a video");
+  assert.deepEqual(pageErrors, [], "setup failure is reported through the export status, not as a page error");
+  assert.deepEqual(await page.evaluate(() => window.__unhandledRejections), [], "cleanup leaves no unhandled promise rejection");
 });

@@ -38,6 +38,8 @@ const soundNote = $<HTMLParagraphElement>("sound");
 const done = $<HTMLDivElement>("done");
 const save = $<HTMLAnchorElement>("save");
 const preview = $<HTMLVideoElement>("preview");
+const cancelButton = $<HTMLButtonElement>("cancel");
+const retryButton = $<HTMLButtonElement>("retry");
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -49,18 +51,35 @@ function say(text: string) {
 }
 
 /** The recordings laid on the script's clock, or why there are none. */
-async function recordedTrack(request: LiveRequest): Promise<{ clips: (AudioBuffer | null)[]; context: OfflineAudioContext } | string> {
+function checkCancelled(signal: AbortSignal) {
+  if (signal.aborted) throw new DOMException("The export was cancelled.", "AbortError");
+}
+
+function withCancellation<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new DOMException("The export was cancelled.", "AbortError"));
+  return new Promise((resolve, reject) => {
+    const aborted = () => reject(new DOMException("The export was cancelled.", "AbortError"));
+    signal.addEventListener("abort", aborted, { once: true });
+    operation.then(resolve, reject).finally(() => signal.removeEventListener("abort", aborted));
+  });
+}
+
+async function recordedTrack(request: LiveRequest, signal: AbortSignal): Promise<{ clips: (AudioBuffer | null)[]; context: OfflineAudioContext } | string> {
+  checkCancelled(signal);
   if (!request.voice?.some(Boolean)) return "The chat read this whiteboard aloud with your browser's voice, which can't be recorded, so the video has captions and no sound.";
   const context = new OfflineAudioContext(1, 1, SAMPLE_RATE);
   try {
-    return { context, clips: await fetchRecordings(request.voice, context) };
+    const clips = await fetchRecordings(request.voice, context, signal);
+    checkCancelled(signal);
+    return { context, clips };
   } catch (e) {
+    if (signal.aborted) throw e;
     console.warn("drawcast: saving without the recorded voice:", e);
     return "The recorded voice could not be loaded (its links expire after a few hours), so the video has captions and no sound.";
   }
 }
 
-async function render(request: LiveRequest): Promise<{ blob: Blob; name: string }> {
+async function render(request: LiveRequest, signal: AbortSignal): Promise<{ blob: Blob; name: string }> {
   const width = VIDEO_WIDTH;
   const boardHeight = even((width * request.output.height) / request.output.width);
   const title = scriptHeading(request.script);
@@ -81,10 +100,15 @@ async function render(request: LiveRequest): Promise<{ blob: Blob; name: string 
       }
     }
   }
+  checkCancelled(signal);
   if (!hardwareAcceleration) throw new Error("this browser has no H.264 video encoder. Try the latest Chrome, Edge or Safari");
 
   say(request.voice?.some(Boolean) ? "Loading the drawing and the recorded voice…" : "Loading the drawing…");
-  const [voice] = await Promise.all([recordedTrack(request), drawcast.prepare({ ...request, output: { width, height: boardHeight } }, title)]);
+  const [voice] = await Promise.all([
+    withCancellation(recordedTrack(request, signal), signal),
+    withCancellation(drawcast.prepare({ ...request, output: { width, height: boardHeight } }, title), signal),
+  ]);
+  checkCancelled(signal);
   const recorded = typeof voice === "string" ? null : voice;
   if (!recorded) {
     soundNote.textContent = voice as string;
@@ -100,52 +124,79 @@ async function render(request: LiveRequest): Promise<{ blob: Blob; name: string 
 
   const target = new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target });
-  const board = drawcast.canvas();
-  const frame = document.createElement("canvas");
-  frame.width = width;
-  frame.height = height;
-  const pen = frame.getContext("2d", { alpha: false })!;
-  const background = headingBackground(request.script.canvas?.background);
-  pen.fillStyle = "#fff";
-  pen.fillRect(0, headingHeight, width, BOARD_INSET);
-  pen.fillStyle = background;
-  pen.fillRect(0, headingHeight, width, BOARD_INSET);
-  if (title) {
-    pen.save();
-    pen.scale(HEADING_SCALE, HEADING_SCALE);
-    drawHeading(pen, title, background, width / HEADING_SCALE, HEADING_HEIGHT);
-    pen.restore();
-  }
-  // after the heading, which sets its own font
-  const captionFont = `500 ${CAPTION_SIZE}px ${CAPTION_FONT}`;
-  pen.font = captionFont;
-  const pages = captions ? captionCues(narration, schedule.stepStarts).flatMap((cue) =>
-    captionPages(cue, width - 2 * (CAPTION_PAD + CAPTION_MARGIN), (text) => pen.measureText(text).width)) : [];
-  const video = new CanvasSource(frame, { codec: "avc", quality: QUALITY_HIGH, hardwareAcceleration });
-  output.addVideoTrack(video, { frameRate: FPS });
+  let video: CanvasSource | undefined;
   let audio: { source: AudioBufferSource; track: AudioBuffer } | null = null;
-  if (recorded) {
-    const codec = await getFirstEncodableAudioCodec(["aac", "opus"], { numberOfChannels: 1, sampleRate: SAMPLE_RATE });
-    if (codec) {
-      const source = new AudioBufferSource({ codec, quality: QUALITY_HIGH });
-      output.addAudioTrack(source);
-      audio = { source, track: layTrack(recorded.context, recorded.clips, schedule.stepStarts, schedule.duration) };
-    } else {
-      soundNote.textContent = "This browser can't encode sound, so the video has captions and no sound.";
-      soundNote.hidden = false;
+  let outputStarted = false;
+  let outputFinalized = false;
+  let cancellation: Promise<void> | undefined;
+  const cancelOutput = () => {
+    if (output.state === "finalized" || output.state === "canceled") return Promise.resolve();
+    if (cancellation) return cancellation;
+    try {
+      cancellation = Promise.resolve(output.cancel());
+    } catch (e) {
+      cancellation = Promise.reject(e);
     }
-  }
+    return cancellation;
+  };
+  const abortOutput = () => { void cancelOutput().catch(() => {}); };
+  signal.addEventListener("abort", abortOutput, { once: true });
+  if (signal.aborted) abortOutput();
 
   try {
+    checkCancelled(signal);
+    const board = drawcast.canvas();
+    const frame = document.createElement("canvas");
+    frame.width = width;
+    frame.height = height;
+    const pen = frame.getContext("2d", { alpha: false })!;
+    const background = headingBackground(request.script.canvas?.background);
+    pen.fillStyle = "#fff";
+    pen.fillRect(0, headingHeight, width, BOARD_INSET);
+    pen.fillStyle = background;
+    pen.fillRect(0, headingHeight, width, BOARD_INSET);
+    if (title) {
+      pen.save();
+      pen.scale(HEADING_SCALE, HEADING_SCALE);
+      drawHeading(pen, title, background, width / HEADING_SCALE, HEADING_HEIGHT);
+      pen.restore();
+    }
+    // after the heading, which sets its own font
+    const captionFont = `500 ${CAPTION_SIZE}px ${CAPTION_FONT}`;
+    pen.font = captionFont;
+    const pages = captions ? captionCues(narration, schedule.stepStarts).flatMap((cue) =>
+      captionPages(cue, width - 2 * (CAPTION_PAD + CAPTION_MARGIN), (text) => pen.measureText(text).width)) : [];
+    video = new CanvasSource(frame, { codec: "avc", quality: QUALITY_HIGH, hardwareAcceleration });
+    output.addVideoTrack(video, { frameRate: FPS });
+
+    if (recorded) {
+      checkCancelled(signal);
+      const codec = await getFirstEncodableAudioCodec(["aac", "opus"], { numberOfChannels: 1, sampleRate: SAMPLE_RATE });
+      checkCancelled(signal);
+      if (codec) {
+        const track = layTrack(recorded.context, recorded.clips, schedule.stepStarts, schedule.duration);
+        const source = new AudioBufferSource({ codec, quality: QUALITY_HIGH });
+        audio = { source, track };
+        output.addAudioTrack(source);
+      } else {
+        soundNote.textContent = "This browser can't encode sound, so the video has captions and no sound.";
+        soundNote.hidden = false;
+      }
+    }
+
     await output.start();
+    outputStarted = true;
+    checkCancelled(signal);
     progress.max = frames;
     // the first frame is the cover, as players show it before the video starts, unless the script turns it off
     const cover = request.script.cover === false ? undefined : request.script.cover ?? 1;
     let shown = -1;
     for (let i = 0; i < frames; i++) {
+      checkCancelled(signal);
       const time = i / FPS;
       const coverFrame = i === 0 && cover !== undefined;
       await drawcast.videoFrame(time, coverFrame ? cover : undefined, false);
+      checkCancelled(signal);
       pen.drawImage(board, 0, boardTop);
       if (captions) {
         pen.fillStyle = "#fff";
@@ -167,6 +218,7 @@ async function render(request: LiveRequest): Promise<{ blob: Blob; name: string 
         }
       }
       await video.add(time, 1 / FPS);
+      checkCancelled(signal);
       progress.value = i + 1;
       const percent = Math.floor(((i + 1) / frames) * 100);
       if (percent !== shown) {
@@ -179,12 +231,22 @@ async function render(request: LiveRequest): Promise<{ blob: Blob; name: string 
     if (audio) {
       say("Adding the voice…");
       await audio.source.add(audio.track);
+      checkCancelled(signal);
     }
     await output.finalize();
+    outputFinalized = true;
+    checkCancelled(signal);
   } catch (e) {
-    await output.cancel().catch(() => {});
     throw e;
+  } finally {
+    signal.removeEventListener("abort", abortOutput);
+    try { video?.close(); } catch { /* preserve the export's outcome */ }
+    try { audio?.source.close(); } catch { /* preserve the export's outcome */ }
+    if (!outputFinalized && (outputStarted || output.state === "pending")) {
+      try { await cancelOutput(); } catch { /* cleanup must not replace an export error */ }
+    }
   }
+  checkCancelled(signal);
   return { blob: new Blob([target.buffer!], { type: "video/mp4" }), name: videoFileName(request.script.title) };
 }
 
@@ -205,26 +267,69 @@ async function main() {
   }
   const title = scriptHeading(request.script);
   if (title) $("title").textContent = title;
-  try {
-    const { blob, name } = await render(request);
-    const url = URL.createObjectURL(blob);
-    save.href = url;
-    save.download = name;
-    preview.src = url;
+  const controller = new AbortController();
+  let active = true;
+  let objectUrl: string | undefined;
+  const releaseUrl = () => {
+    if (!objectUrl) return;
+    URL.revokeObjectURL(objectUrl);
+    objectUrl = undefined;
+  };
+  const cancel = () => {
+    if (!active || controller.signal.aborted) return;
+    cancelButton.disabled = true;
+    say("Cancelling the export…");
+    controller.abort();
+  };
+  const onAbort = () => {
+    if (!active) return;
     progress.hidden = true;
+    cancelButton.hidden = true;
+    document.title = "Export cancelled | Drawcast";
+    say("Export cancelled.");
+    retryButton.hidden = false;
+  };
+  controller.signal.addEventListener("abort", onAbort, { once: true });
+  cancelButton.addEventListener("click", cancel);
+  const onPageHide = (event: PageTransitionEvent) => {
+    cancel();
+    if (!event.persisted) releaseUrl();
+  };
+  addEventListener("pagehide", onPageHide);
+  preview.addEventListener("emptied", releaseUrl);
+  try {
+    const { blob, name } = await render(request, controller.signal);
+    checkCancelled(controller.signal);
+    objectUrl = URL.createObjectURL(blob);
+    save.href = objectUrl;
+    save.download = name;
+    preview.src = objectUrl;
+    progress.hidden = true;
+    cancelButton.hidden = true;
     done.hidden = false;
     document.title = "Video ready | Drawcast";
     say(`The video is ready: ${name}, ${(blob.size / 1e6).toFixed(1)} MB.`);
-    // most browsers save it straight away; the button is there if this one asks first
     save.click();
   } catch (e) {
     progress.hidden = true;
-    document.title = "Could not save the video | Drawcast";
-    say(`Could not make the video: ${(e as Error)?.message ?? e}.`);
-    console.error("drawcast:", e);
+    cancelButton.hidden = true;
+    if (controller.signal.aborted || (e as Error)?.name === "AbortError") {
+      document.title = "Export cancelled | Drawcast";
+      say("Export cancelled.");
+      retryButton.hidden = false;
+    } else {
+      document.title = "Could not save the video | Drawcast";
+      say(`Could not make the video: ${(e as Error)?.message ?? e}.`);
+      console.error("drawcast:", e);
+    }
+  } finally {
+    active = false;
+    controller.signal.removeEventListener("abort", onAbort);
+    cancelButton.removeEventListener("click", cancel);
   }
 }
 
 // a link to another whiteboard that lands on this tab changes only the fragment, which does not load the page again
 addEventListener("hashchange", () => location.reload());
+retryButton.addEventListener("click", () => location.reload());
 void main();
