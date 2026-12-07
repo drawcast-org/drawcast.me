@@ -7,13 +7,19 @@
 export const RECORDING_TIMEOUT = 15_000;
 
 /** Each step's recording, decoded; throws if any is missing, so the caller can do without them as a whole. */
-export async function fetchRecordings(voice: (string | null)[], context: BaseAudioContext): Promise<(AudioBuffer | null)[]> {
-  const signal = AbortSignal.timeout(RECORDING_TIMEOUT);
+export async function fetchRecordings(voice: (string | null)[], context: BaseAudioContext, signal?: AbortSignal): Promise<(AudioBuffer | null)[]> {
+  const timeout = AbortSignal.timeout(RECORDING_TIMEOUT);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   return Promise.all(voice.map(async (src) => {
+    if (combined.aborted) throw combined.reason;
     if (!src) return null;
-    const response = await fetch(src, { signal });
+    const response = await fetch(src, { signal: combined });
     if (!response.ok) throw new Error(`${response.status} ${await response.text().catch(() => "")}`.trim());
-    return context.decodeAudioData(await response.arrayBuffer());
+    const data = await response.arrayBuffer();
+    if (combined.aborted) throw combined.reason;
+    const clip = await context.decodeAudioData(data);
+    if (combined.aborted) throw combined.reason;
+    return clip;
   }));
 }
 
