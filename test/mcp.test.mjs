@@ -204,6 +204,28 @@ test("server/discover lists the versions, capabilities and identity without a ha
   assert.equal(result.cacheScope, "public");
 });
 
+test("a listen subscription ends at once, as the tool and resource lists change only with a deploy", async () => {
+  // Advertising listChanged invites clients to hold a subscriptions/listen stream open, which on a serverless
+  // function receives nothing but keep-alives until the platform times it out.
+  const { result: discovered } = await answer(await modern("server/discover"));
+  assert.equal(discovered.capabilities.tools.listChanged, false);
+  assert.equal(discovered.capabilities.resources.listChanged, false);
+  const { result: initialized } = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+  assert.equal(initialized.capabilities.tools.listChanged, false);
+  assert.equal(initialized.capabilities.resources.listChanged, false);
+
+  const response = await modern("subscriptions/listen", { notifications: { toolsListChanged: true, resourcesListChanged: true } });
+  assert.equal(response.status, 200);
+  let timer;
+  const body = await Promise.race([response.text(), new Promise((resolve) => { timer = setTimeout(() => resolve(null), 2000); })]);
+  clearTimeout(timer);
+  assert.notEqual(body, null, "the subscriptions/listen stream is still open after 2 s");
+  const events = body.split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)));
+  assert.equal(events[0].method, "notifications/subscriptions/acknowledged");
+  assert.deepEqual(events[0].params.notifications, {});
+  assert.equal(events.at(-1).result.resultType, "complete");
+});
+
 test("modern requests carry their version and get complete results", async () => {
   const listed = await answer(await modern("tools/list"));
   assert.equal(listed.result.resultType, "complete");
@@ -266,6 +288,12 @@ test("the site routes /mcp to the function and lets chats load the player", () =
   assert.ok(config.rewrites.some((r) => r.source === "/mcp" && r.destination === "/api/mcp"));
   const player = config.headers.find((h) => h.source === "/player/(.*)");
   assert.ok(player.headers.some((h) => h.key === "Access-Control-Allow-Origin" && h.value === "*"));
+});
+
+test("the site lets the MCP function know when a client hangs up", () => {
+  // Without it Vercel never aborts request.signal, so a response stream the client left runs to the time limit.
+  const config = JSON.parse(readFileSync(path.join(root, "site", "vercel.json"), "utf8"));
+  assert.equal(config.functions["api/mcp.js"].supportsCancellation, true);
 });
 
 test("the site endpoint ignores forwarded headers that are not a plain host and http(s)", async () => {

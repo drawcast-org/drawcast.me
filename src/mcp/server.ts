@@ -217,7 +217,15 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
   function server(): McpServer {
     const s = new McpServer(
       { name: "drawcast", title: "Drawcast", version },
-      { instructions: INSTRUCTIONS, supportedProtocolVersions: PROTOCOL_VERSIONS, cacheHints: CACHE_HINTS },
+      {
+        instructions: INSTRUCTIONS,
+        supportedProtocolVersions: PROTOCOL_VERSIONS,
+        cacheHints: CACHE_HINTS,
+        // The tools and resources change only with a deploy. The SDK would otherwise advertise listChanged, and
+        // clients would hold a subscriptions/listen stream open that nothing ever writes to, until the function
+        // timed out (300 s on Vercel) and the client opened the next one. Without it, a listen ends at once.
+        capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
+      },
     );
     s.registerTool("read_drawcast_guide", {
       title: "Read the Drawcast guide",
