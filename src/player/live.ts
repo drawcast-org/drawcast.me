@@ -2,7 +2,8 @@
  * The player as an app inside a chat (MCP Apps, or ChatGPT's Apps SDK). The MCP server checks the script and
  * sends what `prepare` needs in the tool result's `_meta.drawcast`; this page plays it on a canvas with the
  * narration as captions. When the result brings recordings (`voice`, one link per step, from a text-to-speech tool
- * by way of the relay in src/mcp/relay.ts), each step lasts as long as its recording and sound on plays them.
+ * by way of the relay in src/mcp/relay.ts), each step lasts as long as its recording and sound on plays them
+ * through a pitch-preserving `<audio>` element so playback speed changes keep voices natural and frame-locked.
  * Otherwise each sentence is timed by estimate; with sound on, the browser's own speech synthesis reads each
  * sentence as it starts, and the picture waits at a sentence's end until the voice has finished it.
  * The download button opens drawcast.me/export in a new tab with the script in the link, and that page saves it as
@@ -13,13 +14,27 @@ import { captionCues, captionPages, type CaptionCue, type CaptionPage } from "./
 import { estimateNarration, fitStep } from "./timing.ts";
 import { drawHeading, headingBackground, scriptHeading } from "./heading.ts";
 import { EXPORT_PAGE, MAX_LINK, packRequest, type LiveRequest } from "./share.ts";
-import { fetchRecordings, layTrack } from "./voice.ts";
+import {
+  activeTranscriptPosition,
+  adjacentStepTime,
+  buildTranscript,
+  filterTranscriptSteps,
+  formatSpeed,
+  nextPlaybackSpeed,
+  normalizeSpeed,
+  stepPlaybackSpeed,
+  type TranscriptCue,
+  type TranscriptStep,
+} from "./transcript.ts";
+import { encodeWav, fetchRecordings, layTrack } from "./voice.ts";
 import type { StepAudio } from "../shared/types.ts";
 import type { PlayerApi } from "./main.ts";
 
 declare const drawcast: PlayerApi;
 
 const PROTOCOL_VERSION = "2026-01-26";
+/** Window (ms) in which programmatic scroll events on the transcript rail are ignored so auto-follow stays locked. */
+const PROGRAMMATIC_SCROLL_GUARD_MS = 600;
 
 const root = document.getElementById("drawcast") ?? document.body;
 root.innerHTML = `
@@ -28,10 +43,22 @@ root.innerHTML = `
     <button class="dc-play" type="button" aria-label="Pause">❚❚</button>
     <input class="dc-seek" type="range" min="0" max="1000" value="0" aria-label="Position">
     <span class="dc-time">0:00 / 0:00</span>
-    <button class="dc-sound" type="button" aria-label="Turn sound on" title="Read the narration aloud">🔇</button>
+    <button class="dc-speed" type="button" aria-label="Playback speed: 1×" title="Playback speed ([ / ])">1×</button>
+    <button class="dc-transcript-toggle" type="button" aria-expanded="false" aria-controls="dc-transcript" aria-label="Show transcript" title="Toggle interactive transcript (T)">≡</button>
+    <button class="dc-sound" type="button" aria-label="Turn sound on" title="Read the narration aloud (M)">🔇</button>
     <button class="dc-download" type="button" aria-label="Download as a video" title="Save as an MP4 video, made in a new tab">⬇</button>
   </div>
-  <p class="dc-note" role="status" hidden></p>`;
+  <p class="dc-note" role="status" hidden></p>
+  <section id="dc-transcript" class="dc-transcript" aria-label="Interactive transcript" hidden>
+    <div class="dc-transcript-head">
+      <input class="dc-transcript-filter" type="search" placeholder="Filter transcript… (/)" aria-label="Filter transcript">
+      <span class="dc-transcript-count" hidden></span>
+      <button class="dc-transcript-follow" type="button" hidden>Back to current</button>
+    </div>
+    <div class="dc-transcript-list" role="region" aria-label="Transcript steps"></div>
+    <p class="dc-transcript-empty" hidden>No matching lines.</p>
+  </section>`;
+
 const stage = root.querySelector<HTMLDivElement>(".dc-stage")!;
 const board = document.createElement("div");
 board.className = "dc-board";
@@ -50,14 +77,23 @@ const caption = document.createElement("p");
 caption.className = "dc-caption";
 captionStrip.append(caption);
 board.append(captionStrip);
+
 const status = root.querySelector<HTMLParagraphElement>(".dc-status")!;
 const controls = root.querySelector<HTMLDivElement>(".dc-controls")!;
 const playButton = root.querySelector<HTMLButtonElement>(".dc-play")!;
 const seek = root.querySelector<HTMLInputElement>(".dc-seek")!;
 const time = root.querySelector<HTMLSpanElement>(".dc-time")!;
+const speedButton = root.querySelector<HTMLButtonElement>(".dc-speed")!;
+const transcriptToggle = root.querySelector<HTMLButtonElement>(".dc-transcript-toggle")!;
 const soundButton = root.querySelector<HTMLButtonElement>(".dc-sound")!;
 const downloadButton = root.querySelector<HTMLButtonElement>(".dc-download")!;
 const note = root.querySelector<HTMLParagraphElement>(".dc-note")!;
+const transcriptPanel = root.querySelector<HTMLElement>(".dc-transcript")!;
+const transcriptFilter = root.querySelector<HTMLInputElement>(".dc-transcript-filter")!;
+const transcriptCount = root.querySelector<HTMLSpanElement>(".dc-transcript-count")!;
+const transcriptFollow = root.querySelector<HTMLButtonElement>(".dc-transcript-follow")!;
+const transcriptList = root.querySelector<HTMLDivElement>(".dc-transcript-list")!;
+const transcriptEmpty = root.querySelector<HTMLParagraphElement>(".dc-transcript-empty")!;
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -66,8 +102,10 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 let duration = 0;
 /** Where playback is, in seconds of the script. */
 let position = 0;
-/** performance.now() at which position 0 would have been, while playing; null while paused. */
-let startedAt: number | null = null;
+/** Playback speed multiplier (0.25..4, default 1). */
+let playbackSpeed = 1;
+/** Wall-clock anchor while playing; null while paused. */
+let clockAnchor: { wall: number; at: number } | null = null;
 let painting = false;
 /** A frame asked for while one was being painted. */
 let wanted: number | null = null;
@@ -76,10 +114,17 @@ let loaded: string | null = null;
 let ready = false;
 /** The request being played, which the download button sends on. */
 let current: LiveRequest | null = null;
+/** Start time (seconds) of each step in the loaded schedule. */
+let stepStarts: number[] = [];
 
 const captionMeasure = document.createElement("canvas").getContext("2d")!;
 let captionWidth = 0;
 let captionLayouts = new WeakMap<CaptionCue, CaptionPage[]>();
+
+function currentScriptTime(now: number): number {
+  if (clockAnchor === null) return position;
+  return clockAnchor.at + ((now - clockAnchor.wall) / 1000) * playbackSpeed;
+}
 
 function measureCaptions() {
   captionLayouts = new WeakMap();
@@ -179,6 +224,7 @@ function speak(index: number) {
   const utterance = new SpeechSynthesisUtterance(lines[index].text);
   utterance.lang = lang;
   utterance.voice = voice;
+  utterance.rate = playbackSpeed;
   const entry = { index, ended: false, at: performance.now(), utterance };
   utterance.onend = utterance.onerror = () => {
     entry.ended = true;
@@ -198,7 +244,8 @@ function voiceTime(t: number, now: number): number {
   // begin, nor the voice be asked for it, until this one has been said.
   const limit = line.t1 - HOLD_MARGIN;
   if (t <= limit) return t;
-  if (now - speaking.at > (line.t1 - line.t0) * HOLD_LIMIT * 1000) {
+  const expectedMs = ((line.t1 - line.t0) / playbackSpeed) * HOLD_LIMIT * 1000;
+  if (now - speaking.at > Math.max(1500, expectedMs)) {
     stopSpeech();
     return t;
   }
@@ -207,12 +254,49 @@ function voiceTime(t: number, now: number): number {
 
 // ---- recorded voice ----
 
+interface PitchAudioElement extends HTMLAudioElement {
+  mozPreservesPitch?: boolean;
+  webkitPreservesPitch?: boolean;
+}
+
+interface RecordedTrack {
+  context: AudioContext;
+  track: AudioBuffer;
+  audio: PitchAudioElement | null;
+  url: string | null;
+}
+
 /** The recordings of every step laid end to end on the script's clock, with silence where no one speaks. */
-let recorded: { context: AudioContext; track: AudioBuffer } | null = null;
+let recorded: RecordedTrack | null = null;
 let recordedSource: AudioBufferSourceNode | null = null;
 let audioContext: AudioContext | null = null;
 
+function setPreservesPitch(audio: PitchAudioElement, on: boolean) {
+  audio.preservesPitch = on;
+  audio.mozPreservesPitch = on;
+  audio.webkitPreservesPitch = on;
+}
+
+function buildRecordedTrack(context: AudioContext, track: AudioBuffer): RecordedTrack {
+  if (typeof Audio !== "undefined" && typeof URL.createObjectURL === "function") {
+    try {
+      const url = URL.createObjectURL(encodeWav(track));
+      const audio = new Audio(url) as PitchAudioElement;
+      audio.preload = "auto";
+      setPreservesPitch(audio, true);
+      audio.playbackRate = playbackSpeed;
+      return { context, track, audio, url };
+    } catch {
+      // Fall back to AudioBufferSourceNode in environments without HTMLAudioElement/Blob URLs.
+    }
+  }
+  return { context, track, audio: null, url: null };
+}
+
 function stopRecorded() {
+  if (recorded?.audio) {
+    recorded.audio.pause();
+  }
   if (!recordedSource) return;
   recordedSource.onended = null;
   try {
@@ -224,14 +308,43 @@ function stopRecorded() {
   recordedSource = null;
 }
 
-/** Plays the track from the playhead. */
+function disposeRecorded() {
+  stopRecorded();
+  if (recorded?.audio) {
+    recorded.audio.removeAttribute("src");
+    recorded.audio.load();
+  }
+  if (recorded?.url) URL.revokeObjectURL(recorded.url);
+  recorded = null;
+}
+
+window.addEventListener("pagehide", disposeRecorded);
+
+/** Plays the track from the playhead, keeping natural vocal pitch across playback speeds. */
 function startRecorded() {
   stopRecorded();
   if (!recorded || position >= duration) return;
-  const { context, track } = recorded;
+  const { context, track, audio } = recorded;
+  if (audio) {
+    setPreservesPitch(audio, true);
+    audio.playbackRate = playbackSpeed;
+    try {
+      audio.currentTime = Math.min(position, track.duration);
+    } catch {
+      // Metadata not yet loaded; retry once loadedmetadata fires.
+      audio.addEventListener("loadedmetadata", () => {
+        if (recorded?.audio === audio && soundOn && clockAnchor !== null) {
+          audio.currentTime = Math.min(position, track.duration);
+        }
+      }, { once: true });
+    }
+    void audio.play().catch(() => {});
+    return;
+  }
   void context.resume();
   recordedSource = context.createBufferSource();
   recordedSource.buffer = track;
+  recordedSource.playbackRate.value = playbackSpeed;
   recordedSource.connect(context.destination);
   recordedSource.start(0, Math.min(position, track.duration));
 }
@@ -239,7 +352,7 @@ function startRecorded() {
 /** Sound follows the playhead: whichever voice this script has starts again from it, or stops. */
 function restartVoice(rewind: boolean) {
   if (recorded) {
-    if (soundOn && startedAt !== null) startRecorded();
+    if (soundOn && clockAnchor !== null) startRecorded();
     else stopRecorded();
   } else if (soundOn) resync(rewind);
 }
@@ -253,9 +366,9 @@ function setSound(on: boolean) {
     return stopSpeech();
   }
   if (!recorded) resync(true);
-  if (startedAt === null) setPlaying(true);
+  if (clockAnchor === null) setPlaying(true);
   else {
-    startedAt = performance.now() - position * 1000;
+    clockAnchor = { wall: performance.now(), at: position };
     restartVoice(true);
   }
 }
@@ -269,6 +382,351 @@ function updateSoundButton() {
 
 synth?.addEventListener("voiceschanged", updateSoundButton);
 
+function syncSpeedButton() {
+  const label = formatSpeed(playbackSpeed);
+  speedButton.textContent = label;
+  speedButton.dataset.speed = String(playbackSpeed);
+  speedButton.setAttribute("aria-label", `Playback speed: ${label}`);
+}
+
+function setSpeed(next: number) {
+  const normalized = normalizeSpeed(next);
+  if (Math.abs(normalized - playbackSpeed) < 1e-6) {
+    syncSpeedButton();
+    return;
+  }
+  const now = performance.now();
+  if (clockAnchor !== null) {
+    position = Math.max(0, Math.min(duration, currentScriptTime(now)));
+    clockAnchor = { wall: now, at: position };
+  }
+  playbackSpeed = normalized;
+  syncSpeedButton();
+  if (recorded?.audio) {
+    setPreservesPitch(recorded.audio, true);
+    recorded.audio.playbackRate = playbackSpeed;
+  } else if (recordedSource) {
+    recordedSource.playbackRate.value = playbackSpeed;
+  } else if (soundOn && clockAnchor !== null && speaking && !speaking.ended) {
+    resync(true);
+    clockAnchor = { wall: performance.now(), at: position };
+  }
+}
+
+speedButton.addEventListener("click", () => setSpeed(nextPlaybackSpeed(playbackSpeed)));
+
+// ---- interactive transcript rail ----
+
+let transcriptSteps: TranscriptStep[] = [];
+let transcriptOpen = false;
+let autoFollow = true;
+let programmaticScrollUntil = 0;
+let lastActiveStep = -1;
+let lastActiveCueId: string | null = null;
+let lastActiveToken = -1;
+let lastActiveAnchorKey = "";
+let lastScrolledCueId: string | null = null;
+let stepElements = new Map<number, HTMLElement>();
+let cueElements = new Map<string, HTMLButtonElement>();
+let anchorElements = new Map<string, HTMLButtonElement>();
+
+function syncFollowButton() {
+  transcriptFollow.hidden = !transcriptOpen || autoFollow || !transcriptSteps.length || Boolean(transcriptFilter.value.trim());
+}
+
+function scrollToActiveTranscriptItem(force = false) {
+  if (!transcriptOpen || (!autoFollow && !force)) return;
+  if (transcriptFilter.value.trim()) return;
+  const target = (lastActiveCueId && cueElements.get(lastActiveCueId))
+    || (lastActiveStep >= 0 ? stepElements.get(lastActiveStep) : undefined);
+  if (!target || target.hidden) return;
+  if (!force && lastActiveCueId && lastActiveCueId === lastScrolledCueId) return;
+  lastScrolledCueId = lastActiveCueId;
+  programmaticScrollUntil = performance.now() + PROGRAMMATIC_SCROLL_GUARD_MS;
+  const listRect = transcriptList.getBoundingClientRect();
+  const targetRect = target.getBoundingClientRect();
+  const top = transcriptList.scrollTop + (targetRect.top - listRect.top) - (listRect.height - targetRect.height) / 2;
+  transcriptList.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+}
+
+function matchRanges(text: string, query: string): [number, number][] {
+  if (!query) return [];
+  const lower = text.toLowerCase();
+  const ranges: [number, number][] = [];
+  let at = 0;
+  while (at < lower.length) {
+    const found = lower.indexOf(query, at);
+    if (found < 0) break;
+    ranges.push([found, found + query.length]);
+    at = found + query.length;
+  }
+  return ranges;
+}
+
+function appendSliceWithRanges(parent: HTMLElement, text: string, start: number, end: number, ranges: readonly [number, number][]) {
+  if (end <= start) return;
+  if (!ranges.length) {
+    parent.append(text.slice(start, end));
+    return;
+  }
+  let cursor = start;
+  for (const [rStart, rEnd] of ranges) {
+    if (rEnd <= cursor) continue;
+    if (rStart >= end) break;
+    const hitStart = Math.max(cursor, rStart);
+    const hitEnd = Math.min(end, rEnd);
+    if (hitStart > cursor) parent.append(text.slice(cursor, hitStart));
+    const mark = document.createElement("mark");
+    mark.className = "dc-match";
+    mark.textContent = text.slice(hitStart, hitEnd);
+    parent.append(mark);
+    cursor = hitEnd;
+  }
+  if (cursor < end) parent.append(text.slice(cursor, end));
+}
+
+function appendHighlightedText(parent: HTMLElement, text: string, query: string) {
+  appendSliceWithRanges(parent, text, 0, text.length, matchRanges(text, query));
+}
+
+function buildCueContent(button: HTMLButtonElement, cue: TranscriptCue, query: string) {
+  button.replaceChildren();
+  const text = cue.text;
+  const ranges = matchRanges(text, query);
+  let cursor = 0;
+  for (let i = 0; i < cue.tokens.length; i++) {
+    const tok = cue.tokens[i];
+    if (tok.startChar > cursor) {
+      appendSliceWithRanges(button, text, cursor, tok.startChar, ranges);
+    }
+    const span = document.createElement("span");
+    span.className = tok.anchorTime !== undefined ? "dc-word is-anchor" : "dc-word";
+    span.dataset.word = String(i);
+    if (tok.anchorTime !== undefined) {
+      span.dataset.anchorSeek = String(tok.anchorTime);
+      span.title = tok.anchorPhrase ? `Jump to “${tok.anchorPhrase}” (${clock(tok.anchorTime)})` : `Jump to ${clock(tok.anchorTime)}`;
+    }
+    appendSliceWithRanges(span, text, tok.startChar, tok.endChar, ranges);
+    button.append(span);
+    cursor = tok.endChar;
+  }
+  if (cursor < text.length) {
+    appendSliceWithRanges(button, text, cursor, text.length, ranges);
+  }
+}
+
+function renderTranscript() {
+  const query = transcriptFilter.value.trim().toLowerCase();
+  const filtered = filterTranscriptSteps(transcriptSteps, query);
+  stepElements = new Map();
+  cueElements = new Map();
+  anchorElements = new Map();
+  lastActiveStep = -1;
+  lastActiveCueId = null;
+  lastActiveToken = -1;
+  lastActiveAnchorKey = "";
+  lastScrolledCueId = null;
+
+  const fragment = document.createDocumentFragment();
+  for (const step of transcriptSteps) {
+    if (!filtered.stepIndices.has(step.index)) continue;
+    const item = document.createElement("div");
+    item.className = "dc-step-item";
+    item.dataset.step = String(step.index);
+
+    const head = document.createElement("button");
+    head.type = "button";
+    head.className = "dc-step-head";
+    head.dataset.seek = String(step.start);
+    head.title = `Jump to step ${step.number} (${clock(step.start)})`;
+    const badge = document.createElement("span");
+    badge.className = "dc-step-badge";
+    badge.textContent = `Step ${step.number}`;
+    const stamp = document.createElement("span");
+    stamp.className = "dc-step-time";
+    stamp.textContent = clock(step.start);
+    head.append(badge, stamp);
+    if (!step.cues.length) {
+      const silent = document.createElement("span");
+      silent.className = "dc-step-silent";
+      appendHighlightedText(silent, step.silentLabel ?? "Visual step", query);
+      head.append(silent);
+    }
+    item.append(head);
+
+    if (step.cues.length) {
+      const cueWrap = document.createElement("div");
+      cueWrap.className = "dc-step-cues";
+      for (const cue of step.cues) {
+        if (!filtered.cueIds.has(cue.id)) continue;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "dc-cue-btn";
+        btn.dataset.cue = cue.id;
+        btn.dataset.seek = String(cue.t0);
+        btn.title = `Jump to ${clock(cue.t0)}`;
+        buildCueContent(btn, cue, query);
+        cueElements.set(cue.id, btn);
+        cueWrap.append(btn);
+      }
+      if (cueWrap.childElementCount) item.append(cueWrap);
+    }
+
+    if (step.anchors.length) {
+      const anchorWrap = document.createElement("div");
+      anchorWrap.className = "dc-step-anchors";
+      step.anchors.forEach((anchor, anchorIdx) => {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "dc-anchor-pill";
+        pill.dataset.seek = String(anchor.t);
+        pill.dataset.step = String(step.index);
+        pill.dataset.anchor = String(anchorIdx);
+        pill.title = `Jump to “${anchor.phrase}” (${clock(anchor.t)})`;
+        const dot = document.createElement("span");
+        dot.className = "dc-anchor-dot";
+        dot.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.className = "dc-anchor-label";
+        appendHighlightedText(label, anchor.phrase, query);
+        const atTime = document.createElement("span");
+        atTime.className = "dc-anchor-time";
+        atTime.textContent = clock(anchor.t);
+        pill.append(dot, label, atTime);
+        anchorElements.set(`${step.index}:${anchorIdx}`, pill);
+        anchorWrap.append(pill);
+      });
+      item.append(anchorWrap);
+    }
+
+    stepElements.set(step.index, item);
+    fragment.append(item);
+  }
+
+  transcriptList.replaceChildren(fragment);
+  transcriptCount.hidden = !query;
+  if (query) {
+    transcriptCount.textContent = `${filtered.matchCount} match${filtered.matchCount === 1 ? "" : "es"}`;
+  }
+  const empty = Boolean(query) && filtered.stepIndices.size === 0;
+  transcriptEmpty.hidden = !empty;
+  transcriptList.hidden = empty;
+  syncFollowButton();
+  updateTranscriptActive(position, false);
+  reportSize();
+}
+
+function updateTranscriptActive(t: number, allowScroll = true) {
+  if (!transcriptSteps.length) return;
+  const active = activeTranscriptPosition(transcriptSteps, t);
+
+  if (active.stepIndex !== lastActiveStep) {
+    if (lastActiveStep >= 0) stepElements.get(lastActiveStep)?.classList.remove("is-active");
+    if (active.stepIndex >= 0) stepElements.get(active.stepIndex)?.classList.add("is-active");
+    lastActiveStep = active.stepIndex;
+  }
+
+  if (active.cueId !== lastActiveCueId || active.tokenIndex !== lastActiveToken) {
+    if (lastActiveCueId && lastActiveCueId !== active.cueId) {
+      const prevCue = cueElements.get(lastActiveCueId);
+      if (prevCue) {
+        prevCue.classList.remove("is-active");
+        for (const word of prevCue.querySelectorAll(".dc-word.is-current, .dc-word.is-spoken")) {
+          word.classList.remove("is-current", "is-spoken");
+        }
+      }
+    }
+    const nextCue = active.cueId ? cueElements.get(active.cueId) : undefined;
+    if (nextCue) {
+      nextCue.classList.add("is-active");
+      const words = nextCue.querySelectorAll<HTMLSpanElement>(".dc-word");
+      words.forEach((word, index) => {
+        word.classList.toggle("is-spoken", active.tokenIndex >= 0 && index < active.tokenIndex);
+        word.classList.toggle("is-current", index === active.tokenIndex);
+      });
+    }
+    lastActiveCueId = active.cueId;
+    lastActiveToken = active.tokenIndex;
+    if (allowScroll) scrollToActiveTranscriptItem(false);
+  }
+
+  const nextAnchorKey = active.stepIndex >= 0 && active.anchorIndex >= 0 ? `${active.stepIndex}:${active.anchorIndex}` : "";
+  if (nextAnchorKey !== lastActiveAnchorKey) {
+    if (lastActiveAnchorKey) anchorElements.get(lastActiveAnchorKey)?.classList.remove("is-active");
+    if (nextAnchorKey) anchorElements.get(nextAnchorKey)?.classList.add("is-active");
+    lastActiveAnchorKey = nextAnchorKey;
+  }
+}
+
+function setTranscriptOpen(open: boolean) {
+  transcriptOpen = open && transcriptSteps.length > 0;
+  transcriptPanel.hidden = !transcriptOpen;
+  transcriptToggle.setAttribute("aria-expanded", String(transcriptOpen));
+  transcriptToggle.setAttribute("aria-label", transcriptOpen ? "Hide transcript" : "Show transcript");
+  syncFollowButton();
+  if (transcriptOpen) {
+    updateTranscriptActive(position, false);
+    if (autoFollow) scrollToActiveTranscriptItem(true);
+  }
+  reportSize();
+}
+
+transcriptToggle.addEventListener("click", () => setTranscriptOpen(!transcriptOpen));
+
+transcriptFilter.addEventListener("input", () => renderTranscript());
+transcriptFilter.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (transcriptFilter.value) {
+    transcriptFilter.value = "";
+    renderTranscript();
+  } else {
+    transcriptFilter.blur();
+  }
+});
+
+transcriptList.addEventListener("click", (e) => {
+  if (!(e.target instanceof Element)) return;
+  const anchorWord = e.target.closest<HTMLElement>("[data-anchor-seek]");
+  if (anchorWord) {
+    const targetTime = Number(anchorWord.dataset.anchorSeek);
+    if (Number.isFinite(targetTime)) {
+      e.stopPropagation();
+      seekTo(targetTime, { fromTranscript: true });
+      return;
+    }
+  }
+  const jumpEl = e.target.closest<HTMLElement>("[data-seek]");
+  if (!jumpEl) return;
+  const targetTime = Number(jumpEl.dataset.seek);
+  if (Number.isFinite(targetTime)) seekTo(targetTime, { fromTranscript: true });
+});
+
+transcriptList.addEventListener("scroll", () => {
+  if (performance.now() < programmaticScrollUntil) return;
+  if (autoFollow) {
+    autoFollow = false;
+    syncFollowButton();
+  }
+});
+
+transcriptList.addEventListener("wheel", () => {
+  if (autoFollow) {
+    autoFollow = false;
+    syncFollowButton();
+  }
+}, { passive: true });
+
+transcriptFollow.addEventListener("click", () => {
+  autoFollow = true;
+  lastScrolledCueId = null;
+  syncFollowButton();
+  scrollToActiveTranscriptItem(true);
+});
+
+// ---- transport ----
+
 function setPlaying(playing: boolean) {
   if (playing && !ready) return;
   if (playing && position >= duration) position = 0;
@@ -276,7 +734,7 @@ function setPlaying(playing: boolean) {
     if (playing) resync(true);
     else stopSpeech();
   }
-  startedAt = playing ? performance.now() - position * 1000 : null;
+  clockAnchor = playing ? { wall: performance.now(), at: position } : null;
   if (recorded) restartVoice(false);
   playButton.textContent = playing ? "❚❚" : "▶";
   playButton.setAttribute("aria-label", playing ? "Pause" : "Play");
@@ -293,20 +751,30 @@ function showPosition() {
 /** How far an arrow key on the seek bar moves, in seconds. Page keys move at least this far, or 10% of the video. */
 const SEEK_ARROW = 5;
 
-function seekTo(t: number) {
+function seekTo(t: number, { fromTranscript = false } = {}) {
   if (!ready) return;
   position = Math.min(duration, Math.max(0, t));
-  if (startedAt !== null) startedAt = performance.now() - position * 1000;
+  if (clockAnchor !== null) clockAnchor = { wall: performance.now(), at: position };
   restartVoice(false);
   showPosition();
+  updateTranscriptActive(position, !fromTranscript);
+  if (fromTranscript) lastScrolledCueId = lastActiveCueId;
   void paintAt(position);
 }
 
 function tick(now: number) {
-  if (startedAt === null) return;
-  // a frame's timestamp can come from just before play was pressed
-  const t = voiceTime(Math.max(0, Math.min(duration, (now - startedAt) / 1000)), now);
-  if (t < (now - startedAt) / 1000) startedAt = now - t * 1000;
+  if (clockAnchor === null) return;
+  let raw: number;
+  const media = recorded?.audio;
+  if (media && soundOn && !media.paused && !media.ended && media.readyState >= 2) {
+    raw = Math.max(0, Math.min(duration, media.currentTime));
+    clockAnchor = { wall: now, at: raw };
+  } else {
+    // a frame's timestamp can come from just before play was pressed
+    raw = Math.max(0, Math.min(duration, currentScriptTime(now)));
+  }
+  const t = voiceTime(raw, now);
+  if (t < raw) clockAnchor = { wall: now, at: t };
   position = t;
   if (soundOn && !recorded) {
     // After a jump (a background tab pauses frames) several lines are due: say none of the passed ones.
@@ -315,12 +783,13 @@ function tick(now: number) {
     if (due >= 0 && position - lines[due].t0 < LATE) speak(due);
   }
   showPosition();
+  updateTranscriptActive(position, true);
   if (!painting) void paintAt(position);
   if (position >= duration && !(soundOn && speaking && !speaking.ended)) setPlaying(false);
   else requestAnimationFrame(tick);
 }
 
-playButton.addEventListener("click", () => setPlaying(startedAt === null));
+playButton.addEventListener("click", () => setPlaying(clockAnchor === null));
 seek.addEventListener("input", () => {
   seekTo((Number(seek.value) / 1000) * duration);
 });
@@ -338,10 +807,63 @@ seek.addEventListener("keydown", (e) => {
   e.preventDefault();
   seekTo(position + jump);
 });
+
+function isTextInput(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'));
+}
+
 document.addEventListener("keydown", (e) => {
-  if (e.key === " " && e.target === document.body) {
+  if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (isTextInput(e.target)) return;
+  const onControl = e.target instanceof Element && Boolean(e.target.closest("button, a[href]"));
+
+  if (!onControl) {
+    if (e.key === " ") {
+      if (!ready) return;
+      e.preventDefault();
+      playButton.click();
+      return;
+    }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      if (!ready) return;
+      e.preventDefault();
+      seekTo(position + (e.key === "ArrowRight" ? SEEK_ARROW : -SEEK_ARROW));
+      return;
+    }
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      if (!ready || !stepStarts.length) return;
+      e.preventDefault();
+      seekTo(adjacentStepTime(stepStarts, position, e.key === "ArrowDown" ? 1 : -1));
+      return;
+    }
+  }
+
+  if (!ready) return;
+  const lower = e.key.toLowerCase();
+  if (lower === "k") {
     e.preventDefault();
     playButton.click();
+  } else if (e.key === "[") {
+    e.preventDefault();
+    setSpeed(stepPlaybackSpeed(playbackSpeed, -1));
+  } else if (e.key === "]") {
+    e.preventDefault();
+    setSpeed(stepPlaybackSpeed(playbackSpeed, 1));
+  } else if (lower === "m") {
+    if (soundButton.hidden) return;
+    e.preventDefault();
+    setSound(!soundOn);
+  } else if (lower === "t") {
+    if (transcriptToggle.hidden) return;
+    e.preventDefault();
+    setTranscriptOpen(!transcriptOpen);
+  } else if (e.key === "/") {
+    if (transcriptToggle.hidden) return;
+    e.preventDefault();
+    if (!transcriptOpen) setTranscriptOpen(true);
+    transcriptFilter.focus({ preventScroll: true });
+    transcriptFilter.select();
   }
 });
 
@@ -392,8 +914,9 @@ async function play(request: LiveRequest) {
   ready = false;
   current = request;
   showNote("");
-  stopRecorded();
-  recorded = null;
+  disposeRecorded();
+  if (typeof request.speed === "number") playbackSpeed = normalizeSpeed(request.speed);
+  syncSpeedButton();
   status.textContent = request.voice?.some(Boolean) ? "Loading the voice…" : "Drawing…";
   const title = scriptHeading(request.script);
   try {
@@ -410,11 +933,21 @@ async function play(request: LiveRequest) {
     const captions = request.script.captions !== false;
     const schedule = drawcast.load(narration.map((step) => step && (captions ? step : { ...step, captions: [] })));
     duration = schedule.duration;
-    if (voice) recorded = { context: voice.context, track: layTrack(voice.context, voice.clips, schedule.stepStarts, duration) };
+    stepStarts = schedule.stepStarts;
+    if (voice) {
+      const track = layTrack(voice.context, voice.clips, schedule.stepStarts, duration);
+      recorded = buildRecordedTrack(voice.context, track);
+    }
     lines = captionCues(narration, schedule.stepStarts);
     captionStrip.hidden = !captions || lines.length === 0;
     lang = /[\u3400-\u9fff]/.test(lines.map((l) => l.text).join("")) ? "zh-CN" : "en-US";
     updateSoundButton();
+    transcriptSteps = buildTranscript(request.script, narration, schedule);
+    transcriptToggle.hidden = transcriptSteps.length === 0;
+    transcriptFilter.value = "";
+    autoFollow = true;
+    renderTranscript();
+    setTranscriptOpen(transcriptOpen && transcriptSteps.length > 0);
     const canvas = drawcast.canvas();
     canvas.className = "dc-canvas";
     // The drawing keeps the canvas aspect ratio, and the captions use a separate row.
@@ -426,6 +959,7 @@ async function play(request: LiveRequest) {
     measureCaptions();
     ready = true;
     await paintAt(0);
+    updateTranscriptActive(0, false);
     setPlaying(true);
   } catch (e) {
     loaded = null;
@@ -567,4 +1101,3 @@ else {
     send({ method: "ui/notifications/initialized", params: {} });
   });
 }
-

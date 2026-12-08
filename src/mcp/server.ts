@@ -61,6 +61,10 @@ const NARRATION = z.array(z.looseObject({ step: z.number(), audio: z.string() })
   'with the link a text-to-speech tool returned for exactly that step\'s "say" text. Leave out to use the browser\'s voice.',
 );
 
+const SPEED = z.number().min(0.25).max(4).optional().describe(
+  "Optional initial playback speed multiplier (0.25 to 4, default 1).",
+);
+
 /** Problems with `narration` for `steps`, or the relay address of each step's recording (null for a silent step). */
 function narrationLinks(narration: { step: number; audio: string }[], steps: { say?: string }[], relay: string): { errors: string[]; voice: (string | null)[] } {
   const errors: string[] = [];
@@ -117,21 +121,86 @@ function playerPage(base: string): string {
   }
   .dc-caption[hidden] { display: none; }
   .dc-status { margin: 0; padding: 16px; color: #666; text-align: center; }
-  .dc-controls { display: flex; align-items: center; gap: 10px; padding: 8px 2px 2px; }
+  .dc-controls { display: flex; align-items: center; gap: 8px; padding: 8px 2px 2px; }
   .dc-controls[hidden] { display: none; }
-  .dc-play { width: 34px; height: 30px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
-  .dc-sound, .dc-download { width: 34px; height: 30px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; }
-  .dc-sound[hidden] { display: none; }
+  .dc-play { width: 34px; height: 30px; flex: none; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
+  .dc-sound, .dc-download, .dc-transcript-toggle { width: 32px; height: 30px; flex: none; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; }
+  .dc-speed { min-width: 42px; height: 30px; flex: none; padding: 0 6px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: #1e1e1e; }
+  .dc-transcript-toggle[aria-expanded="true"] { background: #e7f5ff; border-color: #74c0fc; color: #1864ab; }
+  .dc-sound[hidden], .dc-transcript-toggle[hidden] { display: none; }
   .dc-download:disabled { cursor: progress; opacity: .6; }
   .dc-note { margin: 6px 2px 0; color: #c92a2a; font-size: 13px; }
   .dc-note[hidden] { display: none; }
-  .dc-seek { flex: 1; accent-color: #1971c2; }
-  .dc-time { font-variant-numeric: tabular-nums; color: #555; min-width: 84px; text-align: right; }
+  .dc-seek { flex: 1; min-width: 40px; accent-color: #1971c2; }
+  .dc-time { font-variant-numeric: tabular-nums; color: #555; min-width: 78px; text-align: right; flex: none; font-size: 13px; }
+  .dc-transcript { margin-top: 8px; border: 1px solid rgba(0,0,0,.1); border-radius: 10px; background: #fafaf8; overflow: hidden; }
+  .dc-transcript[hidden] { display: none; }
+  .dc-transcript-head { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid rgba(0,0,0,.08); background: #fff; }
+  .dc-transcript-filter { flex: 1; min-width: 0; height: 28px; padding: 0 9px; border: 1px solid rgba(0,0,0,.14); border-radius: 6px; background: #fff; color: inherit; font: inherit; font-size: 12.5px; }
+  .dc-transcript-filter:focus { outline: 2px solid #1971c2; outline-offset: -1px; border-color: transparent; }
+  .dc-transcript-count { flex: none; font-size: 12px; color: #666; font-variant-numeric: tabular-nums; }
+  .dc-transcript-count[hidden] { display: none; }
+  .dc-transcript-follow { flex: none; height: 26px; padding: 0 9px; border: 1px solid #74c0fc; border-radius: 999px; background: #e7f5ff; color: #1864ab; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .dc-transcript-follow[hidden] { display: none; }
+  .dc-transcript-list { max-height: 240px; overflow-y: auto; overscroll-behavior: contain; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; position: relative; }
+  .dc-transcript-list[hidden] { display: none; }
+  .dc-transcript-empty { margin: 0; padding: 18px 12px; text-align: center; color: #666; font-size: 13px; }
+  .dc-transcript-empty[hidden] { display: none; }
+  .dc-step-item { border: 1px solid rgba(0,0,0,.08); border-radius: 8px; background: #fff; padding: 6px 8px; transition: border-color .12s ease, background-color .12s ease; }
+  .dc-step-item.is-active { border-color: #74c0fc; background: #f4f9ff; }
+  .dc-step-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 4px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .dc-step-head:hover { background: rgba(0,0,0,.04); }
+  .dc-step-badge { flex: none; font-size: 11px; font-weight: 600; color: #555; background: rgba(0,0,0,.06); padding: 1px 6px; border-radius: 999px; }
+  .dc-step-item.is-active .dc-step-badge { background: #d0ebff; color: #1864ab; }
+  .dc-step-time { flex: none; font-size: 11.5px; color: #666; font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .dc-step-silent { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: #666; }
+  .dc-step-cues { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+  .dc-cue-btn { width: 100%; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 1.48; text-align: left; cursor: pointer; }
+  .dc-cue-btn:hover { background: rgba(0,0,0,.04); }
+  .dc-cue-btn.is-active { background: rgba(25,113,194,.11); }
+  .dc-word { border-radius: 3px; transition: background-color .08s ease, color .08s ease; }
+  .dc-word.is-spoken { color: #1864ab; }
+  .dc-word.is-current { background: #ffd43b; color: #1e1e1e; padding: 0 1px; }
+  .dc-word.is-anchor { text-decoration: underline dotted #1971c2; text-underline-offset: 2px; cursor: pointer; }
+  .dc-word.is-anchor:hover { background: rgba(25,113,194,.18); }
+  .dc-step-anchors { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; padding-left: 4px; }
+  .dc-anchor-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border: 1px solid rgba(25,113,194,.26); border-radius: 999px; background: #f1f8ff; color: #1864ab; font-size: 11.5px; cursor: pointer; max-width: 100%; }
+  .dc-anchor-pill:hover { background: #d0ebff; border-color: #74c0fc; }
+  .dc-anchor-pill.is-active { background: #1971c2; border-color: #1971c2; color: #fff; }
+  .dc-anchor-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; opacity: .75; }
+  .dc-anchor-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dc-anchor-time { flex: none; font-size: 10.5px; opacity: .75; font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .dc-match { background: #ffec99; color: #1e1e1e; border-radius: 2px; padding: 0 1px; }
+  @media (max-width: 420px) {
+    .dc-controls { gap: 4px; }
+    .dc-play, .dc-sound, .dc-download, .dc-transcript-toggle { width: 28px; height: 28px; font-size: 13px; }
+    .dc-speed { min-width: 36px; height: 28px; padding: 0 4px; font-size: 11.5px; }
+    .dc-time { min-width: 66px; font-size: 12px; }
+  }
   @media (prefers-color-scheme: dark) {
     body { color: #ddd; }
-    .dc-play, .dc-sound, .dc-download { background: #2a2a2a; color: #eee; border-color: rgba(255,255,255,.2); }
+    .dc-play, .dc-sound, .dc-download, .dc-speed, .dc-transcript-toggle { background: #2a2a2a; color: #eee; border-color: rgba(255,255,255,.2); }
+    .dc-transcript-toggle[aria-expanded="true"] { background: #17324c; border-color: #339af0; color: #a5d8ff; }
     .dc-note { color: #ff8787; }
     .dc-time { color: #aaa; }
+    .dc-transcript { background: #1c1c1e; border-color: rgba(255,255,255,.14); }
+    .dc-transcript-head { background: #242427; border-bottom-color: rgba(255,255,255,.1); }
+    .dc-transcript-filter { background: #1a1a1c; border-color: rgba(255,255,255,.18); color: #eee; }
+    .dc-transcript-count, .dc-transcript-empty, .dc-step-time, .dc-step-silent { color: #aaa; }
+    .dc-transcript-follow { background: #17324c; border-color: #339af0; color: #a5d8ff; }
+    .dc-step-item { background: #242427; border-color: rgba(255,255,255,.1); }
+    .dc-step-item.is-active { background: #182738; border-color: #339af0; }
+    .dc-step-head:hover, .dc-cue-btn:hover { background: rgba(255,255,255,.07); }
+    .dc-step-badge { background: rgba(255,255,255,.1); color: #ccc; }
+    .dc-step-item.is-active .dc-step-badge { background: #1e4268; color: #a5d8ff; }
+    .dc-cue-btn.is-active { background: rgba(77,171,247,.16); }
+    .dc-word.is-spoken { color: #74c0fc; }
+    .dc-word.is-current { background: #d99b00; color: #111; }
+    .dc-word.is-anchor { text-decoration-color: #74c0fc; }
+    .dc-anchor-pill { background: #172a3e; border-color: rgba(116,192,252,.35); color: #a5d8ff; }
+    .dc-anchor-pill:hover { background: #1f3c5a; }
+    .dc-anchor-pill.is-active { background: #228be6; border-color: #4dabf7; color: #fff; }
+    .dc-match { background: #7c5c00; color: #fff; }
   }
 </style>
 <script>window.EXCALIDRAW_ASSET_PATH = ${quoted};</script>
@@ -185,7 +254,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     }).join("\n\n");
   }
 
-  async function show(input: unknown, narration?: { step: number; audio: string }[]) {
+  async function show(input: unknown, narration?: { step: number; audio: string }[], speed?: number) {
     let script = input;
     if (typeof script === "string") {
       try {
@@ -208,6 +277,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       Object.assign(request, { voice });
       voiced = " The viewer hears the recorded narration when they turn sound on. If a recording can't be fetched (links expire), the browser's voice reads it instead.";
     }
+    if (speed !== undefined) Object.assign(request, { speed });
     return { ...text([`Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).${voiced}`, ...warnings].join("\n")), _meta: { drawcast: request } };
   }
 
@@ -244,7 +314,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     s.registerTool("show_drawcast", {
       title: "Show a whiteboard animation",
       description: "Check a Drawcast script and play it in the chat as an animated whiteboard: the diagram is drawn step by step with each step's sentences as captions, and optionally with recorded narration from a text-to-speech tool. Use it to explain how something works. Read the guide first.",
-      inputSchema: z.object({ script: SCRIPT, narration: NARRATION }),
+      inputSchema: z.object({ script: SCRIPT, narration: NARRATION, speed: SPEED }),
       annotations: { title: "Show a whiteboard animation", readOnlyHint: true, openWorldHint: false },
       _meta: {
         ui: { resourceUri: APP_URI },
@@ -253,7 +323,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
         "openai/toolInvocation/invoking": "Drawing the whiteboard…",
         "openai/toolInvocation/invoked": "Whiteboard ready",
       },
-    }, ({ script, narration }) => show(script, narration));
+    }, ({ script, narration, speed }) => show(script, narration, speed));
     const appMeta = { ui: { csp, prefersBorder: false } };
     s.registerResource("drawcast-player", APP_URI, { title: "Drawcast player", mimeType: APP_MIME, _meta: appMeta }, () => ({
       contents: [{ uri: APP_URI, mimeType: APP_MIME, text: page, _meta: appMeta }],
