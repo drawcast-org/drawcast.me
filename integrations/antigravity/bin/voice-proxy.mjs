@@ -305,6 +305,7 @@ export async function getVoiceStatus(options = {}) {
         engine: "openai-tts",
         label: cfg.ttsModel ? `Local TTS (${cfg.ttsModel})` : "OpenAI-compatible TTS",
         ready: true,
+        model: cfg.ttsModel || null,
         details: `${cfg.ttsUrl} (model: ${cfg.ttsModel}, voice: ${cfg.ttsVoice})`,
       };
     }

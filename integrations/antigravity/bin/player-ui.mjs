@@ -6,7 +6,13 @@
  * - Provides a responsive interactive transcript rail with step / sentence / `at`-keyword jumps,
  *   karaoke word highlight, 600ms programmatic scroll guard + immediate wheel/touch unlock,
  *   instant search filter, and keyboard shortcuts.
+ * - Renders every visible string from the English / Simplified Chinese dictionary in `player-i18n.mjs`,
+ *   with a 中 / EN switch that re-renders in place without interrupting playback.
+ * - Adds a playlist panel over the local library (App-only `drawcast_library_*`, `drawcast_playlist_*`,
+ *   `drawcast_pack_*` and `drawcast_prefs_*` tools): previous / next, autoplay, loop, per-video menus and packs.
  */
+
+import { MESSAGES, SAMPLE_DEMO_SCRIPTS, normalizeLanguage, resolveLanguage } from "./player-i18n.mjs";
 
 export const DEFAULT_ASSET_PATH = "https://drawcast.me/player/";
 export const DEFAULT_LIVE_SCRIPT = "https://drawcast.me/player/live.js";
@@ -41,11 +47,20 @@ export function extractUpstreamPlayerAssets(upstreamHtml) {
   return { assetPath, liveScript };
 }
 
+/** JSON for an inline `<script>`: `<` and line separators are escaped so the data can never end the script. */
+function inlineJson(value, pretty = false) {
+  const text = pretty ? JSON.stringify(value, null, 2).split("\n").join("\n  ") : JSON.stringify(value);
+  return text.replaceAll("<", "\\u003c").replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
+}
+
 export function buildPlayerHtml(upstreamHtml = "") {
   const { assetPath, liveScript } = extractUpstreamPlayerAssets(upstreamHtml);
   // Escape `<` inside inline `<script>` to prevent script-tag breakout.
   const safeAssetPath = JSON.stringify(assetPath).replaceAll("<", "\\u003c");
   const safeLiveScript = liveScript.replaceAll('"', "&quot;");
+  const messagesJson = inlineJson(MESSAGES);
+  const demoEnJson = inlineJson(SAMPLE_DEMO_SCRIPTS.en, true);
+  const demoZhJson = inlineJson(SAMPLE_DEMO_SCRIPTS["zh-CN"], true);
 
   return `<!doctype html>
 <html lang="en">
@@ -119,6 +134,8 @@ export function buildPlayerHtml(upstreamHtml = "") {
   }
 
   * { box-sizing: border-box; }
+  /* Classes below set display; never let them override the hidden attribute. */
+  [hidden] { display: none !important; }
   html, body {
     margin: 0;
     padding: 0;
@@ -284,7 +301,24 @@ export function buildPlayerHtml(upstreamHtml = "") {
     color: var(--danger-text);
   }
 
+  /* The board/transcript split follows the width of the player column, not the window, so it still
+     works when the playlist panel takes a column of its own. */
+  #player-wrap {
+    container: stage / inline-size;
+    min-width: 0;
+  }
   #player-wrap[hidden] { display: none; }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+    min-width: 0;
+  }
+  .workspace.split {
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 310px);
+  }
 
   .stage-grid {
     display: grid;
@@ -293,7 +327,7 @@ export function buildPlayerHtml(upstreamHtml = "") {
     align-items: start;
     min-width: 0;
   }
-  @media (min-width: 860px) {
+  @container stage (min-width: 840px) {
     .stage-grid.with-transcript {
       grid-template-columns: minmax(0, 1.55fr) minmax(270px, 1fr);
     }
@@ -498,7 +532,7 @@ export function buildPlayerHtml(upstreamHtml = "") {
     gap: 7px;
     scroll-behavior: smooth;
   }
-  @media (min-width: 860px) {
+  @container stage (min-width: 840px) {
     .tx-list { max-height: 460px; }
   }
   .tx-empty {
@@ -648,6 +682,385 @@ export function buildPlayerHtml(upstreamHtml = "") {
     flex-wrap: wrap;
     gap: 8px;
   }
+
+  /* --- Language switch (中 / EN) --- */
+  .lang-toggle {
+    display: inline-flex;
+    align-items: stretch;
+    flex: none;
+    border: 1px solid var(--border-primary);
+    border-radius: 999px;
+    background: var(--bg-primary);
+    overflow: hidden;
+  }
+  .lang-toggle button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--text-tertiary);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1;
+    padding: 5px 9px;
+    cursor: pointer;
+  }
+  .lang-toggle button + button { border-left: 1px solid var(--border-primary); }
+  .lang-toggle button:hover { color: var(--text-primary); }
+  .lang-toggle button.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .welcome-head .lang-toggle { margin-left: auto; }
+
+  button.btn.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+
+  /* --- Transcript / playlist tabs (narrow panes only) --- */
+  .rail-tabs {
+    display: flex;
+    gap: 3px;
+    padding: 3px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius);
+    min-width: 0;
+  }
+  .rail-tabs[hidden] { display: none; }
+  .rail-tab {
+    appearance: none;
+    flex: 1 1 0;
+    min-width: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 8px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .rail-tab:hover { color: var(--text-primary); }
+  .rail-tab.active {
+    background: var(--bg-primary);
+    color: var(--accent);
+    box-shadow: 0 0 0 1px var(--border-primary);
+  }
+
+  /* --- Playlist panel --- */
+  .pl-panel {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .pl-panel[hidden] { display: none; }
+  .pl-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--border-primary);
+    min-width: 0;
+  }
+  .pl-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    border: 1px solid var(--border-primary);
+    border-radius: 6px;
+    padding: 4px 6px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    text-overflow: ellipsis;
+  }
+  .pl-select:focus, .pl-input:focus, .pl-textarea:focus {
+    outline: 1.5px solid var(--accent);
+    border-color: var(--accent);
+  }
+  .icon-btn {
+    appearance: none;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--border-primary);
+    border-radius: 6px;
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .icon-btn:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+  .icon-btn[aria-expanded="true"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .pl-actions, .pl-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-primary);
+    background: var(--bg-primary);
+  }
+  .pl-actions[hidden] { display: none; }
+  .pl-bar-spacer { flex: 1 1 auto; }
+  .chip {
+    appearance: none;
+    border: 1px solid var(--border-primary);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+  }
+  .chip:hover:not(:disabled) { background: var(--bg-tertiary); }
+  .chip:disabled { opacity: 0.5; cursor: not-allowed; }
+  .chip[aria-pressed="true"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .chip.danger {
+    color: var(--danger-text);
+    border-color: var(--danger-border);
+  }
+  .chip.danger:hover:not(:disabled) { background: var(--danger-bg); }
+  .chip.solid-danger {
+    background: var(--danger-text);
+    border-color: transparent;
+    color: #ffffff;
+  }
+  .chip.solid {
+    background: var(--accent);
+    border-color: transparent;
+    color: #ffffff;
+  }
+  .chip.solid:hover:not(:disabled), .chip.solid-danger:hover:not(:disabled) { filter: brightness(1.06); }
+  .chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pl-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-bottom: 1px solid var(--border-primary);
+    background: var(--bg-primary);
+    min-width: 0;
+  }
+  .pl-form[hidden] { display: none; }
+  .pl-form-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .pl-form-text {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-secondary);
+    word-break: break-word;
+  }
+  .pl-input, .pl-textarea {
+    flex: 1 1 140px;
+    min-width: 0;
+    width: 100%;
+    border: 1px solid var(--border-primary);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font: inherit;
+    font-size: 12px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+  }
+  .pl-textarea {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 11px;
+    resize: vertical;
+    min-height: 64px;
+  }
+  .pl-file-name {
+    font-size: 11.5px;
+    color: var(--text-tertiary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    flex: 1 1 80px;
+  }
+  .pl-notice {
+    margin: 6px 8px 0;
+    padding: 6px 9px;
+    border-radius: 7px;
+    font-size: 12px;
+    background: var(--ok-bg);
+    color: var(--ok-text);
+    border: 1px solid var(--ok-border);
+    word-break: break-word;
+  }
+  .pl-notice[hidden] { display: none; }
+  .pl-notice.error {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+    border-color: var(--danger-border);
+  }
+  .pl-list {
+    list-style: none;
+    margin: 0;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 380px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    min-width: 0;
+  }
+  .workspace.split .pl-list { max-height: 560px; }
+  .pl-empty {
+    padding: 18px 12px;
+    text-align: center;
+    color: var(--text-tertiary);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .pl-row {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 6px;
+    padding: 5px 5px 5px 4px;
+    border-radius: 8px;
+    border: 1px solid var(--border-primary);
+    background: var(--bg-primary);
+    min-width: 0;
+  }
+  .pl-row:hover { border-color: var(--text-tertiary); }
+  .pl-row.current {
+    border-color: var(--accent);
+    box-shadow: inset 3px 0 0 var(--accent);
+    background: var(--accent-soft);
+  }
+  .pl-idx {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .pl-row.current .pl-idx { color: var(--accent); font-size: 10px; }
+  .pl-play {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    padding: 1px 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .pl-row-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pl-play:hover .pl-row-title { color: var(--accent); }
+  .pl-row-meta {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pl-now {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .pl-row .icon-btn {
+    width: 26px;
+    height: 26px;
+    border-color: transparent;
+    background: transparent;
+  }
+  .pl-row .icon-btn:hover, .pl-row .icon-btn[aria-expanded="true"] { border-color: var(--border-primary); }
+  .pl-menu {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--border-primary);
+    min-width: 0;
+  }
+  .pl-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 10px;
+    border-top: 1px solid var(--border-primary);
+    font-size: 11px;
+    color: var(--text-tertiary);
+  }
+
+  /* --- Recent videos on the welcome view --- */
+  .welcome-recent {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border-primary);
+  }
+  .welcome-recent[hidden] { display: none; }
+  .welcome-recent h2 {
+    margin: 6px 0 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+  .welcome-recent .pl-list {
+    padding: 0;
+    max-height: none;
+    overflow: visible;
+  }
+  .welcome-recent .pl-row { grid-template-columns: 22px minmax(0, 1fr); }
+  .welcome-recent .pl-empty { padding: 6px 2px; text-align: left; }
 </style>
 <script>
 window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
@@ -660,51 +1073,81 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
   let hostCapabilities = {};
   let lastReportedHeight = 0;
 
-  const SAMPLE_DEMO_SCRIPT = {
-    drawcast: 1,
-    title: "How Drawcast Works",
-    steps: [
-      {
-        say: "An assistant writes a compact Drawcast script describing shapes and cues.",
-        do: [
-          {
-            at: "assistant",
-            add: {
-              id: "agent",
-              type: "rectangle",
-              x: 150,
-              y: 245,
-              width: 240,
-              height: 110,
-              label: "Assistant",
-              color: "blue"
-            }
-          },
-          {
-            at: "shapes",
-            add: {
-              id: "board",
-              type: "rectangle",
-              x: 890,
-              y: 245,
-              width: 240,
-              height: 110,
-              label: "Whiteboard",
-              color: "teal"
-            }
-          }
-        ]
-      },
-      {
-        say: "Drawcast animates each step live, and lets you export the result as an MP4 video.",
-        do: [
-          { at: "animates", add: { id: "flow", type: "arrow", from: "agent", to: "board", label: "step by step" } },
-          { at: "live", send: "flow" },
-          { at: "MP4", pulse: "board" }
-        ]
+  const I18N = ${messagesJson};
+  const SAMPLE_DEMO_SCRIPT = ${demoEnJson};
+  const SAMPLE_DEMO_SCRIPT_ZH = ${demoZhJson};
+  ${normalizeLanguage.toString()}
+  ${resolveLanguage.toString()}
+
+  // --- Interface language ---
+  const LANG_STORAGE_KEY = "drawcast.antigravity.language";
+  let currentLang = "en";
+  let savedLang = null;
+  let hostLocale = null;
+
+  function t(key, vars) {
+    const table = I18N[currentLang] || I18N.en;
+    let text = typeof table[key] === "string" ? table[key] : I18N.en[key];
+    if (typeof text !== "string") return key;
+    if (vars) {
+      text = text.replace(/[{]([A-Za-z0-9_]+)[}]/g, (whole, name) =>
+        vars[name] === undefined || vars[name] === null ? whole : String(vars[name])
+      );
+    }
+    return text;
+  }
+
+  function tn(key, n, vars) {
+    return t(key + (n === 1 ? "_one" : "_other"), Object.assign({ n }, vars || {}));
+  }
+
+  function readLocalLanguage() {
+    try {
+      const v = window.localStorage.getItem(LANG_STORAGE_KEY);
+      return v === "en" || v === "zh-CN" ? v : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeLocalLanguage(v) {
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, v);
+    } catch {}
+  }
+
+  // Renders text where [[name]] marks inline code, without parsing HTML.
+  function renderRich(el, text) {
+    el.textContent = "";
+    let rest = String(text);
+    while (rest) {
+      const open = rest.indexOf("[[");
+      const close = open >= 0 ? rest.indexOf("]]", open + 2) : -1;
+      if (open < 0 || close < 0) {
+        el.appendChild(document.createTextNode(rest));
+        break;
       }
-    ]
-  };
+      if (open > 0) el.appendChild(document.createTextNode(rest.slice(0, open)));
+      const code = document.createElement("code");
+      code.textContent = rest.slice(open + 2, close);
+      el.appendChild(code);
+      rest = rest.slice(close + 2);
+    }
+  }
+
+  function applyStaticI18n() {
+    document.documentElement.lang = currentLang;
+    for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.getAttribute("data-i18n"));
+    for (const el of document.querySelectorAll("[data-i18n-rich]")) renderRich(el, t(el.getAttribute("data-i18n-rich")));
+    for (const el of document.querySelectorAll("[data-i18n-title]")) el.title = t(el.getAttribute("data-i18n-title"));
+    for (const el of document.querySelectorAll("[data-i18n-aria]")) el.setAttribute("aria-label", t(el.getAttribute("data-i18n-aria")));
+    for (const el of document.querySelectorAll("[data-i18n-placeholder]")) el.setAttribute("placeholder", t(el.getAttribute("data-i18n-placeholder")));
+    for (const btn of document.querySelectorAll("[data-lang]")) {
+      const on = btn.getAttribute("data-lang") === currentLang;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+  }
 
   function post(msg) {
     if (window.parent && window.parent !== window) {
@@ -749,6 +1192,11 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
           document.documentElement.style.setProperty(key, value);
         }
       }
+    }
+    if (typeof ctx.locale === "string" && ctx.locale) {
+      hostLocale = ctx.locale;
+      // A saved choice always wins; otherwise follow the host's locale.
+      if (!savedLang) setLanguage(resolveLanguage(null, hostLocale, navigator.language), false);
     }
   }
 
@@ -1115,7 +1563,11 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     activeWordIndex: -1,
     voiceEngine: "browser",
     voiceLabel: "Browser voice",
+    voiceModel: null,
     voiceDetails: "",
+    voicePill: { kind: "checking" },
+    banner: null,
+    statusMsg: { key: "status.waiting", vars: null },
     masterAudioReady: false,
     audioBlobUrl: null,
     lastSpokenSentenceId: null
@@ -1152,8 +1604,34 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       searchInput: document.getElementById("dc-search-input"),
       searchClear: document.getElementById("dc-search-clear"),
       txList: document.getElementById("dc-tx-list"),
-      audio: document.getElementById("dc-audio")
+      audio: document.getElementById("dc-audio"),
+      workspace: document.getElementById("dc-workspace"),
+      topPlaylistBtn: document.getElementById("dc-top-pl-btn"),
+      railTabs: document.getElementById("dc-rail-tabs"),
+      tabTx: document.getElementById("dc-tab-tx"),
+      tabPl: document.getElementById("dc-tab-pl"),
+      plPanel: document.getElementById("dc-pl-panel"),
+      plSelect: document.getElementById("dc-pl-select"),
+      plActionsBtn: document.getElementById("dc-pl-actions-btn"),
+      plActions: document.getElementById("dc-pl-actions"),
+      plClose: document.getElementById("dc-pl-close"),
+      plForm: document.getElementById("dc-pl-form"),
+      plPrev: document.getElementById("dc-pl-prev"),
+      plNext: document.getElementById("dc-pl-next"),
+      plAutoplay: document.getElementById("dc-pl-autoplay"),
+      plLoop: document.getElementById("dc-pl-loop"),
+      plNotice: document.getElementById("dc-pl-notice"),
+      plList: document.getElementById("dc-pl-list"),
+      plCount: document.getElementById("dc-pl-count"),
+      plMore: document.getElementById("dc-pl-more"),
+      recent: document.getElementById("dc-recent"),
+      recentList: document.getElementById("dc-recent-list"),
+      welcomePlBtn: document.getElementById("dc-welcome-pl-btn")
     };
+  }
+
+  function errorText(err) {
+    return err && err.message ? err.message : String(err);
   }
 
   function clearProgrammaticScrollGuard() {
@@ -1164,13 +1642,30 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     state.isProgrammaticScroll = false;
   }
 
-  function showBanner(text, isError) {
+  // Banners and status lines keep their message key so a language switch can re-render them.
+  function showBanner(key, vars, isError) {
+    state.banner = key ? { key, vars: vars || null, isError: Boolean(isError) } : null;
+    renderBanner();
+  }
+
+  function renderBanner() {
     const el = ui().banner;
     if (!el) return;
-    el.textContent = text || "";
-    el.className = isError ? "banner error" : "banner";
-    el.hidden = !text;
+    const b = state.banner;
+    el.textContent = b ? t(b.key, b.vars) : "";
+    el.className = b && b.isError ? "banner error" : "banner";
+    el.hidden = !b;
     notifySize();
+  }
+
+  function setStatus(key, vars) {
+    state.statusMsg = { key, vars: vars || null };
+    renderStatus();
+  }
+
+  function renderStatus() {
+    const el = ui().status;
+    if (el && state.statusMsg) el.textContent = t(state.statusMsg.key, state.statusMsg.vars);
   }
 
   function revokeAudioBlob() {
@@ -1217,11 +1712,43 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     } catch {}
   }
 
-  function updateVoicePill(text, mode) {
+  function localVoiceLabel() {
+    return state.voiceModel ? t("voice.local", { model: state.voiceModel }) : t("voice.openai");
+  }
+
+  // kind: checking | browser | fallback | mismatch | tts | synth | synced
+  function updateVoicePill(kind, extra) {
+    state.voicePill = Object.assign({ kind }, extra || {});
+    renderVoicePill();
+  }
+
+  function renderVoicePill() {
     const pill = ui().voicePill;
     if (!pill) return;
+    const p = state.voicePill || { kind: "checking" };
+    let text;
+    let tip;
+    let mode = "browser";
+    if (p.kind === "checking") {
+      text = t("voice.checking");
+      tip = text;
+    } else if (p.kind === "tts" || p.kind === "synced") {
+      text = p.kind === "tts" ? localVoiceLabel() : t("voice.synced", { label: localVoiceLabel() });
+      tip = t("voice.tipLocal", { details: state.voiceDetails });
+      mode = "tts";
+    } else if (p.kind === "synth") {
+      text = t("voice.synth", { label: localVoiceLabel(), done: p.done, total: p.total });
+      tip = t("voice.tipLocal", { details: state.voiceDetails });
+      mode = "loading";
+    } else if (p.kind === "fallback" || p.kind === "mismatch") {
+      text = t(p.kind === "fallback" ? "voice.browserFallback" : "voice.mismatch");
+      tip = t("voice.tipFallback", { details: state.voiceDetails });
+    } else {
+      text = t("voice.browser");
+      tip = t("voice.tipBrowser");
+    }
     pill.textContent = text;
-    pill.title = state.voiceDetails || text;
+    pill.title = tip;
     pill.className = "pill" + (mode === "tts" ? " voice-tts" : mode === "loading" ? " voice-loading" : "");
   }
 
@@ -1229,8 +1756,8 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     const btn = ui().soundBtn;
     if (!btn) return;
     btn.textContent = state.soundOn ? "🔊" : "🔇";
-    btn.title = state.soundOn ? "Mute narration (M)" : "Turn sound on (M)";
-    btn.setAttribute("aria-label", state.soundOn ? "Mute narration" : "Turn sound on");
+    btn.title = state.soundOn ? t("ctrl.muteTip") : t("ctrl.soundOnTip");
+    btn.setAttribute("aria-label", state.soundOn ? t("ctrl.mute") : t("ctrl.soundOn"));
     btn.className = "ctrl-btn" + (state.soundOn ? " active" : "");
   }
 
@@ -1238,7 +1765,15 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     const btn = ui().speedBtn;
     if (!btn) return;
     btn.textContent = formatSpeed(state.speed);
-    btn.title = "Change playback speed ([ / ])";
+    btn.title = t("ctrl.speedTip");
+  }
+
+  function updatePlayButton() {
+    const btn = ui().playBtn;
+    if (!btn) return;
+    btn.textContent = state.playing ? "❚❚" : "▶";
+    btn.setAttribute("aria-label", state.playing ? t("ctrl.pause") : t("ctrl.play"));
+    btn.title = state.playing ? t("ctrl.pauseTip") : t("ctrl.playTip");
   }
 
   function updateTimeUi() {
@@ -1250,12 +1785,44 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     els.seek.setAttribute("aria-valuetext", label);
   }
 
+  // Narrow panes (< 760 px) show the transcript and the playlist as two tabs of one rail; wider frames
+  // give the playlist its own column beside the player.
+  const wideQuery = window.matchMedia("(min-width: 760px)");
+  const panel = { open: false };
+
   function updateTranscriptVisibility() {
     const els = ui();
-    els.txPanel.hidden = !state.transcriptVisible;
-    els.stageGrid.className = state.transcriptVisible ? "stage-grid with-transcript" : "stage-grid";
+    const wide = wideQuery.matches;
+    const inPlayer = !els.playerWrap.hidden;
+    els.plPanel.hidden = !panel.open;
+    if (inPlayer && !wide) {
+      els.railTabs.hidden = false;
+      els.txPanel.hidden = panel.open || !state.transcriptVisible;
+    } else {
+      els.railTabs.hidden = true;
+      els.txPanel.hidden = !state.transcriptVisible;
+    }
+    const txOn = !els.txPanel.hidden;
+    els.tabTx.classList.toggle("active", !panel.open && state.transcriptVisible);
+    els.tabTx.setAttribute("aria-selected", !panel.open && state.transcriptVisible ? "true" : "false");
+    els.tabPl.classList.toggle("active", panel.open);
+    els.tabPl.setAttribute("aria-selected", panel.open ? "true" : "false");
+    els.workspace.className = "workspace" + (inPlayer && wide && panel.open ? " split" : "");
+    els.stageGrid.className = txOn ? "stage-grid with-transcript" : "stage-grid";
     els.txToggleBtn.className = "ctrl-btn" + (state.transcriptVisible ? " active" : "");
+    els.topPlaylistBtn.classList.toggle("active", panel.open);
+    els.topPlaylistBtn.setAttribute("aria-pressed", panel.open ? "true" : "false");
     notifySize();
+  }
+
+  function toggleTranscript() {
+    if (!wideQuery.matches && panel.open) {
+      panel.open = false;
+      state.transcriptVisible = true;
+    } else {
+      state.transcriptVisible = !state.transcriptVisible;
+    }
+    updateTranscriptVisibility();
   }
 
   function setSpeed(nextSpeed) {
@@ -1323,7 +1890,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     } catch (err) {
       state.pendingDrawTime = null;
       setPlaying(false);
-      showBanner("Could not render frame: " + (err && err.message ? err.message : String(err)), true);
+      showBanner("banner.frameFailed", { msg: errorText(err) }, true);
     } finally {
       state.drawingBusy = false;
     }
@@ -1345,9 +1912,12 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       }
     }
     state.playing = Boolean(shouldPlay);
-    els.playBtn.textContent = state.playing ? "❚❚" : "▶";
-    els.playBtn.setAttribute("aria-label", state.playing ? "Pause" : "Play");
-    els.playBtn.title = state.playing ? "Pause (Space / K)" : "Play (Space / K)";
+    updatePlayButton();
+    if (state.playing) {
+      // Playing again (or replaying) cancels a pending autoplay of the next video.
+      clearAutoNext();
+      queue.endedToken = -1;
+    }
 
     if (!state.playing) {
       state.lastFrameAt = null;
@@ -1381,6 +1951,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       applyAudioPitchAndRate();
       try { audio.currentTime = Math.min(clamped, Math.max(0, state.duration - 0.01)); } catch {}
     }
+    clearAutoNext();
     updateTimeUi();
     updateTranscriptHighlights(clamped, true);
     void renderFrameAt(clamped);
@@ -1414,6 +1985,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
 
     if (state.time >= state.duration) {
       setPlaying(false);
+      handleEnded();
     } else {
       requestAnimationFrame(tick);
     }
@@ -1485,13 +2057,13 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
         );
 
     els.txCount.textContent = q
-      ? filtered.length + "/" + state.timeline.length + " steps"
-      : state.timeline.length + (state.timeline.length === 1 ? " step" : " steps");
+      ? t("tx.countFiltered", { shown: filtered.length, n: state.timeline.length })
+      : tn("tx.count", state.timeline.length);
 
     if (!filtered.length) {
       const empty = document.createElement("div");
       empty.className = "tx-empty";
-      empty.textContent = q ? 'No captions or cues matching "' + state.searchQuery.trim() + '".' : "No transcript steps in this script.";
+      empty.textContent = q ? t("tx.noMatch", { q: state.searchQuery.trim() }) : t("tx.noSteps");
       list.appendChild(empty);
       return;
     }
@@ -1504,10 +2076,10 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       const headBtn = document.createElement("button");
       headBtn.type = "button";
       headBtn.className = "tx-step-head";
-      headBtn.title = "Jump to Step " + step.number;
+      headBtn.title = t("tx.jumpStep", { n: step.number });
       const left = document.createElement("span");
       left.className = "tx-step-num";
-      left.textContent = "Step #" + step.number;
+      left.textContent = t("tx.step", { n: step.number });
       const right = document.createElement("span");
       right.className = "tx-time-badge";
       right.textContent = formatTime(step.t0);
@@ -1523,7 +2095,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
           sBtn.type = "button";
           sBtn.className = "tx-sentence";
           sBtn.dataset.sid = s.id;
-          sBtn.title = "Jump to " + formatPreciseTime(s.t0);
+          sBtn.title = t("tx.jumpTime", { time: formatPreciseTime(s.t0) });
           renderSentenceWithWordSpans(sBtn, s, state.searchQuery);
           sBtn.addEventListener("click", () => seekTo(s.t0, true));
           sWrap.appendChild(sBtn);
@@ -1534,7 +2106,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
         silent.className = "tx-empty";
         silent.style.padding = "4px 2px";
         silent.style.textAlign = "left";
-        silent.textContent = "(Visual-only step)";
+        silent.textContent = t("tx.visualOnly");
         card.appendChild(silent);
       }
 
@@ -1546,7 +2118,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
           cBtn.type = "button";
           cBtn.className = "tx-cue";
           cBtn.dataset.cuet = String(cue.t);
-          cBtn.title = "Jump to [" + cue.kind + "] " + cue.label + " (" + formatPreciseTime(cue.t) + ")";
+          cBtn.title = t("tx.jumpCue", { kind: cue.kind, label: cue.label, time: formatPreciseTime(cue.t) });
           const lbl = document.createElement("span");
           appendHighlightedText(lbl, "▶ " + cue.label, state.searchQuery);
           const tm = document.createElement("span");
@@ -1670,7 +2242,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     if (!hostCapabilities || !hostCapabilities.serverTools) {
       state.voiceEngine = "browser";
       state.voiceLabel = "Browser voice";
-      updateVoicePill("Browser voice", "browser");
+      updateVoicePill("browser");
       return;
     }
 
@@ -1680,14 +2252,15 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     if (!vs || vs.engine === "browser") {
       state.voiceEngine = "browser";
       state.voiceLabel = (vs && vs.label) || "Browser voice";
-      state.voiceDetails = (vs && vs.details) || "Using browser speech synthesis.";
-      updateVoicePill("Browser voice", "browser");
+      state.voiceDetails = (vs && vs.details) || "";
+      updateVoicePill("browser");
       return;
     }
 
     state.voiceEngine = vs.engine;
     state.voiceLabel = vs.label || "Local TTS";
     state.voiceDetails = vs.details || "";
+    state.voiceModel = typeof vs.model === "string" && vs.model ? vs.model : null;
 
     const steps = Array.isArray(payload.script && payload.script.steps) ? payload.script.steps : [];
     const spokenIndices = steps
@@ -1695,11 +2268,11 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       .filter((idx) => idx >= 0);
 
     if (!spokenIndices.length) {
-      updateVoicePill(state.voiceLabel, "tts");
+      updateVoicePill("tts");
       return;
     }
 
-    updateVoicePill(state.voiceLabel + " · Synthesizing 0/" + spokenIndices.length, "loading");
+    updateVoicePill("synth", { done: 0, total: spokenIndices.length });
 
     const clips = new Array(steps.length).fill(null);
     let done = 0;
@@ -1712,7 +2285,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
         state.voiceEngine = "browser";
         state.voiceLabel = "Browser voice";
         state.voiceDetails = (sc && sc.error) || "TTS synthesis failed; fell back to browser voice.";
-        updateVoicePill("Browser voice (fallback)", "browser");
+        updateVoicePill("fallback");
         return;
       }
       try {
@@ -1721,11 +2294,11 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
         state.voiceEngine = "browser";
         state.voiceLabel = "Browser voice";
         state.voiceDetails = err && err.message ? err.message : "WAV decode failed";
-        updateVoicePill("Browser voice (fallback)", "browser");
+        updateVoicePill("fallback");
         return;
       }
       done++;
-      updateVoicePill(state.voiceLabel + " · Synthesizing " + done + "/" + spokenIndices.length, "loading");
+      updateVoicePill("synth", { done, total: spokenIndices.length });
     }
 
     if (loadToken !== state.loadToken || !state.ready || !window.drawcast) return;
@@ -1740,7 +2313,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
 
     const masterBlob = buildMasterWavBlob(clips, schedule.stepStarts, schedule.duration);
     if (!masterBlob) {
-      updateVoicePill("Browser voice (mismatched sample rate)", "browser");
+      updateVoicePill("mismatch");
       return;
     }
 
@@ -1756,7 +2329,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     state.timeline = buildTimeline(payload.script, alignedSteps, schedule);
     state.time = Math.min(schedule.duration, prevProgress * schedule.duration);
 
-    updateVoicePill(state.voiceLabel + " · Synced", "tts");
+    updateVoicePill("synced");
     renderTranscriptList();
     updateTimeUi();
     await renderFrameAt(state.time);
@@ -1774,13 +2347,19 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     clearProgrammaticScrollGuard();
     setPlaying(false);
     revokeAudioBlob();
+    clearAutoNext();
     state.drawcastPayload = null;
     state.shareUrl = null;
     state.ready = false;
+    queue.currentId = null;
+    queue.currentTitle = "";
     els.topbar.hidden = true;
     els.playerWrap.hidden = true;
     els.welcome.hidden = false;
-    if (els.demoBtn) els.demoBtn.hidden = !(hostCapabilities && hostCapabilities.serverTools);
+    if (els.demoBtn) els.demoBtn.hidden = !libAvailable();
+    updateTranscriptVisibility();
+    updateWelcomeLibrary();
+    if (libAvailable()) void refreshRecent();
     notifySize();
   }
 
@@ -1794,10 +2373,26 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     return (0.2126 * r + 0.7152 * g + 0.0722 * b) < 128;
   }
 
+  function scriptTitleOf(payload) {
+    return (payload && payload.script && typeof payload.script.title === "string" && payload.script.title.trim()) || "";
+  }
+
+  function updateTopbarMeta() {
+    const els = ui();
+    const payload = state.drawcastPayload;
+    if (!payload) return;
+    const title = queue.currentTitle || scriptTitleOf(payload) || t("top.defaultTitle");
+    els.title.textContent = title;
+    els.title.title = title;
+    const steps = Array.isArray(payload.script && payload.script.steps) ? payload.script.steps.length : 0;
+    els.stepsBadge.textContent = tn("top.steps", steps);
+  }
+
   async function loadDrawcast(payload, shareUrl, initialSpeed) {
     const token = ++state.loadToken;
     const els = ui();
     clearProgrammaticScrollGuard();
+    clearAutoNext();
     setPlaying(false);
     revokeAudioBlob();
     state.drawcastPayload = payload;
@@ -1813,16 +2408,16 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     }
     updateSpeedButton();
     updateSoundButton();
+    updateVoicePill("checking");
 
     els.welcome.hidden = true;
     els.topbar.hidden = false;
     els.playerWrap.hidden = false;
     updateTranscriptVisibility();
 
-    const title = (payload.script && typeof payload.script.title === "string" && payload.script.title.trim()) || "Drawcast Whiteboard";
+    const title = scriptTitleOf(payload) || t("top.defaultTitle");
     const steps = Array.isArray(payload.script && payload.script.steps) ? payload.script.steps : [];
-    els.title.textContent = title;
-    els.stepsBadge.textContent = steps.length === 1 ? "1 step" : steps.length + " steps";
+    updateTopbarMeta();
     els.exportBtn.hidden = !state.shareUrl;
 
     const bg = (payload.script && payload.script.canvas && payload.script.canvas.background && payload.script.canvas.background !== "transparent")
@@ -1833,9 +2428,11 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     els.boardHeading.className = "dc-board-heading" + (isDarkColor(bg) ? " dark-bg" : "");
     els.boardHeading.hidden = !title;
 
-    els.status.textContent = "Loading Excalidraw player…";
+    setStatus("status.loadingPlayer");
     els.stage.replaceChildren(els.status);
-    showBanner("", false);
+    showBanner(null);
+    renderPlaylistPanel();
+    updateQueueButtons();
 
     try {
       const engine = await waitForDrawcastEngine();
@@ -1871,20 +2468,22 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       void hydrateLocalVoice(payload, token);
     } catch (err) {
       if (token !== state.loadToken) return;
-      els.status.textContent = "Could not render script: " + (err && err.message ? err.message : String(err));
+      setStatus("status.renderFailed", { msg: errorText(err) });
       els.stage.replaceChildren(els.status);
-      showBanner("Player initialization failed: " + (err && err.message ? err.message : String(err)), true);
+      showBanner("banner.initFailed", { msg: errorText(err) }, true);
     }
     notifySize();
   }
 
-  function handleToolResult(result) {
+  function handleToolResult(result, opts) {
     if (!result || typeof result !== "object") return;
+    const fromLibrary = Boolean(opts && opts.fromLibrary);
     if (result.isError) {
       const msg = Array.isArray(result.content)
         ? result.content.map((c) => (c && c.text) || "").filter(Boolean).join("\\n")
-        : "Drawcast tool returned an error.";
-      showBanner(msg || "Drawcast tool returned an error.", true);
+        : "";
+      if (msg) showBanner("banner.toolError", { msg }, true);
+      else showBanner("banner.toolErrorGeneric", null, true);
       return;
     }
     const sc = result.structuredContent || {};
@@ -1892,13 +2491,937 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     const drawcastPayload = sc.drawcast ?? meta.drawcast ?? result.drawcast ?? null;
     const shareUrl = sc.shareUrl ?? meta.shareUrl ?? null;
     const initialSpeed = sc.speed ?? meta.speed;
+    const libInfo = sc.library ?? meta.library ?? null;
 
     if (!drawcastPayload) {
-      showBanner("", false);
+      showBanner(null);
       renderWelcome();
       return;
     }
+    if (libInfo && typeof libInfo.id === "string") {
+      queue.currentId = libInfo.id;
+      if (libInfo.playlistId) {
+        lib.selected = libInfo.playlistId;
+        setQueueSource(libInfo.playlistId);
+      } else if (!fromLibrary) {
+        setQueueSource(ALL);
+      }
+    } else if (!fromLibrary) {
+      queue.currentId = null;
+    }
+    if (!fromLibrary) queue.currentTitle = "";
     void loadDrawcast(drawcastPayload, shareUrl, initialSpeed);
+    // A freshly played script has just been saved: refresh the list and the queue around it.
+    if (libAvailable()) {
+      void refreshLibrary();
+      if (queue.source !== lib.selected) void refreshQueue();
+    }
+  }
+
+  // --- Language switching ---
+  function setLanguage(lang, persist) {
+    const next = lang === "zh-CN" ? "zh-CN" : "en";
+    currentLang = next;
+    if (persist) {
+      savedLang = next;
+      writeLocalLanguage(next);
+      if (libAvailable()) void callServerTool("drawcast_prefs_set", { language: next });
+    }
+    applyLanguage();
+  }
+
+  // Re-renders every visible string in place; playback, scroll position and open forms are kept.
+  function applyLanguage() {
+    applyStaticI18n();
+    updateSoundButton();
+    updateSpeedButton();
+    updatePlayButton();
+    renderVoicePill();
+    renderBanner();
+    renderStatus();
+    updateTopbarMeta();
+    if (state.drawcastPayload) renderTranscriptList();
+    renderPlaylistPanel();
+    updateQueueButtons();
+    renderWelcomeRecent();
+    notifySize();
+  }
+
+  // --- Library, playlists and the play queue ---
+  const ALL = "all";
+  const lib = {
+    seq: 0,
+    loading: false,
+    loaded: false,
+    playlists: [],
+    selected: ALL,
+    items: [],
+    ids: [],
+    total: 0,
+    nextOffset: null,
+    recent: [],
+    recentIds: [],
+    recentLoaded: false,
+    actionsOpen: false,
+    openItemMenu: null,
+    form: null,
+    focusForm: false,
+    notice: null,
+    noticeTimer: null
+  };
+  const queue = {
+    source: ALL,
+    ids: [],
+    currentId: null,
+    currentTitle: "",
+    autoplayUser: null,
+    loop: false,
+    autoNextTimer: null,
+    endedToken: -1,
+    switchToken: 0
+  };
+
+  function libAvailable() {
+    return Boolean(hostCapabilities && hostCapabilities.serverTools);
+  }
+
+  function setNotice(key, vars, isError) {
+    if (lib.noticeTimer) {
+      clearTimeout(lib.noticeTimer);
+      lib.noticeTimer = null;
+    }
+    lib.notice = key ? { key, vars: vars || null, isError: Boolean(isError) } : null;
+    if (lib.notice && !isError) {
+      lib.noticeTimer = setTimeout(() => {
+        lib.notice = null;
+        lib.noticeTimer = null;
+        renderNotice();
+      }, 7000);
+    }
+    renderNotice();
+    // Outside the panel, surface errors on the main banner so they are never silent.
+    if (lib.notice && isError && !panel.open) showBanner(key, vars, true);
+  }
+
+  function renderNotice() {
+    const el = ui().plNotice;
+    if (!el) return;
+    const n = lib.notice;
+    el.textContent = n ? t(n.key, n.vars) : "";
+    el.className = n && n.isError ? "pl-notice error" : "pl-notice";
+    el.hidden = !n;
+    notifySize();
+  }
+
+  // Calls an App-only library tool; reports failures in the current language and returns structuredContent or null.
+  async function libCall(name, args) {
+    if (!libAvailable()) {
+      setNotice("err.noServerTools", null, true);
+      return null;
+    }
+    let resp;
+    try {
+      resp = await callServerTool(name, args || {});
+    } catch (err) {
+      setNotice("err.generic", { msg: errorText(err) }, true);
+      return null;
+    }
+    if (!resp || resp.error) {
+      setNotice("err.generic", { msg: (resp && resp.error && resp.error.message) || t("err.rpc") }, true);
+      return null;
+    }
+    const res = resp.result || {};
+    const sc = res.structuredContent || {};
+    if (res.isError) {
+      const code = sc.error && sc.error.code;
+      if (code && typeof I18N.en["err." + code] === "string") {
+        setNotice("err." + code, null, true);
+      } else {
+        const text = Array.isArray(res.content) ? res.content.map((c) => (c && c.text) || "").join(" ") : "";
+        setNotice("err.generic", { msg: (sc.error && sc.error.message) || text || t("err.rpc") }, true);
+      }
+      return null;
+    }
+    return sc;
+  }
+
+  function findKnownVideo(id) {
+    return lib.items.find((v) => v.id === id) || lib.recent.find((v) => v.id === id) || null;
+  }
+
+  function videoTitle(v) {
+    return (v && v.title) || t("pl.untitled");
+  }
+
+  function formatDate(iso) {
+    const d = new Date(iso);
+    if (!Number.isFinite(d.getTime())) return "";
+    const now = new Date();
+    try {
+      if (d.toDateString() === now.toDateString()) {
+        return t("pl.today", { time: d.toLocaleTimeString(currentLang, { hour: "2-digit", minute: "2-digit" }) });
+      }
+      const opts = d.getFullYear() === now.getFullYear()
+        ? { month: "short", day: "numeric" }
+        : { year: "numeric", month: "short", day: "numeric" };
+      return d.toLocaleDateString(currentLang, opts);
+    } catch {
+      return d.toISOString().slice(0, 10);
+    }
+  }
+
+  function videoMetaText(v) {
+    const parts = [tn("pl.stepsShort", Number(v.stepCount) || 0)];
+    const date = formatDate(v.createdAt);
+    if (date) parts.push(date);
+    return parts.join(" · ");
+  }
+
+  function selectedPlaylist() {
+    return lib.selected === ALL ? null : lib.playlists.find((p) => p.id === lib.selected) || null;
+  }
+
+  async function refreshLibrary() {
+    if (!libAvailable()) {
+      lib.loaded = true;
+      renderPlaylistPanel();
+      return;
+    }
+    const seq = ++lib.seq;
+    lib.loading = true;
+    renderPlaylistPanel();
+    const args = { limit: 100 };
+    if (lib.selected !== ALL) args.playlistId = lib.selected;
+    const sc = await libCall("drawcast_library_list", args);
+    if (seq !== lib.seq) return;
+    lib.loading = false;
+    lib.loaded = true;
+    if (!sc && lib.selected !== ALL) {
+      // The playlist disappeared (deleted elsewhere): fall back to all videos.
+      lib.selected = ALL;
+      void refreshLibrary();
+      return;
+    }
+    if (sc) {
+      lib.playlists = Array.isArray(sc.playlists) ? sc.playlists : [];
+      lib.items = Array.isArray(sc.items) ? sc.items : [];
+      lib.ids = Array.isArray(sc.ids) ? sc.ids : lib.items.map((v) => v.id);
+      lib.total = Number(sc.total) || lib.items.length;
+      lib.nextOffset = Number.isInteger(sc.nextOffset) ? sc.nextOffset : null;
+      if (queue.source === lib.selected) queue.ids = lib.ids.slice();
+      if (lib.selected === ALL) {
+        lib.recent = lib.items.slice(0, 5);
+        lib.recentIds = lib.ids.slice();
+        lib.recentLoaded = true;
+      }
+    }
+    renderPlaylistPanel();
+    renderWelcomeRecent();
+    updateQueueButtons();
+  }
+
+  async function loadMore() {
+    if (lib.nextOffset === null) return;
+    const args = { offset: lib.nextOffset, limit: 100 };
+    if (lib.selected !== ALL) args.playlistId = lib.selected;
+    const seq = lib.seq;
+    const sc = await libCall("drawcast_library_list", args);
+    if (!sc || seq !== lib.seq) return;
+    lib.items = lib.items.concat(Array.isArray(sc.items) ? sc.items : []);
+    lib.nextOffset = Number.isInteger(sc.nextOffset) ? sc.nextOffset : null;
+    renderPlaylistPanel();
+  }
+
+  async function refreshRecent() {
+    if (!libAvailable()) return;
+    let resp;
+    try {
+      resp = await callServerTool("drawcast_library_list", { limit: 5 });
+    } catch {
+      return;
+    }
+    const sc = resp && resp.result && !resp.result.isError ? resp.result.structuredContent : null;
+    if (!sc) return;
+    lib.recent = Array.isArray(sc.items) ? sc.items : [];
+    lib.recentIds = Array.isArray(sc.ids) ? sc.ids : lib.recent.map((v) => v.id);
+    lib.recentLoaded = true;
+    if (Array.isArray(sc.playlists)) lib.playlists = sc.playlists;
+    if (queue.source === ALL) queue.ids = lib.recentIds.slice();
+    renderWelcomeRecent();
+    updateQueueButtons();
+  }
+
+  async function refreshQueue() {
+    if (!libAvailable()) return;
+    if (queue.source === lib.selected && lib.loaded) {
+      queue.ids = lib.ids.slice();
+      updateQueueButtons();
+      return;
+    }
+    const source = queue.source;
+    const args = { limit: 1 };
+    if (source !== ALL) args.playlistId = source;
+    let resp;
+    try {
+      resp = await callServerTool("drawcast_library_list", args);
+    } catch {
+      return;
+    }
+    const sc = resp && resp.result && !resp.result.isError ? resp.result.structuredContent : null;
+    if (!sc || source !== queue.source) return;
+    queue.ids = Array.isArray(sc.ids) ? sc.ids : [];
+    updateQueueButtons();
+  }
+
+  function setQueueSource(source) {
+    if (queue.source === source) return;
+    queue.source = source;
+    queue.ids = source === lib.selected ? lib.ids.slice() : [];
+    updateQueueButtons();
+  }
+
+  function autoplayOn() {
+    return queue.autoplayUser !== null ? queue.autoplayUser : queue.source !== ALL;
+  }
+
+  // The video before or after the current one in the play queue (wrapping around when looping).
+  function queueNeighbor(delta) {
+    const ids = queue.ids;
+    if (!ids.length) return null;
+    const idx = ids.indexOf(queue.currentId);
+    if (idx < 0) return delta > 0 ? ids[0] : null;
+    let n = idx + delta;
+    if (n >= ids.length) n = queue.loop ? 0 : -1;
+    else if (n < 0) n = queue.loop ? ids.length - 1 : -1;
+    return n >= 0 ? ids[n] : null;
+  }
+
+  function clearAutoNext() {
+    if (queue.autoNextTimer) {
+      clearTimeout(queue.autoNextTimer);
+      queue.autoNextTimer = null;
+    }
+  }
+
+  // Called once when a video plays to its end.
+  function handleEnded() {
+    if (queue.endedToken === state.loadToken) return;
+    queue.endedToken = state.loadToken;
+    if (!libAvailable() || !queue.currentId || !autoplayOn()) return;
+    const nextId = queueNeighbor(1);
+    if (!nextId) {
+      if (queue.ids.length) showBanner("banner.playlistEnd", null, false);
+      return;
+    }
+    const known = findKnownVideo(nextId);
+    showBanner("banner.upNext", { title: known ? videoTitle(known) : "…" }, false);
+    const token = state.loadToken;
+    clearAutoNext();
+    queue.autoNextTimer = setTimeout(() => {
+      queue.autoNextTimer = null;
+      if (token !== state.loadToken || state.playing) return;
+      void playLibraryVideo(nextId);
+    }, 900);
+  }
+
+  function playNext() {
+    const id = queueNeighbor(1);
+    if (id) void playLibraryVideo(id);
+  }
+
+  function playPrevious() {
+    const id = queueNeighbor(-1);
+    if (id) void playLibraryVideo(id);
+  }
+
+  // Stops the current video the same way a new tool result does: audio, speech, animation, object URLs.
+  function stopForSwitch() {
+    state.loadToken++;
+    clearProgrammaticScrollGuard();
+    clearAutoNext();
+    setPlaying(false);
+    revokeAudioBlob();
+  }
+
+  async function playLibraryVideo(id, source, ids) {
+    if (!id || !libAvailable()) return;
+    const token = ++queue.switchToken;
+    if (source !== undefined) {
+      setQueueSource(source);
+      if (Array.isArray(ids)) queue.ids = ids.slice();
+    }
+    stopForSwitch();
+    queue.currentId = id;
+    const known = findKnownVideo(id);
+    queue.currentTitle = known ? videoTitle(known) : "";
+    showBanner("banner.loadingVideo", { title: queue.currentTitle || "…" }, false);
+    renderPlaylistPanel();
+    renderWelcomeRecent();
+    updateQueueButtons();
+
+    const sc = await libCall("drawcast_library_get", { id });
+    if (token !== queue.switchToken) return;
+    if (!sc || !sc.video) {
+      if (lib.notice && lib.notice.isError) showBanner(lib.notice.key, lib.notice.vars, true);
+      return;
+    }
+    queue.currentTitle = videoTitle(sc.video);
+    const speed = state.drawcastPayload ? state.speed : sc.video.speed;
+    if (sc.payload) {
+      await loadDrawcast(sc.payload, sc.shareUrl, speed);
+      return;
+    }
+    // Videos imported from a pack carry only the script: validate it again through show_drawcast.
+    showBanner("banner.validating", null, false);
+    let resp;
+    try {
+      resp = await callServerTool("show_drawcast", { script: sc.script, speed });
+    } catch (err) {
+      resp = { error: { message: errorText(err) } };
+    }
+    if (token !== queue.switchToken) return;
+    if (!resp || resp.error) {
+      showBanner("banner.toolError", { msg: (resp && resp.error && resp.error.message) || t("err.rpc") }, true);
+      return;
+    }
+    handleToolResult(resp.result, { fromLibrary: true });
+  }
+
+  function openPlaylist() {
+    panel.open = true;
+    updateTranscriptVisibility();
+    renderPlaylistPanel();
+    if (libAvailable() && !lib.loading) void refreshLibrary();
+  }
+
+  function closePlaylist() {
+    panel.open = false;
+    lib.actionsOpen = false;
+    lib.openItemMenu = null;
+    lib.form = null;
+    updateTranscriptVisibility();
+    renderPlaylistPanel();
+  }
+
+  function updateQueueButtons() {
+    const els = ui();
+    if (!els.plPrev) return;
+    const hasCurrent = Boolean(queue.currentId) && libAvailable();
+    els.plPrev.disabled = !hasCurrent || !queueNeighbor(-1);
+    els.plNext.disabled = !libAvailable() || !queueNeighbor(1);
+    els.plAutoplay.setAttribute("aria-pressed", autoplayOn() ? "true" : "false");
+    els.plLoop.setAttribute("aria-pressed", queue.loop ? "true" : "false");
+  }
+
+  function makeChip(labelKey, vars, onClick, extraClass) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip" + (extraClass ? " " + extraClass : "");
+    const span = document.createElement("span");
+    span.className = "chip-label";
+    span.textContent = t(labelKey, vars);
+    b.appendChild(span);
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  function makeInput(value, labelKey, placeholderKey, onEnter) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "pl-input";
+    input.maxLength = 200;
+    input.value = value || "";
+    input.setAttribute("aria-label", t(labelKey));
+    if (placeholderKey) input.placeholder = t(placeholderKey);
+    input.addEventListener("input", () => {
+      if (lib.form) lib.form.value = input.value;
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        onEnter();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        lib.form = null;
+        renderPlaylistPanel();
+      }
+    });
+    return input;
+  }
+
+  function formText(key, vars) {
+    const p = document.createElement("p");
+    p.className = "pl-form-text";
+    p.textContent = t(key, vars);
+    return p;
+  }
+
+  function formRow(children) {
+    const row = document.createElement("div");
+    row.className = "pl-form-row";
+    for (const c of children) row.appendChild(c);
+    return row;
+  }
+
+  function cancelForm() {
+    lib.form = null;
+    renderPlaylistPanel();
+  }
+
+  function openForm(form) {
+    lib.form = form;
+    lib.focusForm = true;
+    lib.actionsOpen = false;
+    renderPlaylistPanel();
+  }
+
+  // --- Playlist actions ---
+  async function createPlaylistFromForm(videoIds) {
+    const name = ((lib.form && lib.form.value) || "").trim();
+    if (!name) {
+      setNotice("err.name_required", null, true);
+      return;
+    }
+    const sc = await libCall("drawcast_playlist_create", { name, videoIds: videoIds || [] });
+    if (!sc || !sc.playlist) return;
+    lib.form = null;
+    lib.openItemMenu = null;
+    setNotice(videoIds && videoIds.length ? "item.added" : "pl.created", { name: sc.playlist.name }, false);
+    if (!videoIds || !videoIds.length) lib.selected = sc.playlist.id;
+    await refreshLibrary();
+  }
+
+  async function renameSelectedPlaylist() {
+    const pl = selectedPlaylist();
+    const name = ((lib.form && lib.form.value) || "").trim();
+    if (!pl) return;
+    if (!name) {
+      setNotice("err.name_required", null, true);
+      return;
+    }
+    const sc = await libCall("drawcast_playlist_rename", { playlistId: pl.id, name });
+    if (!sc) return;
+    lib.form = null;
+    await refreshLibrary();
+  }
+
+  async function deleteSelectedPlaylist() {
+    const pl = selectedPlaylist();
+    if (!pl) return;
+    const sc = await libCall("drawcast_playlist_delete", { playlistId: pl.id });
+    if (!sc) return;
+    lib.form = null;
+    lib.selected = ALL;
+    if (queue.source === pl.id) setQueueSource(ALL);
+    setNotice("pl.deleted", { name: pl.name }, false);
+    await refreshLibrary();
+  }
+
+  async function exportSelected() {
+    lib.actionsOpen = false;
+    const args = lib.selected === ALL ? {} : { playlistId: lib.selected };
+    const sc = await libCall("drawcast_pack_export", args);
+    if (!sc) return;
+    // The pack is always written under <library>/packs/. A download is offered as well, but sandboxed
+    // frames may block it, so the saved path is what we report.
+    if (sc.pack) {
+      try {
+        const blob = new Blob([JSON.stringify(sc.pack, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = sc.fileName || "drawcast-pack.json";
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      } catch {}
+    }
+    setNotice("pack.exported", { n: sc.count, path: sc.path }, false);
+    renderPlaylistPanel();
+  }
+
+  const MAX_IMPORT_CHARS = 1000000;
+
+  async function importFromForm() {
+    const f = lib.form || {};
+    const text = (f.fileText || f.value || "").trim();
+    if (!text) {
+      setNotice("pack.empty", null, true);
+      return;
+    }
+    if (text.length > MAX_IMPORT_CHARS) {
+      setNotice("pack.tooLarge", { mb: 1 }, true);
+      return;
+    }
+    const sc = await libCall("drawcast_pack_import", { pack: text });
+    if (!sc) return;
+    lib.form = null;
+    if (sc.playlist && sc.playlist.id) lib.selected = sc.playlist.id;
+    setNotice("pack.imported", { added: sc.added, skipped: sc.skipped }, false);
+    await refreshLibrary();
+  }
+
+  // --- Video actions ---
+  async function renameVideoFromForm(v) {
+    const title = ((lib.form && lib.form.value) || "").trim();
+    const sc = await libCall("drawcast_library_rename", { id: v.id, title });
+    if (!sc) return;
+    lib.form = null;
+    lib.openItemMenu = null;
+    if (queue.currentId === v.id && sc.video) {
+      queue.currentTitle = videoTitle(sc.video);
+      updateTopbarMeta();
+    }
+    await refreshLibrary();
+  }
+
+  async function addVideoTo(v, pl) {
+    const sc = await libCall("drawcast_playlist_add", { playlistId: pl.id, videoIds: [v.id] });
+    if (!sc) return;
+    lib.form = null;
+    lib.openItemMenu = null;
+    const already = Array.isArray(sc.added) && sc.added.length === 0;
+    setNotice(already ? "item.already" : "item.added", { name: pl.name }, false);
+    await refreshLibrary();
+  }
+
+  async function removeVideoFromSelected(v) {
+    const pl = selectedPlaylist();
+    if (!pl) return;
+    const sc = await libCall("drawcast_playlist_remove", { playlistId: pl.id, videoIds: [v.id] });
+    if (!sc) return;
+    lib.openItemMenu = null;
+    setNotice("item.removed", { name: pl.name }, false);
+    await refreshLibrary();
+  }
+
+  async function moveVideo(v, delta) {
+    const pl = selectedPlaylist();
+    if (!pl) return;
+    const order = lib.ids.slice();
+    const from = order.indexOf(v.id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= order.length) return;
+    order.splice(from, 1);
+    order.splice(to, 0, v.id);
+    const sc = await libCall("drawcast_playlist_reorder", { playlistId: pl.id, itemIds: order });
+    if (!sc) return;
+    await refreshLibrary();
+  }
+
+  async function deleteVideo(v) {
+    const sc = await libCall("drawcast_library_delete", { id: v.id });
+    if (!sc) return;
+    lib.form = null;
+    lib.openItemMenu = null;
+    queue.ids = queue.ids.filter((x) => x !== v.id);
+    setNotice("item.deleted", { title: videoTitle(v) }, false);
+    await refreshLibrary();
+    void refreshRecent();
+  }
+
+  // --- Rendering ---
+  function buildItemMenu(v, index, inPlaylist) {
+    const box = document.createElement("div");
+    box.className = "pl-menu";
+    const form = lib.form && lib.form.itemId === v.id ? lib.form : null;
+    let focusEl = null;
+    if (form && form.type === "renameItem") {
+      const input = makeInput(form.value, "item.titleLabel", null, () => void renameVideoFromForm(v));
+      focusEl = input;
+      box.append(
+        formRow([input]),
+        formRow([
+          makeChip("pl.save", null, () => void renameVideoFromForm(v), "solid"),
+          makeChip("pl.cancel", null, cancelForm)
+        ])
+      );
+    } else if (form && form.type === "addTo") {
+      box.appendChild(formText(lib.playlists.length ? "item.addToHeading" : "item.addToNone", { title: videoTitle(v) }));
+      if (lib.playlists.length) {
+        box.appendChild(formRow(lib.playlists.map((pl) => makeChip("pl.optionCount", { name: pl.name, n: pl.count }, () => void addVideoTo(v, pl)))));
+      }
+      const input = makeInput(form.value, "pl.nameLabel", "pl.namePlaceholder", () => void createPlaylistFromForm([v.id]));
+      if (!lib.playlists.length) focusEl = input;
+      box.append(
+        formRow([input, makeChip("pl.create", null, () => void createPlaylistFromForm([v.id]), "solid")]),
+        formRow([makeChip("pl.cancel", null, cancelForm)])
+      );
+    } else if (form && form.type === "confirmDeleteItem") {
+      box.append(
+        formText("item.confirmDelete", { title: videoTitle(v) }),
+        formRow([
+          makeChip("pl.deleteConfirm", null, () => void deleteVideo(v), "solid-danger"),
+          makeChip("pl.cancel", null, cancelForm)
+        ])
+      );
+    } else {
+      const chips = [
+        makeChip("item.rename", null, () => openForm({ type: "renameItem", itemId: v.id, value: v.title || "" })),
+        makeChip("item.addTo", null, () => openForm({ type: "addTo", itemId: v.id, value: "" }))
+      ];
+      if (inPlaylist) {
+        const up = makeChip("item.up", null, () => void moveVideo(v, -1));
+        up.disabled = index <= 0;
+        const down = makeChip("item.down", null, () => void moveVideo(v, 1));
+        down.disabled = index >= lib.ids.length - 1;
+        chips.push(up, down, makeChip("item.remove", null, () => void removeVideoFromSelected(v)));
+      }
+      chips.push(makeChip("item.delete", null, () => openForm({ type: "confirmDeleteItem", itemId: v.id }), "danger"));
+      box.appendChild(formRow(chips));
+    }
+    if (focusEl && lib.focusForm) {
+      lib.focusForm = false;
+      requestAnimationFrame(() => {
+        try { focusEl.focus(); } catch {}
+      });
+    }
+    return box;
+  }
+
+  function buildRow(v, index, opts) {
+    const compact = Boolean(opts && opts.compact);
+    const inPlaylist = Boolean(opts && opts.inPlaylist);
+    const isCurrent = v.id === queue.currentId;
+    const li = document.createElement("li");
+    li.className = "pl-row" + (isCurrent ? " current" : "");
+    li.dataset.id = v.id;
+    if (isCurrent) li.setAttribute("aria-current", "true");
+
+    const idx = document.createElement("span");
+    idx.className = "pl-idx";
+    if (isCurrent) {
+      idx.textContent = "▶";
+      idx.title = t("pl.nowPlaying");
+    } else {
+      idx.textContent = String(index + 1);
+    }
+
+    const play = document.createElement("button");
+    play.type = "button";
+    play.className = "pl-play";
+    play.setAttribute("aria-label", t("item.play", { title: videoTitle(v) }));
+    const title = document.createElement("span");
+    title.className = "pl-row-title";
+    title.textContent = videoTitle(v);
+    title.title = videoTitle(v);
+    const meta = document.createElement("span");
+    meta.className = "pl-row-meta";
+    if (isCurrent) {
+      const now = document.createElement("span");
+      now.className = "pl-now";
+      now.textContent = t("pl.nowPlaying");
+      meta.append(now, document.createTextNode(" · "));
+    }
+    meta.appendChild(document.createTextNode(videoMetaText(v)));
+    play.append(title, meta);
+    play.addEventListener("click", () => {
+      if (compact) void playLibraryVideo(v.id, ALL, lib.recentIds);
+      else void playLibraryVideo(v.id, lib.selected, lib.ids);
+    });
+    li.append(idx, play);
+
+    if (!compact) {
+      const menuBtn = document.createElement("button");
+      menuBtn.type = "button";
+      menuBtn.className = "icon-btn pl-item-menu";
+      menuBtn.textContent = "⋯";
+      const label = t("item.menu", { title: videoTitle(v) });
+      menuBtn.setAttribute("aria-label", label);
+      menuBtn.title = label;
+      menuBtn.setAttribute("aria-expanded", lib.openItemMenu === v.id ? "true" : "false");
+      menuBtn.addEventListener("click", () => {
+        lib.openItemMenu = lib.openItemMenu === v.id ? null : v.id;
+        if (lib.form && lib.form.itemId) lib.form = null;
+        renderPlaylistPanel();
+      });
+      li.appendChild(menuBtn);
+      if (lib.openItemMenu === v.id) li.appendChild(buildItemMenu(v, index, inPlaylist));
+    }
+    return li;
+  }
+
+  function renderPanelForm() {
+    const els = ui();
+    const box = els.plForm;
+    box.textContent = "";
+    const f = lib.form && !lib.form.itemId ? lib.form : null;
+    box.hidden = !f;
+    if (!f) return;
+    const pl = selectedPlaylist();
+    let focusEl = null;
+    if (f.type === "newPlaylist") {
+      const input = makeInput(f.value, "pl.nameLabel", "pl.namePlaceholder", () => void createPlaylistFromForm(null));
+      focusEl = input;
+      box.append(
+        formText("pl.new"),
+        formRow([input]),
+        formRow([makeChip("pl.create", null, () => void createPlaylistFromForm(null), "solid"), makeChip("pl.cancel", null, cancelForm)])
+      );
+    } else if (f.type === "renamePlaylist" && pl) {
+      const input = makeInput(f.value, "pl.nameLabel", "pl.namePlaceholder", () => void renameSelectedPlaylist());
+      focusEl = input;
+      box.append(
+        formText("pl.rename"),
+        formRow([input]),
+        formRow([makeChip("pl.save", null, () => void renameSelectedPlaylist(), "solid"), makeChip("pl.cancel", null, cancelForm)])
+      );
+    } else if (f.type === "confirmDeletePlaylist" && pl) {
+      box.append(
+        formText("pl.confirmDelete", { name: pl.name }),
+        formRow([makeChip("pl.deleteConfirm", null, () => void deleteSelectedPlaylist(), "solid-danger"), makeChip("pl.cancel", null, cancelForm)])
+      );
+    } else if (f.type === "import") {
+      const file = document.createElement("input");
+      file.type = "file";
+      file.accept = ".json,application/json";
+      file.hidden = true;
+      const fileName = document.createElement("span");
+      fileName.className = "pl-file-name";
+      fileName.textContent = f.fileName || "";
+      file.addEventListener("change", async () => {
+        const chosen = file.files && file.files[0];
+        if (!chosen) return;
+        if (chosen.size > MAX_IMPORT_CHARS * 4) {
+          setNotice("pack.tooLarge", { mb: 1 }, true);
+          return;
+        }
+        try {
+          const text = await chosen.text();
+          if (lib.form && lib.form.type === "import") {
+            lib.form.fileText = text;
+            lib.form.fileName = chosen.name;
+            fileName.textContent = chosen.name;
+          }
+        } catch (err) {
+          setNotice("err.generic", { msg: errorText(err) }, true);
+        }
+      });
+      const area = document.createElement("textarea");
+      area.className = "pl-textarea";
+      area.rows = 4;
+      area.value = f.value || "";
+      area.placeholder = t("pack.pastePlaceholder");
+      area.setAttribute("aria-label", t("pack.pasteLabel"));
+      area.addEventListener("input", () => {
+        if (lib.form) lib.form.value = area.value;
+      });
+      focusEl = null;
+      box.append(
+        formText("pack.importHeading"),
+        formRow([makeChip("pack.chooseFile", null, () => file.click()), fileName, file]),
+        area,
+        formRow([makeChip("pack.import", null, () => void importFromForm(), "solid"), makeChip("pl.cancel", null, cancelForm)])
+      );
+    } else {
+      box.hidden = true;
+      return;
+    }
+    if (focusEl && lib.focusForm) {
+      lib.focusForm = false;
+      requestAnimationFrame(() => {
+        try { focusEl.focus(); } catch {}
+      });
+    }
+  }
+
+  function renderPanelActions() {
+    const els = ui();
+    const box = els.plActions;
+    box.textContent = "";
+    box.hidden = !lib.actionsOpen;
+    els.plActionsBtn.setAttribute("aria-expanded", lib.actionsOpen ? "true" : "false");
+    if (!lib.actionsOpen) return;
+    const pl = selectedPlaylist();
+    box.appendChild(makeChip("pl.new", null, () => openForm({ type: "newPlaylist", value: "" })));
+    if (pl) {
+      box.appendChild(makeChip("pl.rename", null, () => openForm({ type: "renamePlaylist", value: pl.name })));
+    }
+    box.appendChild(makeChip("pl.export", null, () => void exportSelected()));
+    box.appendChild(makeChip("pl.import", null, () => openForm({ type: "import", value: "" })));
+    if (pl) {
+      box.appendChild(makeChip("pl.delete", null, () => openForm({ type: "confirmDeletePlaylist" }), "danger"));
+    }
+  }
+
+  function renderPlaylistSelect() {
+    const sel = ui().plSelect;
+    if (!sel) return;
+    sel.textContent = "";
+    const all = document.createElement("option");
+    all.value = ALL;
+    all.textContent = lib.selected === ALL && lib.loaded
+      ? t("pl.optionCount", { name: t("pl.all"), n: lib.total })
+      : t("pl.all");
+    sel.appendChild(all);
+    for (const pl of lib.playlists) {
+      const opt = document.createElement("option");
+      opt.value = pl.id;
+      opt.textContent = t("pl.optionCount", { name: pl.name, n: pl.count });
+      sel.appendChild(opt);
+    }
+    sel.value = lib.playlists.some((p) => p.id === lib.selected) ? lib.selected : ALL;
+  }
+
+  function renderPlaylistPanel() {
+    const els = ui();
+    if (!els.plPanel) return;
+    renderPlaylistSelect();
+    renderPanelActions();
+    renderPanelForm();
+    renderNotice();
+    const list = els.plList;
+    list.textContent = "";
+    const inPlaylist = lib.selected !== ALL;
+    if (!libAvailable()) {
+      const empty = document.createElement("li");
+      empty.className = "pl-empty";
+      empty.textContent = t("pl.unavailable");
+      list.appendChild(empty);
+    } else if (!lib.loaded) {
+      const empty = document.createElement("li");
+      empty.className = "pl-empty";
+      empty.textContent = t("pl.loading");
+      list.appendChild(empty);
+    } else if (!lib.items.length) {
+      const empty = document.createElement("li");
+      empty.className = "pl-empty";
+      empty.textContent = t(inPlaylist ? "pl.emptyList" : "pl.emptyAll");
+      list.appendChild(empty);
+    } else {
+      lib.items.forEach((v, i) => list.appendChild(buildRow(v, i, { inPlaylist })));
+    }
+    els.plCount.textContent = lib.loaded ? tn("pl.count", lib.total) : "";
+    els.plMore.hidden = lib.nextOffset === null;
+    updateQueueButtons();
+    notifySize();
+  }
+
+  function renderWelcomeRecent() {
+    const els = ui();
+    if (!els.recentList) return;
+    els.recentList.textContent = "";
+    if (!lib.recentLoaded) return;
+    if (!lib.recent.length) {
+      const empty = document.createElement("li");
+      empty.className = "pl-empty";
+      empty.textContent = t("welcome.recentEmpty");
+      els.recentList.appendChild(empty);
+    } else {
+      lib.recent.forEach((v, i) => els.recentList.appendChild(buildRow(v, i, { compact: true })));
+    }
+    notifySize();
+  }
+
+  function updateWelcomeLibrary() {
+    const els = ui();
+    const on = libAvailable();
+    els.recent.hidden = !on;
+    els.welcomePlBtn.hidden = !on;
+    els.topPlaylistBtn.hidden = !on;
+    renderWelcomeRecent();
   }
 
   window.addEventListener("message", (event) => {
@@ -1922,7 +3445,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     if (msg.method === "ui/notifications/tool-input") {
       const args = msg.params && msg.params.arguments;
       if (args && args.script) {
-        showBanner("Validating and preparing Drawcast whiteboard…", false);
+        showBanner("banner.validating", null, false);
       }
       return;
     }
@@ -1931,7 +3454,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       return;
     }
     if (msg.method === "ui/notifications/tool-cancelled") {
-      showBanner("Drawcast render was cancelled.", false);
+      showBanner("banner.cancelled", null, false);
       return;
     }
     if (msg.id !== undefined && msg.method) {
@@ -1955,6 +3478,14 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
   window.__drawcastBridgeReady = function onDomReady() {
     const els = ui();
 
+    savedLang = readLocalLanguage();
+    currentLang = resolveLanguage(savedLang, null, navigator.language);
+    applyLanguage();
+
+    for (const btn of document.querySelectorAll("[data-lang]")) {
+      btn.addEventListener("click", () => setLanguage(btn.getAttribute("data-lang"), true));
+    }
+
     els.exportBtn.addEventListener("click", () => {
       if (state.shareUrl) void openLink(state.shareUrl);
     });
@@ -1962,18 +3493,19 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       void openLink("https://drawcast.me");
     });
     els.demoBtn.addEventListener("click", async () => {
-      if (!hostCapabilities || !hostCapabilities.serverTools) return;
+      if (!libAvailable()) return;
       els.demoBtn.disabled = true;
-      showBanner("Validating sample demo with drawcast.me…", false);
+      showBanner("banner.demoValidating", null, false);
       try {
-        const resp = await callServerTool("show_drawcast", { script: SAMPLE_DEMO_SCRIPT });
+        const script = currentLang === "zh-CN" ? SAMPLE_DEMO_SCRIPT_ZH : SAMPLE_DEMO_SCRIPT;
+        const resp = await callServerTool("show_drawcast", { script });
         if (resp && resp.error) {
-          showBanner("Sample demo failed: " + (resp.error.message || "RPC error"), true);
+          showBanner("banner.demoFailed", { msg: resp.error.message || t("err.rpc") }, true);
         } else {
           handleToolResult(resp && resp.result);
         }
       } catch (err) {
-        showBanner("Sample demo failed: " + (err && err.message ? err.message : String(err)), true);
+        showBanner("banner.demoFailed", { msg: errorText(err) }, true);
       } finally {
         els.demoBtn.disabled = false;
       }
@@ -1991,10 +3523,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       setSpeed(next);
     });
     els.soundBtn.addEventListener("click", () => toggleSound(!state.soundOn));
-    els.txToggleBtn.addEventListener("click", () => {
-      state.transcriptVisible = !state.transcriptVisible;
-      updateTranscriptVisibility();
-    });
+    els.txToggleBtn.addEventListener("click", toggleTranscript);
 
     els.followBtn.addEventListener("click", () => {
       state.autoFollow = true;
@@ -2037,17 +3566,64 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       renderTranscriptList();
     });
 
+    // Playlist panel
+    els.topPlaylistBtn.addEventListener("click", () => (panel.open ? closePlaylist() : openPlaylist()));
+    els.welcomePlBtn.addEventListener("click", () => (panel.open ? closePlaylist() : openPlaylist()));
+    els.tabTx.addEventListener("click", () => {
+      panel.open = false;
+      state.transcriptVisible = true;
+      updateTranscriptVisibility();
+    });
+    els.tabPl.addEventListener("click", openPlaylist);
+    els.plClose.addEventListener("click", closePlaylist);
+    els.plActionsBtn.addEventListener("click", () => {
+      lib.actionsOpen = !lib.actionsOpen;
+      renderPlaylistPanel();
+    });
+    els.plSelect.addEventListener("change", () => {
+      lib.selected = els.plSelect.value || ALL;
+      lib.openItemMenu = null;
+      lib.form = null;
+      lib.items = [];
+      lib.loaded = false;
+      void refreshLibrary();
+    });
+    els.plPrev.addEventListener("click", playPrevious);
+    els.plNext.addEventListener("click", playNext);
+    els.plAutoplay.addEventListener("click", () => {
+      queue.autoplayUser = !autoplayOn();
+      updateQueueButtons();
+    });
+    els.plLoop.addEventListener("click", () => {
+      queue.loop = !queue.loop;
+      updateQueueButtons();
+    });
+    els.plMore.addEventListener("click", () => void loadMore());
+    wideQuery.addEventListener("change", updateTranscriptVisibility);
+
     els.audio.addEventListener("ended", () => {
       if (state.playing && state.soundOn && state.masterAudioReady) {
         state.time = state.duration;
         updateTimeUi();
         setPlaying(false);
+        handleEnded();
       }
     });
 
     document.addEventListener("keydown", (e) => {
       if (isEditableElement(document.activeElement)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.shiftKey && (e.key === "N" || e.key === "n")) {
+        e.preventDefault();
+        playNext();
+        return;
+      }
+      if (e.shiftKey && (e.key === "P" || e.key === "p")) {
+        e.preventDefault();
+        playPrevious();
+        return;
+      }
       if (!state.ready && e.key !== "/") return;
 
       if (e.key === " " || e.key === "k" || e.key === "K") {
@@ -2078,12 +3654,12 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
         toggleSound(!state.soundOn);
       } else if (e.key === "t" || e.key === "T") {
         e.preventDefault();
-        state.transcriptVisible = !state.transcriptVisible;
-        updateTranscriptVisibility();
+        toggleTranscript();
       } else if (e.key === "/") {
         e.preventDefault();
-        if (!state.transcriptVisible) {
+        if (!state.transcriptVisible || (panel.open && !wideQuery.matches)) {
           state.transcriptVisible = true;
+          if (!wideQuery.matches) panel.open = false;
           updateTranscriptVisibility();
         }
         els.searchInput.focus();
@@ -2100,19 +3676,36 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       protocolVersion: PROTOCOL_VERSION,
       appInfo: { name: "drawcast", version: "0.2.0" },
       appCapabilities: {}
-    }).then(({ result }) => {
+    }).then(async ({ result }) => {
       hostCapabilities = (result && result.hostCapabilities) || {};
       applyHostContext(result && result.hostContext);
       if (els.demoBtn) els.demoBtn.hidden = !hostCapabilities.serverTools;
       post({ method: "ui/notifications/initialized", params: {} });
+      updateWelcomeLibrary();
+      renderPlaylistPanel();
       notifySize();
+      if (!libAvailable()) return;
+      // The saved language lives with the plugin (localStorage may be unavailable in a sandboxed frame).
+      try {
+        const resp = await callServerTool("drawcast_prefs_get", {});
+        const prefs = resp && resp.result && resp.result.structuredContent && resp.result.structuredContent.prefs;
+        const serverLang = prefs && (prefs.language === "en" || prefs.language === "zh-CN") ? prefs.language : null;
+        if (serverLang) {
+          savedLang = serverLang;
+          writeLocalLanguage(serverLang);
+          if (serverLang !== currentLang) setLanguage(serverLang, false);
+        } else if (savedLang) {
+          void callServerTool("drawcast_prefs_set", { language: savedLang });
+        }
+      } catch {}
+      void refreshRecent();
     });
   };
 
   window.__drawcastLiveError = function onLiveScriptError() {
     state.liveScriptFailed = true;
     if (state.drawcastPayload) {
-      showBanner("Could not load player scripts from https://drawcast.me. Use 'Open on drawcast.me / Export MP4' once online.", true);
+      showBanner("banner.liveFailed", null, true);
     }
   };
 
@@ -2137,11 +3730,24 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       activeSentenceId: state.activeSentenceId,
       stepCount: state.timeline.length,
       cueCount: state.timeline.reduce((n, s) => n + s.cues.length, 0),
-      hasCanvas: Boolean(ui().stage && ui().stage.querySelector("canvas"))
+      hasCanvas: Boolean(ui().stage && ui().stage.querySelector("canvas")),
+      audioBlobUrl: state.audioBlobUrl,
+      lang: currentLang,
+      savedLang,
+      playlistOpen: panel.open,
+      librarySelected: lib.selected,
+      libraryItemCount: lib.items.length,
+      currentVideoId: queue.currentId,
+      queueSource: queue.source,
+      queueLength: queue.ids.length,
+      autoplay: autoplayOn(),
+      loop: queue.loop,
+      autoNextPending: Boolean(queue.autoNextTimer)
     }),
     setSpeed,
     seekTo,
-    toggleSound
+    toggleSound,
+    setPlaying
   };
 })();
 </script>
@@ -2159,7 +3765,12 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
         <span id="dc-voice-pill" class="pill">Checking voice…</span>
       </div>
       <div class="topbar-actions">
-        <button id="dc-export-btn" class="btn btn-primary" type="button" hidden>Open on drawcast.me / Export MP4</button>
+        <div class="lang-toggle" role="group" data-i18n-aria="lang.group" aria-label="Interface language">
+          <button type="button" data-lang="zh-CN" data-i18n-aria="lang.zh" aria-label="Chinese" lang="zh-CN">中</button>
+          <button type="button" data-lang="en" data-i18n-aria="lang.en" aria-label="English" lang="en">EN</button>
+        </div>
+        <button id="dc-top-pl-btn" class="btn" type="button" aria-pressed="false" data-i18n-title="top.playlistTip" title="Show or hide the playlist" hidden>☰ <span data-i18n="top.playlist">Playlist</span></button>
+        <button id="dc-export-btn" class="btn btn-primary" type="button" data-i18n="top.export" hidden>Open on drawcast.me / Export MP4</button>
       </div>
     </div>
 
@@ -2167,67 +3778,107 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
 
     <section id="dc-welcome" class="welcome">
       <div class="welcome-head">
-        <h1>Drawcast Animated Whiteboard</h1>
-        <span class="pill">Idle · No script loaded</span>
+        <h1 data-i18n="welcome.title">Drawcast Animated Whiteboard</h1>
+        <span class="pill" data-i18n="welcome.status">Idle · No script loaded</span>
+        <div class="lang-toggle" role="group" data-i18n-aria="lang.group" aria-label="Interface language">
+          <button type="button" data-lang="zh-CN" data-i18n-aria="lang.zh" aria-label="Chinese" lang="zh-CN">中</button>
+          <button type="button" data-lang="en" data-i18n-aria="lang.en" aria-label="English" lang="en">EN</button>
+        </div>
       </div>
-      <p>Ask Antigravity to explain any concept, flow, architecture, or timeline as a hand-drawn animated whiteboard. Supports pitch-preserving 0.75×–2× playback speed, clickable transcript/keyword navigation, optional OpenAI-compatible local TTS, and MP4 export.</p>
+      <p data-i18n="welcome.intro">Ask Antigravity to explain any concept, flow, architecture, or timeline as a hand-drawn animated whiteboard.</p>
       <ol class="welcome-steps">
-        <li>Assistant calls <code>read_drawcast_guide</code> to pick a layout pattern.</li>
-        <li>Assistant calls <code>show_drawcast</code> with a validated Drawcast v1 script (and optional <code>speed</code>).</li>
-        <li>Click any step, sentence, or <code>at</code> keyword cue to jump directly; export MP4 anytime.</li>
+        <li data-i18n-rich="welcome.step1">Assistant calls read_drawcast_guide to pick a layout pattern.</li>
+        <li data-i18n-rich="welcome.step2">Assistant calls show_drawcast with a validated Drawcast v1 script.</li>
+        <li data-i18n-rich="welcome.step3">Click any step, sentence, or at keyword cue to jump directly; export MP4 anytime.</li>
       </ol>
       <div class="welcome-actions">
-        <button id="dc-demo-btn" class="btn btn-primary" type="button" hidden>Play Sample Demo</button>
-        <button id="dc-site-btn" class="btn" type="button">Open drawcast.me</button>
+        <button id="dc-demo-btn" class="btn btn-primary" type="button" data-i18n="welcome.demo" hidden>Play Sample Demo</button>
+        <button id="dc-welcome-pl-btn" class="btn" type="button" data-i18n="welcome.openPlaylist" hidden>Open playlist</button>
+        <button id="dc-site-btn" class="btn" type="button" data-i18n="welcome.site">Open drawcast.me</button>
+      </div>
+      <div id="dc-recent" class="welcome-recent" hidden>
+        <h2 data-i18n="welcome.recent">Recent videos</h2>
+        <ul id="dc-recent-list" class="pl-list"></ul>
       </div>
     </section>
 
-    <div id="player-wrap" hidden>
-      <div id="dc-stage-grid" class="stage-grid with-transcript">
-        <div class="board-col">
-          <div id="dc-board" class="dc-board">
-            <div id="dc-board-heading" class="dc-board-heading" hidden></div>
-            <div id="dc-stage" class="dc-stage">
-              <p id="dc-status" class="dc-status">Waiting for script…</p>
+    <div id="dc-workspace" class="workspace">
+      <div id="player-wrap" hidden>
+        <div id="dc-stage-grid" class="stage-grid with-transcript">
+          <div class="board-col">
+            <div id="dc-board" class="dc-board">
+              <div id="dc-board-heading" class="dc-board-heading" hidden></div>
+              <div id="dc-stage" class="dc-stage">
+                <p id="dc-status" class="dc-status">Waiting for script…</p>
+              </div>
+              <div id="dc-caption-strip" class="dc-caption-strip">
+                <p id="dc-caption" class="dc-caption" hidden></p>
+              </div>
             </div>
-            <div id="dc-caption-strip" class="dc-caption-strip">
-              <p id="dc-caption" class="dc-caption" hidden></p>
+
+            <div class="dc-controls">
+              <button id="dc-play-btn" class="ctrl-btn" type="button" aria-label="Play">▶</button>
+              <input id="dc-seek" class="dc-seek" type="range" min="0" max="1000" value="0" data-i18n-aria="ctrl.position" aria-label="Position">
+              <span id="dc-time" class="dc-time">0:00 / 0:00</span>
+              <button id="dc-speed-btn" class="ctrl-btn speed-btn" type="button" data-i18n-aria="ctrl.speed" aria-label="Playback speed">1×</button>
+              <button id="dc-sound-btn" class="ctrl-btn" type="button" aria-label="Turn sound on">🔇</button>
+              <button id="dc-tx-toggle" class="ctrl-btn active" type="button" data-i18n="ctrl.transcript" data-i18n-title="ctrl.transcriptTip" title="Show or hide the transcript (T)">Transcript</button>
             </div>
           </div>
 
-          <div class="dc-controls">
-            <button id="dc-play-btn" class="ctrl-btn" type="button" aria-label="Play">▶</button>
-            <input id="dc-seek" class="dc-seek" type="range" min="0" max="1000" value="0" aria-label="Position">
-            <span id="dc-time" class="dc-time">0:00 / 0:00</span>
-            <button id="dc-speed-btn" class="ctrl-btn speed-btn" type="button" aria-label="Playback speed">1×</button>
-            <button id="dc-sound-btn" class="ctrl-btn" type="button" aria-label="Turn sound on">🔇</button>
-            <button id="dc-tx-toggle" class="ctrl-btn active" type="button" title="Toggle transcript (T)">Transcript</button>
+          <div id="dc-rail-tabs" class="rail-tabs" role="tablist" hidden>
+            <button id="dc-tab-tx" class="rail-tab active" type="button" role="tab" aria-selected="true" data-i18n="ctrl.transcript">Transcript</button>
+            <button id="dc-tab-pl" class="rail-tab" type="button" role="tab" aria-selected="false" data-i18n="top.playlist">Playlist</button>
           </div>
+
+          <aside id="dc-tx-panel" class="tx-panel" data-i18n-aria="tx.panel" aria-label="Interactive transcript and steps">
+            <div class="tx-head">
+              <div class="tx-head-left">
+                <span data-i18n="tx.heading">Transcript &amp; Steps</span>
+                <span id="dc-tx-count" class="pill">0 steps</span>
+              </div>
+              <button id="dc-follow-btn" class="tx-follow-btn" type="button" data-i18n="tx.follow" hidden>Back to current</button>
+            </div>
+            <div class="tx-search-row">
+              <input id="dc-search-input" class="tx-search" type="search" data-i18n-placeholder="tx.search" data-i18n-aria="tx.searchLabel" placeholder="Filter captions or at cues (/)…">
+              <button id="dc-search-clear" class="btn" type="button" data-i18n="tx.clear" hidden>Clear</button>
+            </div>
+            <div id="dc-tx-list" class="tx-list"></div>
+            <div class="shortcut-hint">
+              <span data-i18n="keys.play">Space/K Play</span>
+              <span data-i18n="keys.seek">←/→ ±5s</span>
+              <span data-i18n="keys.step">↑/↓ Step</span>
+              <span data-i18n="keys.speed">[/] Speed</span>
+              <span data-i18n="keys.sound">M Sound</span>
+              <span data-i18n="keys.transcript">T Transcript</span>
+              <span data-i18n="keys.video">Shift+N/P Next/previous video</span>
+            </div>
+          </aside>
         </div>
-
-        <aside id="dc-tx-panel" class="tx-panel" aria-label="Interactive transcript and steps">
-          <div class="tx-head">
-            <div class="tx-head-left">
-              <span>Transcript &amp; Steps</span>
-              <span id="dc-tx-count" class="pill">0 steps</span>
-            </div>
-            <button id="dc-follow-btn" class="tx-follow-btn" type="button" hidden>Back to current</button>
-          </div>
-          <div class="tx-search-row">
-            <input id="dc-search-input" class="tx-search" type="search" placeholder="Filter captions or at cues (/)…">
-            <button id="dc-search-clear" class="btn" type="button" hidden>Clear</button>
-          </div>
-          <div id="dc-tx-list" class="tx-list"></div>
-          <div class="shortcut-hint">
-            <span>Space/K Play</span>
-            <span>←/→ ±5s</span>
-            <span>↑/↓ Step</span>
-            <span>[/] Speed</span>
-            <span>M Sound</span>
-            <span>T Transcript</span>
-          </div>
-        </aside>
       </div>
+
+      <aside id="dc-pl-panel" class="pl-panel" data-i18n-aria="pl.panel" aria-label="Playlist" hidden>
+        <div class="pl-head">
+          <select id="dc-pl-select" class="pl-select" data-i18n-aria="pl.choose" aria-label="Choose a playlist"></select>
+          <button id="dc-pl-actions-btn" class="icon-btn" type="button" aria-expanded="false" data-i18n-aria="pl.actions" data-i18n-title="pl.actions" aria-label="Playlist actions" title="Playlist actions">⋯</button>
+          <button id="dc-pl-close" class="icon-btn" type="button" data-i18n-aria="pl.close" data-i18n-title="pl.close" aria-label="Close the playlist" title="Close the playlist">×</button>
+        </div>
+        <div id="dc-pl-actions" class="pl-actions" hidden></div>
+        <div id="dc-pl-form" class="pl-form" hidden></div>
+        <div class="pl-bar">
+          <button id="dc-pl-prev" class="chip" type="button" data-i18n-title="pl.prevTip" title="Previous video (Shift+P)" disabled>‹ <span data-i18n="pl.prev">Previous</span></button>
+          <button id="dc-pl-next" class="chip" type="button" data-i18n-title="pl.nextTip" title="Next video (Shift+N)" disabled><span data-i18n="pl.next">Next</span> ›</button>
+          <span class="pl-bar-spacer"></span>
+          <button id="dc-pl-autoplay" class="chip" type="button" aria-pressed="false" data-i18n="pl.autoplay" data-i18n-title="pl.autoplayTip" title="Start the next video when this one ends">Autoplay</button>
+          <button id="dc-pl-loop" class="chip" type="button" aria-pressed="false" data-i18n="pl.loop" data-i18n-title="pl.loopTip" title="Go back to the first video after the last one">Loop</button>
+        </div>
+        <div id="dc-pl-notice" class="pl-notice" role="status" hidden></div>
+        <ul id="dc-pl-list" class="pl-list"></ul>
+        <div class="pl-foot">
+          <span id="dc-pl-count"></span>
+          <button id="dc-pl-more" class="chip" type="button" data-i18n="pl.loadMore" hidden>Load more</button>
+        </div>
+      </aside>
     </div>
   </div>
   <script>

@@ -55,7 +55,8 @@ import {
   resolveLibraryDir,
   videoIdForScript,
 } from "../bin/library.mjs";
-import { startUpstreamMock } from "./harness.mjs";
+import { MESSAGES, SAMPLE_DEMO_SCRIPTS, normalizeLanguage, resolveLanguage } from "../bin/player-i18n.mjs";
+import { launchChrome, startAppHost, startUpstreamMock } from "./harness.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = resolve(__dirname, "..");
@@ -721,6 +722,21 @@ test("6. Real stdio JSON-RPC MCP server E2E (welcome, App-only TTS tools, live d
       });
       assert.equal(demoRes.result.isError, undefined, "Built-in SAMPLE_DEMO_SCRIPT must pass live drawcast.me validation");
 
+      // The Chinese sample demo must pass live validation too
+      const demoZhMatch = entry.text.match(/const SAMPLE_DEMO_SCRIPT_ZH = (\{[\s\S]*?\n  \});/);
+      assert.ok(demoZhMatch, "SAMPLE_DEMO_SCRIPT_ZH should be present in player HTML");
+      const demoZhObj = vm.runInNewContext(`(${demoZhMatch[1]})`);
+      // (objects from another vm context have other prototypes, so compare their JSON)
+      assert.deepEqual(JSON.parse(JSON.stringify(demoZhObj)), SAMPLE_DEMO_SCRIPTS["zh-CN"]);
+      const demoZhRes = await client.request("tools/call", {
+        name: "show_drawcast",
+        arguments: { script: demoZhObj },
+      });
+      assert.equal(
+        demoZhRes.result.isError,
+        undefined,
+        `Built-in SAMPLE_DEMO_SCRIPT_ZH must pass live drawcast.me validation: ${JSON.stringify(demoZhRes.result.content)}`,
+      );
     }
   } finally {
     await client.close();
@@ -1292,6 +1308,54 @@ test("8. Local library: dedup, playlists and ordering, corrupt index rebuild, pa
   }
 });
 
+test("9. Interface dictionary: en and zh-CN match key for key, every key used by the player exists, language resolution", () => {
+  const en = MESSAGES.en;
+  const zh = MESSAGES["zh-CN"];
+  assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort(), "en and zh-CN must have the same keys");
+  const placeholders = (s) => (s.match(/\{[A-Za-z0-9_]+\}/g) ?? []).sort();
+  const codeMarks = (s) => (s.match(/\[\[[^\]]+\]\]/g) ?? []).sort();
+  for (const key of Object.keys(en)) {
+    assert.ok(typeof en[key] === "string" && en[key].trim(), `en.${key} must be a non-empty string`);
+    assert.ok(typeof zh[key] === "string" && zh[key].trim(), `zh-CN.${key} must be a non-empty string`);
+    assert.deepEqual(placeholders(zh[key]), placeholders(en[key]), `placeholders differ for ${key}`);
+    assert.deepEqual(codeMarks(zh[key]), codeMarks(en[key]), `inline code differs for ${key}`);
+    if (key !== "pl.optionCount") assert.match(zh[key], /[㐀-鿿]/, `zh-CN.${key} should be Chinese: ${zh[key]}`);
+  }
+
+  // Every message key referenced by the player page exists (plural keys through tn() as _one/_other)
+  const html = buildPlayerHtml();
+  const withoutDictionary = html.replace(/const I18N = \{[\s\S]*?\};\n/, "");
+  const keyRe = /["'](?:lang|welcome|top|voice|ctrl|tx|keys|status|banner|pl|item|pack|err)\.[A-Za-z_]+["']/g;
+  const used = new Set((withoutDictionary.match(keyRe) ?? []).map((k) => k.slice(1, -1)));
+  assert.ok(used.size > 80, `expected the page to use many message keys, found ${used.size}`);
+  for (const key of used) {
+    assert.ok(key in en || `${key}_one` in en, `player uses unknown message key ${key}`);
+  }
+  // Strings that used to be hard-coded in the player script are gone from it
+  const scriptPart = withoutDictionary.slice(withoutDictionary.indexOf("<script>"), withoutDictionary.indexOf("</head>"));
+  for (const old of ["Back to current", "Mute narration", "Turn sound on", "Jump to Step", "Synthesizing", "Could not render", "Sample demo failed", "Browser voice (fallback)", "(Visual-only step)", "Validating and preparing"]) {
+    assert.ok(!scriptPart.includes(old), `hard-coded string left in the player script: ${old}`);
+  }
+  // Every element in the static markup that shows text is wired to the dictionary
+  const body = html.slice(html.indexOf("<body>"), html.lastIndexOf("<script>"));
+  const textEls = body.match(/<(h1|h2|p|span|button|li)\b[^>]*>[^<]*[A-Za-z][^<]*</g) ?? [];
+  for (const el of textEls) {
+    if (/data-lang=|id="dc-title"|id="dc-steps"|id="dc-voice-pill"|id="dc-status"|id="dc-tx-count"|id="dc-time"|class="ctrl-btn speed-btn"/.test(el)) continue;
+    assert.match(el, /data-i18n(-rich)?=/, `static text without a dictionary key: ${el}`);
+  }
+
+  assert.equal(normalizeLanguage("zh"), "zh-CN");
+  assert.equal(normalizeLanguage("zh-TW"), "zh-CN");
+  assert.equal(normalizeLanguage("zh_Hans_CN"), "zh-CN");
+  assert.equal(normalizeLanguage("en-GB"), "en");
+  assert.equal(normalizeLanguage("ja-JP"), "en");
+  assert.equal(normalizeLanguage(""), null);
+  assert.equal(resolveLanguage("en", "zh-CN", "zh-CN"), "en", "a saved choice wins");
+  assert.equal(resolveLanguage(null, "zh-Hans", "en-US"), "zh-CN", "then the host locale");
+  assert.equal(resolveLanguage(null, null, "zh-CN"), "zh-CN", "then the browser language");
+  assert.equal(resolveLanguage(null, undefined, undefined), "en");
+});
+
 test("10. Stdio MCP E2E: show_drawcast auto-saves, playlist argument, App-only library / playlist / pack / prefs tools", async () => {
   const upstream = await startUpstreamMock();
   const libraryDir = makeTempDir("drawcast-agy-stdio-lib-");
@@ -1415,5 +1479,370 @@ test("10. Stdio MCP E2E: show_drawcast auto-saves, playlist argument, App-only l
     await upstream.close();
     rmSync(libraryDir, { recursive: true, force: true });
     rmSync(dirname(blockedDir), { recursive: true, force: true });
+  }
+});
+
+/** Starts the fake host with real tool handling (library in a temp dir, mock drawcast.me, optional mock TTS). */
+async function startPlayerFixture({ ttsUrl = "" } = {}) {
+  const libraryDir = makeTempDir("drawcast-agy-ui-lib-");
+  const library = new DrawcastLibrary(libraryDir);
+  const upstream = await startUpstreamMock();
+  const toolOptions = { library, endpoint: upstream.url, ttsUrl };
+  const host = await startAppHost({
+    playerHtml: buildPlayerHtml(),
+    onToolCall: (name, args) => handleToolCall(name, args, toolOptions),
+  });
+  return {
+    library,
+    libraryDir,
+    host,
+    toolOptions,
+    close: async () => {
+      await host.close();
+      await upstream.close();
+      rmSync(libraryDir, { recursive: true, force: true });
+    },
+  };
+}
+
+test("11. Headless Chrome: 中 / EN switch re-renders the welcome view and top bar both ways, keeps playback, persists, follows the host locale", async (t) => {
+  const chromePath = findChromeBinary();
+  if (!chromePath) {
+    t.skip("No Chrome/Chromium/Edge binary found on this machine");
+    return;
+  }
+  const fx = await startPlayerFixture();
+  fx.library.saveVideo({ script: SAMPLE_TEST_SCRIPT, payload: payloadFor(SAMPLE_TEST_SCRIPT) });
+  fx.library.saveVideo({ script: ZH_TEST_SCRIPT, payload: payloadFor(ZH_TEST_SCRIPT) });
+  const chrome = await launchChrome(chromePath, { width: 420, height: 960 });
+  const welcome = () =>
+    chrome.app(`return {
+      lang: dbg.getState().lang,
+      htmlLang: doc.documentElement.lang,
+      title: doc.querySelector('#dc-welcome h1').textContent,
+      status: doc.querySelector('#dc-welcome .pill').textContent,
+      demo: doc.getElementById('dc-demo-btn').textContent,
+      openPlaylist: doc.getElementById('dc-welcome-pl-btn').textContent,
+      recentHeading: doc.querySelector('#dc-recent h2').textContent,
+      recentRows: doc.querySelectorAll('#dc-recent-list .pl-row').length,
+      step2: doc.querySelectorAll('.welcome-steps li')[1].textContent,
+      codeCount: doc.querySelectorAll('.welcome-steps code').length,
+      zhPressed: doc.querySelector('#dc-welcome [data-lang="zh-CN"]').getAttribute('aria-pressed')
+    };`);
+  const topbar = () =>
+    chrome.app(`return {
+      lang: dbg.getState().lang,
+      exportBtn: doc.getElementById('dc-export-btn').textContent,
+      playlistBtn: doc.getElementById('dc-top-pl-btn').textContent.trim(),
+      steps: doc.getElementById('dc-steps').textContent,
+      voice: doc.getElementById('dc-voice-pill').textContent,
+      txToggle: doc.getElementById('dc-tx-toggle').textContent,
+      txHeading: doc.querySelector('.tx-head-left span').textContent,
+      txCount: doc.getElementById('dc-tx-count').textContent,
+      stepHead: doc.querySelector('.tx-step-num').textContent,
+      follow: doc.getElementById('dc-follow-btn').textContent,
+      search: doc.getElementById('dc-search-input').placeholder,
+      playLabel: doc.getElementById('dc-play-btn').getAttribute('aria-label'),
+      keys: doc.querySelector('.shortcut-hint').textContent,
+      railTab: doc.getElementById('dc-tab-pl').textContent
+    };`);
+
+  try {
+    await chrome.openHost(`${fx.host.origin}/?locale=en-US`);
+    await chrome.waitFor("document.getElementById('app').contentDocument.querySelectorAll('#dc-recent-list .pl-row').length === 2", { label: "recent videos on the welcome view" });
+    let w = await welcome();
+    assert.equal(w.lang, "en");
+    assert.equal(w.htmlLang, "en");
+    assert.equal(w.title, "Drawcast Animated Whiteboard");
+    assert.equal(w.status, "Idle · No script loaded");
+    assert.equal(w.demo, "Play Sample Demo");
+    assert.equal(w.openPlaylist, "Open playlist");
+    assert.equal(w.recentHeading, "Recent videos");
+    assert.equal(w.codeCount, 4);
+    assert.equal(w.zhPressed, "false");
+
+    // EN -> 中 on the welcome view
+    await chrome.app(`doc.querySelector('#dc-welcome [data-lang="zh-CN"]').click(); return true;`);
+    w = await welcome();
+    assert.equal(w.lang, "zh-CN");
+    assert.equal(w.htmlLang, "zh-CN");
+    assert.equal(w.title, "Drawcast 动画白板");
+    assert.equal(w.status, "空闲 · 还没有载入脚本");
+    assert.equal(w.demo, "播放示例");
+    assert.equal(w.openPlaylist, "打开播放列表");
+    assert.equal(w.recentHeading, "最近的视频");
+    assert.match(w.step2, /^再用校验通过的 Drawcast v1 脚本调用 show_drawcast/);
+    assert.equal(w.codeCount, 4, "inline code survives the switch");
+    assert.equal(w.zhPressed, "true");
+    for (let i = 0; i < 50 && fx.library.getPrefs().language !== "zh-CN"; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(fx.library.getPrefs().language, "zh-CN", "the choice is saved by the plugin, not only in the iframe");
+
+    // 中 -> EN -> 中
+    await chrome.app(`doc.querySelector('#dc-welcome [data-lang="en"]').click(); return true;`);
+    w = await welcome();
+    assert.equal(w.title, "Drawcast Animated Whiteboard");
+    assert.equal(w.htmlLang, "en");
+    await chrome.app(`doc.querySelector('#dc-welcome [data-lang="zh-CN"]').click(); return true;`);
+    assert.equal((await welcome()).title, "Drawcast 动画白板");
+
+    // Play a script, then flip the top bar both ways without interrupting playback
+    const result = await handleToolCall("show_drawcast", { script: SAMPLE_TEST_SCRIPT }, fx.toolOptions);
+    await chrome.evalJs(`window.__sendToolResult(${JSON.stringify(result)})`);
+    await chrome.waitFor("(() => { const s = document.getElementById('app').contentWindow.__drawcastDebug.getState(); return s.ready && s.hasCanvas && s.playing; })()", { label: "playback" });
+    let tb = await topbar();
+    assert.equal(tb.exportBtn, "在 drawcast.me 打开 / 导出 MP4");
+    assert.equal(tb.playlistBtn, "☰ 播放列表");
+    assert.equal(tb.steps, "2 步");
+    assert.equal(tb.txToggle, "文字稿");
+    assert.equal(tb.txHeading, "文字稿与步骤");
+    assert.equal(tb.txCount, "2 步");
+    assert.equal(tb.stepHead, "第 1 步");
+    assert.equal(tb.follow, "回到当前句");
+    assert.equal(tb.search, "筛选字幕或 at 关键词（/）…");
+    assert.equal(tb.playLabel, "暂停");
+    assert.match(tb.keys, /Shift\+N\/P 下一个\/上一个视频/);
+    assert.equal(tb.railTab, "播放列表");
+
+    const before = await chrome.app(`doc.querySelector('#dc-stage canvas').__marker = 'same-canvas'; return dbg.getState().time;`);
+    await chrome.app(`doc.querySelector('#dc-topbar [data-lang="en"]').click(); return true;`);
+    tb = await topbar();
+    assert.equal(tb.lang, "en");
+    assert.equal(tb.exportBtn, "Open on drawcast.me / Export MP4");
+    assert.equal(tb.playlistBtn, "☰ Playlist");
+    assert.equal(tb.steps, "2 steps");
+    assert.equal(tb.txHeading, "Transcript & Steps");
+    assert.equal(tb.stepHead, "Step #1");
+    assert.equal(tb.follow, "Back to current");
+    assert.equal(tb.playLabel, "Pause");
+    assert.equal(tb.voice, "Browser voice");
+    await new Promise((r) => setTimeout(r, 300));
+    const after = await chrome.app(`const s = dbg.getState(); return { playing: s.playing, ready: s.ready, time: s.time, sameCanvas: doc.querySelector('#dc-stage canvas').__marker === 'same-canvas' };`);
+    assert.equal(after.ready, true);
+    assert.equal(after.sameCanvas, true, "switching language must not reload the script");
+    assert.ok(after.playing || after.time > before, `playback must keep going (before ${before}, after ${JSON.stringify(after)})`);
+    assert.ok(after.time >= before, `time must not jump back (before ${before}, after ${after.time})`);
+    await chrome.app(`doc.querySelector('#dc-topbar [data-lang="zh-CN"]').click(); return true;`);
+    tb = await topbar();
+    assert.equal(tb.steps, "2 步");
+    assert.equal(tb.voice, "浏览器语音");
+
+    // No English UI text is left in the Chinese interface (script content and product names aside)
+    const leftovers = await chrome.app(`
+      const allowed = new Set(["Drawcast", "drawcast", "me", "MP", "TTS", "EN", "Shift", "at", "read", "guide", "show", "speed", "Antigravity", "Excalidraw", "OpenAI"]);
+      const skip = (el) => el.closest('.tx-list, .dc-board, #dc-title, .pl-row-title, select, script, style');
+      const words = [];
+      const collect = (text, where) => { for (const w of (text.match(/[A-Za-z]{2,}/g) || [])) if (!allowed.has(w)) words.push(w + ' @ ' + where); };
+      for (const el of doc.querySelector('.shell').querySelectorAll('*')) {
+        if (skip(el)) continue;
+        for (const node of el.childNodes) if (node.nodeType === 3) collect(node.textContent, el.id || el.className || el.tagName);
+        // Row buttons name the video in their labels; that part is user content.
+        if (el.matches('.pl-play, .pl-item-menu')) continue;
+        for (const attr of ['title', 'aria-label', 'placeholder']) if (el.hasAttribute(attr)) collect(el.getAttribute(attr), (el.id || el.tagName) + '[' + attr + ']');
+      }
+      return words;`);
+    assert.deepEqual(leftovers, [], `English left in the zh-CN interface: ${leftovers.join(", ")}`);
+
+    // The saved choice comes back from the plugin even when the iframe's storage is empty
+    await chrome.evalJs("localStorage.clear()");
+    await chrome.openHost(`${fx.host.origin}/?locale=en-US`);
+    await chrome.waitFor("document.getElementById('app').contentWindow.__drawcastDebug.getState().lang === 'zh-CN'", { label: "the saved language" });
+    assert.equal((await welcome()).title, "Drawcast 动画白板");
+
+    // Without a saved choice the host locale decides (headless Chrome itself reports en-US)
+    fx.library.setPrefs({ language: null });
+    await chrome.evalJs("localStorage.clear()");
+    await chrome.openHost(`${fx.host.origin}/?locale=zh-Hans-CN`);
+    await chrome.waitFor("document.getElementById('app').contentWindow.__drawcastDebug.getState().lang === 'zh-CN'", { label: "the host locale" });
+    assert.equal((await welcome()).htmlLang, "zh-CN");
+    await chrome.evalJs("localStorage.clear()");
+    await chrome.openHost(`${fx.host.origin}/?locale=en-US`);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal((await welcome()).lang, "en");
+  } finally {
+    await chrome.close();
+    await fx.close();
+  }
+});
+
+test("12. Headless Chrome: playlist panel lists saved videos, plays items, previous/next, Shift+N/P, autoplay and loop, menus, layouts", async (t) => {
+  const chromePath = findChromeBinary();
+  if (!chromePath) {
+    t.skip("No Chrome/Chromium/Edge binary found on this machine");
+    return;
+  }
+  const mockTts = await startMockOpenAiTtsServer({ clipDurationSec: 0.4 });
+  const fx = await startPlayerFixture({ ttsUrl: mockTts.speechUrl });
+  const lib = fx.library;
+  const a = lib.saveVideo({ script: SAMPLE_TEST_SCRIPT, payload: payloadFor(SAMPLE_TEST_SCRIPT), playlist: "Series" });
+  sleepSync(5);
+  const b = lib.saveVideo({ script: ZH_TEST_SCRIPT, payload: payloadFor(ZH_TEST_SCRIPT), playlist: "Series" });
+  sleepSync(5);
+  const c = lib.saveVideo({ script: SAMPLE_DEMO_SCRIPTS.en, payload: payloadFor(SAMPLE_DEMO_SCRIPTS.en), playlist: "Series" });
+  sleepSync(5);
+  const d = lib.saveVideo({ script: SAMPLE_DEMO_SCRIPTS["zh-CN"] }); // no payload: plays through show_drawcast
+  const [idA, idB, idC, idD] = [a, b, c, d].map((x) => x.video.id);
+  const seriesId = a.playlist.id;
+  const chrome = await launchChrome(chromePath, { width: 420, height: 960 });
+  const st = () => chrome.app("return dbg.getState();");
+  const rows = () => chrome.app("return [...doc.querySelectorAll('#dc-pl-list .pl-row')].map((li) => ({ id: li.dataset.id, current: li.classList.contains('current'), title: li.querySelector('.pl-row-title').textContent }));");
+  const waitPlaying = (id) =>
+    chrome.waitFor(
+      `(() => { const s = document.getElementById('app').contentWindow.__drawcastDebug.getState(); return s.currentVideoId === ${JSON.stringify(id)} && s.ready && s.hasCanvas; })()`,
+      { timeoutMs: 20_000, label: `video ${id} to play` },
+    );
+  const key = (k) => chrome.app(`doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, shiftKey: true, bubbles: true })); return true;`);
+
+  try {
+    await chrome.openHost(`${fx.host.origin}/?locale=en-US`);
+    // The welcome view is no longer a dead end: it lists recent videos and opens the playlist
+    await chrome.waitFor("document.getElementById('app').contentDocument.querySelectorAll('#dc-recent-list .pl-row').length === 4", { label: "recent videos" });
+    await chrome.app("doc.getElementById('dc-welcome-pl-btn').click(); return true;");
+    await chrome.waitFor("document.getElementById('app').contentDocument.querySelectorAll('#dc-pl-list .pl-row').length === 4", { label: "all videos in the panel" });
+    assert.equal(await chrome.app("return doc.getElementById('dc-pl-panel').hidden;"), false);
+    // Elements whose class sets display must still disappear when hidden (no next page here)
+    assert.equal(await chrome.app("return doc.getElementById('dc-pl-more').getClientRects().length;"), 0, "Load more must not show without a next page");
+    assert.deepEqual((await rows()).map((r) => r.id), [idD, idC, idB, idA], "All videos lists the library newest first");
+    assert.deepEqual((await rows()).map((r) => r.title), ["Drawcast 是怎么工作的", "How Drawcast Works", "TCP 三次握手", "DNS Resolution Flow"]);
+
+    // A video without a stored payload is validated again and played
+    await chrome.app(`doc.querySelector('#dc-pl-list .pl-row[data-id="${idD}"] .pl-play').click(); return true;`);
+    await waitPlaying(idD);
+    assert.equal(await chrome.app("return doc.getElementById('dc-title').textContent;"), "Drawcast 是怎么工作的");
+
+    // Pick the user playlist and play its second item
+    await chrome.app(`const sel = doc.getElementById('dc-pl-select'); sel.value = ${JSON.stringify(seriesId)}; sel.dispatchEvent(new win.Event('change', { bubbles: true })); return true;`);
+    await chrome.waitFor(`(() => { const ids = [...document.getElementById('app').contentDocument.querySelectorAll('#dc-pl-list .pl-row')].map((li) => li.dataset.id); return ids.join() === ${JSON.stringify([idA, idB, idC].join())}; })()`, { label: "the Series playlist" });
+    await chrome.app(`doc.querySelector('#dc-pl-list .pl-row[data-id="${idB}"] .pl-play').click(); return true;`);
+    await waitPlaying(idB);
+    let s = await st();
+    assert.equal(s.queueSource, seriesId);
+    assert.equal(s.queueLength, 3);
+    assert.equal(s.autoplay, true, "autoplay is on by default inside a user playlist");
+    assert.deepEqual((await rows()).filter((r) => r.current).map((r) => r.id), [idB], "now-playing marker");
+    assert.equal(await chrome.app(`return doc.querySelector('#dc-pl-list .pl-row.current').getAttribute('aria-current');`), "true");
+    assert.equal(await chrome.app("return doc.getElementById('dc-title').textContent;"), "TCP 三次握手");
+
+    // Narrow pane: transcript and playlist are tabs of one rail, no horizontal overflow
+    const narrow = await chrome.app(`return {
+      tabs: !doc.getElementById('dc-rail-tabs').hidden,
+      tx: doc.getElementById('dc-tx-panel').hidden,
+      split: doc.getElementById('dc-workspace').classList.contains('split'),
+      scrollWidth: doc.documentElement.scrollWidth
+    };`);
+    assert.deepEqual(narrow, { tabs: true, tx: true, split: false, scrollWidth: narrow.scrollWidth });
+    assert.ok(narrow.scrollWidth <= 420, `overflow at 420px: ${narrow.scrollWidth}`);
+
+    // Next / previous buttons; switching stops the old audio and revokes its object URL
+    await chrome.waitFor("document.getElementById('app').contentWindow.__drawcastDebug.getState().masterAudioReady", { label: "local TTS for the current video" });
+    const oldBlob = (await st()).audioBlobUrl;
+    assert.match(oldBlob, /^blob:/);
+    await chrome.app("doc.getElementById('dc-pl-next').click(); return true;");
+    await waitPlaying(idC);
+    const revoked = await chrome.app(`try { await win.fetch(${JSON.stringify(oldBlob)}); return false; } catch { return true; }`);
+    assert.equal(revoked, true, "the previous video's audio object URL must be revoked");
+    assert.notEqual(await chrome.app("return doc.getElementById('dc-audio').src;"), oldBlob);
+    await chrome.app("doc.getElementById('dc-pl-prev').click(); return true;");
+    await waitPlaying(idB);
+
+    // Shift+N / Shift+P, but never while typing
+    await key("N");
+    await waitPlaying(idC);
+    await key("P");
+    await waitPlaying(idB);
+    await chrome.app("doc.getElementById('dc-pl-actions-btn').click(); return true;");
+    await chrome.app("[...doc.querySelectorAll('#dc-pl-actions .chip')][0].click(); return true;");
+    await chrome.waitFor("document.getElementById('app').contentDocument.activeElement.classList.contains('pl-input')", { label: "the new playlist name field" });
+    await key("N");
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal((await st()).currentVideoId, idB, "Shift+N must not fire while typing");
+    await chrome.app("doc.querySelector('#dc-pl-form .pl-input').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); doc.activeElement.blur(); return true;");
+
+    // Autoplay: when B ends, C starts
+    await chrome.app("dbg.seekTo(dbg.getState().duration - 0.05, true); return true;");
+    await waitPlaying(idC);
+
+    // Loop: after the last video comes the first; with autoplay off nothing starts
+    await chrome.app("doc.getElementById('dc-pl-loop').click(); return true;");
+    assert.equal((await st()).loop, true);
+    await chrome.app("dbg.seekTo(dbg.getState().duration - 0.05, true); return true;");
+    await waitPlaying(idA);
+    await chrome.app("doc.getElementById('dc-pl-autoplay').click(); return true;");
+    assert.equal((await st()).autoplay, false);
+    await chrome.app("dbg.seekTo(dbg.getState().duration - 0.05, true); return true;");
+    await new Promise((r) => setTimeout(r, 2500));
+    s = await st();
+    assert.equal(s.currentVideoId, idA, "autoplay off: the next video must not start");
+    assert.equal(s.playing, false);
+
+    // Per-item menu: rename, move down, remove from playlist (all inline)
+    const openMenu = (id) => chrome.app(`doc.querySelector('#dc-pl-list .pl-row[data-id="${id}"] .pl-item-menu').click(); return [...doc.querySelectorAll('#dc-pl-list .pl-row[data-id="${id}"] .pl-menu .chip')].map((b) => b.textContent);`);
+    const clickChip = (id, label) => chrome.app(`const chip = [...doc.querySelectorAll('#dc-pl-list .pl-row[data-id="${id}"] .pl-menu .chip')].find((b) => b.textContent === ${JSON.stringify(label)}); chip.click(); return true;`);
+    assert.deepEqual(await openMenu(idC), ["Rename", "Add to playlist…", "Move up", "Move down", "Remove from this playlist", "Delete from library"]);
+    await clickChip(idC, "Rename");
+    await chrome.app(`const input = doc.querySelector('#dc-pl-list .pl-menu .pl-input'); input.value = 'Drawcast in 20 seconds'; input.dispatchEvent(new win.Event('input', { bubbles: true })); return true;`);
+    await clickChip(idC, "Save");
+    await chrome.waitFor(`[...document.getElementById('app').contentDocument.querySelectorAll('#dc-pl-list .pl-row-title')].some((el) => el.textContent === 'Drawcast in 20 seconds')`, { label: "the renamed row" });
+    assert.equal(lib.getVideo(idC).video.title, "Drawcast in 20 seconds");
+    await openMenu(idA);
+    await clickChip(idA, "Move down");
+    await chrome.waitFor(`[...document.getElementById('app').contentDocument.querySelectorAll('#dc-pl-list .pl-row')].map((li) => li.dataset.id).join() === ${JSON.stringify([idB, idA, idC].join())}`, { label: "the new order" });
+    assert.deepEqual(lib.listVideos({ playlistId: seriesId }).ids, [idB, idA, idC]);
+    await openMenu(idC);
+    await clickChip(idC, "Remove from this playlist");
+    await chrome.waitFor(`document.getElementById('app').contentDocument.querySelectorAll('#dc-pl-list .pl-row').length === 2`, { label: "the removal" });
+    assert.deepEqual(lib.listVideos({ playlistId: seriesId }).ids, [idB, idA]);
+    assert.equal(lib.listVideos().total, 4, "removing from a playlist keeps the video");
+
+    // Delete from the library asks inline, never with window.confirm
+    await chrome.app(`win.confirm = () => { throw new Error('window.confirm must not be used'); }; const sel = doc.getElementById('dc-pl-select'); sel.value = 'all'; sel.dispatchEvent(new win.Event('change', { bubbles: true })); return true;`);
+    await chrome.waitFor("document.getElementById('app').contentDocument.querySelectorAll('#dc-pl-list .pl-row').length === 4", { label: "all videos again" });
+    await openMenu(idD);
+    await clickChip(idD, "Delete from library");
+    const confirmText = await chrome.app(`return doc.querySelector('#dc-pl-list .pl-row[data-id="${idD}"] .pl-form-text').textContent;`);
+    assert.match(confirmText, /^Delete “Drawcast 是怎么工作的” from the library\?/);
+    assert.ok(lib.listVideos().ids.includes(idD), "nothing is deleted before confirming");
+    await clickChip(idD, "Delete");
+    await chrome.waitFor("document.getElementById('app').contentDocument.querySelectorAll('#dc-pl-list .pl-row').length === 3", { label: "the deletion" });
+    assert.ok(!lib.listVideos().ids.includes(idD));
+
+    // Chinese playlist panel
+    await chrome.app(`doc.querySelector('#dc-topbar [data-lang="zh-CN"]').click(); return true;`);
+    const zhPanel = await chrome.app(`return {
+      autoplay: doc.getElementById('dc-pl-autoplay').textContent,
+      loop: doc.getElementById('dc-pl-loop').textContent,
+      prev: doc.getElementById('dc-pl-prev').textContent.trim(),
+      next: doc.getElementById('dc-pl-next').textContent.trim(),
+      all: doc.querySelector('#dc-pl-select option').textContent,
+      count: doc.getElementById('dc-pl-count').textContent,
+      meta: doc.querySelector('#dc-pl-list .pl-row-meta').textContent
+    };`);
+    assert.deepEqual(
+      { autoplay: zhPanel.autoplay, loop: zhPanel.loop, prev: zhPanel.prev, next: zhPanel.next, all: zhPanel.all, count: zhPanel.count },
+      { autoplay: "自动连播", loop: "循环", prev: "‹ 上一个", next: "下一个 ›", all: "全部视频（3）", count: "3 个视频" },
+    );
+    assert.match(zhPanel.meta, /^2 步 · /);
+
+    // Wide frame (>= 760 px): the playlist gets its own column beside the transcript
+    await chrome.setViewport(1000, 900);
+    await new Promise((r) => setTimeout(r, 200));
+    const wide = await chrome.app(`
+      const box = (id) => doc.getElementById(id).getBoundingClientRect();
+      return {
+        split: doc.getElementById('dc-workspace').classList.contains('split'),
+        tabsHidden: doc.getElementById('dc-rail-tabs').hidden,
+        txHidden: doc.getElementById('dc-tx-panel').hidden,
+        plLeft: box('dc-pl-panel').left,
+        playerRight: box('player-wrap').right,
+        scrollWidth: doc.documentElement.scrollWidth
+      };`);
+    assert.equal(wide.split, true);
+    assert.equal(wide.tabsHidden, true);
+    assert.equal(wide.txHidden, false);
+    assert.ok(wide.plLeft >= wide.playerRight, `playlist should sit beside the player: ${JSON.stringify(wide)}`);
+    assert.ok(wide.scrollWidth <= 1000);
+  } finally {
+    await chrome.close();
+    await fx.close();
+    await mockTts.close();
   }
 });
