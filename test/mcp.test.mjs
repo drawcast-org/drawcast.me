@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { preparePreview } from "../src/mcp/prepare.ts";
 import { createMcpHandler } from "../src/mcp/server.ts";
+
+import { unpackRequest } from "../src/player/share.ts";
 
 const root = path.join(import.meta.dirname, "..");
 const example = (name) => JSON.parse(readFileSync(path.join(root, "examples", `${name}.drawcast.json`), "utf8"));
@@ -66,6 +69,7 @@ test("the show tool points at a player page that loads the player from its base"
 test("the guide tool gives the chat quick start and named topics", async () => {
   const quick = (await rpc("tools/call", { name: "read_drawcast_guide", arguments: {} })).result.content[0].text;
   assert.match(quick, /^# Drawcast in a chat/);
+  assert.match(quick, /"output":"link"/);
   assert.match(quick, /\*\*Practice\.\*\*/);
   const pie = (await rpc("tools/call", { name: "read_drawcast_guide", arguments: { topics: ["pie"] } })).result.content[0].text;
   assert.match(pie, /^## Pie/);
@@ -77,7 +81,7 @@ test("the guide speaks only of the chat, never of the command-line tool", async 
   const quick = (await rpc("tools/call", { name: "read_drawcast_guide", arguments: {} })).result.content[0].text;
   const full = (await rpc("tools/call", { name: "read_drawcast_guide", arguments: { topics: ["full"] } })).result.content[0].text;
   for (const text of [quick, full]) {
-    assert.doesNotMatch(text, /drawcast (guide|check|snapshot|render|narration)|--narration|--sheet|\bMP4\b|result\.json|"src"|`src`/);
+    assert.doesNotMatch(text, /drawcast (guide|check|snapshot|render|narration)|--narration|--sheet|result\.json|"src"|`src`/);
   }
   assert.match(quick, /\n\n\*\*Practice\.\*\*/);
 });
@@ -124,6 +128,69 @@ test("a good script comes back ready for the player, with formulas typeset", asy
   // a script sent as a JSON string works too
   const asText = await rpc("tools/call", { name: "show_drawcast", arguments: { script: JSON.stringify(example("dns")) } });
   assert.ok(asText.result._meta.drawcast);
+});
+
+const show = async (args) => (await rpc("tools/call", { name: "show_drawcast", arguments: args })).result;
+
+test("output defaults to the existing player response, and exports the same prepared request on demand", async () => {
+  const script = example("pythagoras");
+  const narration = script.steps.flatMap((step, i) => step.say?.trim()
+    ? [{ step: i + 1, audio: "https://audio.example/step.mp3" }]
+    : []);
+  const args = { script, narration };
+  const player = await show(args);
+  assert.deepEqual(await show({ ...args, output: "player" }), player);
+  assert.equal(player.structuredContent, undefined);
+  assert.match(player.content[0].text, /^Playing the whiteboard in the chat/);
+
+  const link = await show({ ...args, output: "link" });
+  const both = await show({ ...args, output: "both" });
+  assert.equal(link.isError, undefined);
+  assert.equal(link._meta?.drawcast, undefined);
+  assert.deepEqual(both._meta.drawcast, player._meta.drawcast);
+  const expected = player._meta.drawcast;
+  assert.ok(Object.keys(expected.math).length);
+  assert.ok(expected.voice.some(Boolean));
+  const exportUrl = link.structuredContent?.exportUrl;
+  assert.ok(exportUrl);
+  assert.equal(both.structuredContent?.exportUrl, exportUrl);
+  const url = new URL(exportUrl);
+  assert.equal(url.origin, "https://player.example");
+  assert.equal(url.pathname, "/export");
+  assert.equal(url.search, "");
+  assert.deepEqual(await unpackRequest(url.hash.slice(1)), expected);
+  for (const result of [link, both]) assert.ok(result.content[0].text.includes(exportUrl));
+  assert.doesNotMatch(link.content[0].text, /Playing the whiteboard/);
+});
+
+test("invalid scripts and narration never produce an export link", async () => {
+  for (const output of ["link", "both"]) {
+    for (const args of [
+      { script: { drawcast: 1, steps: [] } },
+      { script: example("pythagoras"), narration: [{ step: 999, audio: "https://audio.example/step.mp3" }] },
+    ]) {
+      const result = await show({ ...args, output });
+      assert.equal(result.isError, true);
+      assert.equal(result.structuredContent, undefined);
+      assert.equal(result._meta?.drawcast, undefined);
+      assert.doesNotMatch(result.content[0].text, /\/export#/);
+    }
+  }
+});
+
+test("an oversized export link is omitted, with playback still available in both mode", async () => {
+  const script = { ...example("dns"), title: randomBytes(1_500_000).toString("base64") };
+  const link = await show({ script, output: "link" });
+  const both = await show({ script, output: "both" });
+  assert.equal(link.isError, true);
+  assert.equal(link._meta?.drawcast, undefined);
+  assert.equal(both.isError, undefined);
+  assert.equal(both._meta.drawcast.script.title, script.title);
+  for (const result of [link, both]) {
+    assert.equal(result.structuredContent, undefined);
+    assert.match(result.content[0].text, /shorten/i);
+    assert.doesNotMatch(result.content[0].text, /\/export#/);
+  }
 });
 
 test("concurrent previews keep their formula results request-local", async () => {
@@ -233,6 +300,13 @@ test("modern requests carry their version and get complete results", async () =>
   const shown = await answer(await modern("tools/call", { name: "show_drawcast", arguments: { script: example("dns") } }));
   assert.equal(shown.result.resultType, "complete");
   assert.ok(shown.result._meta.drawcast);
+  const exported = await answer(await modern("tools/call", {
+    name: "show_drawcast", arguments: { script: example("dns"), output: "link" },
+  }));
+  assert.equal(exported.result.resultType, "complete");
+  assert.equal(exported.result._meta?.drawcast, undefined);
+  const url = new URL(exported.result.structuredContent.exportUrl);
+  assert.deepEqual(await unpackRequest(url.hash.slice(1)), shown.result._meta.drawcast);
   const missing = await modern("no/such/method");
   assert.equal(missing.status, 404);
   assert.equal((await answer(missing)).error.code, -32601);
@@ -281,6 +355,33 @@ test("the site endpoint loads the player from the deployment the request reached
   assert.deepEqual(production._meta.ui.csp.resourceDomains, ["https://drawcast.me"]);
   const preview = await read({ "x-forwarded-host": "drawcast-git-x.vercel.app", "x-forwarded-proto": "https" });
   assert.match(preview.text, /src="https:\/\/drawcast-git-x\.vercel\.app\/player\/live\.js"/);
+  assert.deepEqual(preview._meta.ui.csp.connectDomains, ["https://drawcast-git-x.vercel.app", "https://drawcast.me"]);
+});
+
+test("export links and their narration relay use the configured site origin", async () => {
+  const { handle } = await import("../src/mcp/site.ts");
+  const response = await handle(new Request("http://internal/api/mcp", {
+    method: "POST",
+    headers: { ...HEADERS, "x-forwarded-host": "other.example", "x-forwarded-proto": "https" },
+    body: JSON.stringify({
+      jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: {
+        name: "show_drawcast",
+        arguments: {
+          script: { drawcast: 1, steps: [{ say: "Hello." }] },
+          narration: [{ step: 1, audio: "https://audio.example/step.mp3" }],
+          output: "both",
+        },
+      },
+    }),
+  }));
+  const { result } = await answer(response);
+  const url = new URL(result.structuredContent.exportUrl);
+  assert.equal(url.origin, "https://drawcast.me");
+  assert.equal(url.pathname, "/export");
+  const request = await unpackRequest(url.hash.slice(1));
+  assert.deepEqual(request, result._meta.drawcast);
+  assert.equal(new URL(request.voice[0]).origin, url.origin);
 });
 
 test("the site routes /mcp to the function and lets chats load the player", () => {
