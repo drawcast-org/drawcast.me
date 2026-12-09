@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { ALL_FORMATS, BufferSource, Input } from "mediabunny";
 import { findBrowser, launchBrowser } from "./browser.ts";
+import { createMcpHandler } from "../src/mcp/server.ts";
 import { packRequest, unpackRequest, videoFileName } from "../src/player/share.ts";
 
 const root = path.join(import.meta.dirname, "..");
@@ -197,7 +198,7 @@ test("the export page saves a whiteboard as an MP4 with its recorded voice", asy
   assert.equal(bfcache.download, bfcache.url, "the download link keeps its Blob URL after BFCache restoration");
 });
 
-test("export cancellation during frame rendering is reported normally and never downloads", async (t) => {
+test("an MCP export link renders the titled board and can be cancelled without a download", async (t) => {
   if (!findBrowser()) return t.skip("requires an installed Chrome, Chromium or Edge");
   if (!existsSync(path.join(site, "player", "export.js"))) return t.skip("requires the built site: run `npm run build:site` first");
   const server = createServer(async (req, res) => {
@@ -213,15 +214,28 @@ test("export cancellation during frame rendering is reported normally and never 
   const browser = await launchBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage();
-  await page.goto(`${origin}/export`);
-  const script = { drawcast: 1, steps: Array.from({ length: 10 }, (_, i) => ({ say: `Wait ${i}.`, do: [{ add: { id: `a${i}`, type: "rectangle", x: 10 + i, y: 10, width: 10, height: 10 } }] })) };
-  const requestPromise = { script, images: {}, math: {}, output: { width: 1280, height: 720 } };
-  await page.goto(`${origin}/export#${await packRequest(requestPromise)}`);
-  await page.waitForFunction(() => Number(document.getElementById("progress")?.max) > 1);
-  await page.evaluate(() => {
-    document.getElementById("cancel").click();
-    document.getElementById("cancel").click();
-  });
+  const script = {
+    drawcast: 1,
+    title: "Silent square",
+    steps: [{ duration: 4, do: [{ add: { id: "square", type: "rectangle", x: 120, y: 120, width: 140, height: 140 } }] }],
+  };
+  const handle = createMcpHandler({ playerBase: `${origin}/player/` });
+  const response = await handle(new Request(`${origin}/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({
+      jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: { name: "show_drawcast", arguments: { script, output: "link" } },
+    }),
+  }));
+  assert.equal(response.status, 200);
+  const body = await response.text();
+  const { result } = JSON.parse(body.startsWith("{") ? body : body.split("\n").find((line) => line.startsWith("data: "))?.slice(6));
+  await page.goto(result.structuredContent.exportUrl);
+  await page.waitForFunction(() => document.getElementById("title")?.textContent === "Silent square");
+  await page.waitForFunction(() => Number(document.getElementById("progress")?.value) > 0);
+  assert.match(await page.$eval("#status", (node) => node.textContent), /Drawing the video: \d+%/);
+  await page.click("#cancel");
   await page.waitForFunction(() => /Export cancelled/.test(document.getElementById("status")?.textContent ?? ""), { timeout: 10_000 });
   assert.equal(await page.$eval("#status", (node) => node.textContent), "Export cancelled.");
   assert.equal(await page.$eval("#done", (node) => node.hidden), true, "cancelled export does not expose a video");
