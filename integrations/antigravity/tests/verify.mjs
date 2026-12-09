@@ -5,13 +5,13 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync, readdirSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync, readdirSync, mkdirSync, utimesSync } from "node:fs";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { dirname, join, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import vm from "node:vm";
 
 import {
@@ -52,7 +52,9 @@ import {
   DrawcastLibrary,
   LibraryError,
   canonicalJson,
+  isLibraryDisabled,
   resolveLibraryDir,
+  resolveLibraryLimits,
   videoIdForScript,
 } from "../bin/library.mjs";
 import { MESSAGES, SAMPLE_DEMO_SCRIPTS, normalizeLanguage, resolveLanguage } from "../bin/player-i18n.mjs";
@@ -252,6 +254,7 @@ const SAMPLE_TEST_SCRIPT = {
 const APP_LIBRARY_TOOL_NAMES = [
   "drawcast_library_list",
   "drawcast_library_get",
+  "drawcast_library_replay",
   "drawcast_library_rename",
   "drawcast_library_delete",
   "drawcast_playlist_create",
@@ -1177,7 +1180,8 @@ test("8. Local library: dedup, playlists and ordering, corrupt index rebuild, pa
     assert.equal(again.video.createdAt, first.video.createdAt);
     assert.ok(again.video.updatedAt > first.video.updatedAt, "updatedAt must move forward");
     assert.equal(lib.listVideos().total, 1);
-    assert.deepEqual(readdirSync(join(dir, "videos")), [`${idA}.json`]);
+    // The payload lives in its own file so listing and exporting never parse it
+    assert.deepEqual(readdirSync(join(dir, "videos")).sort(), [`${idA}.json`, `${idA}.payload.json`]);
 
     // `playlist` files videos by name, creating the playlist once
     sleepSync(5);
@@ -1382,7 +1386,7 @@ test("10. Stdio MCP E2E: show_drawcast auto-saves, playlist argument, App-only l
     assert.equal(show1.isError, undefined);
     assert.equal(show1.structuredContent.mode, "play");
     const idA = videoIdForScript(SAMPLE_TEST_SCRIPT);
-    assert.deepEqual(show1.structuredContent.library, { id: idA, created: true, playlistId: null, playlistName: null });
+    assert.deepEqual(show1.structuredContent.library, { id: idA, created: true, playlistId: null, playlistName: null, pruned: 0 });
     assert.deepEqual(show1._meta.library, show1.structuredContent.library);
     assert.match(show1.content[0].text, /Saved to the user's local Drawcast library/);
     assert.ok(existsSync(join(libraryDir, "videos", `${idA}.json`)));
@@ -1418,7 +1422,7 @@ test("10. Stdio MCP E2E: show_drawcast auto-saves, playlist argument, App-only l
     assert.deepEqual(got.script, SAMPLE_TEST_SCRIPT);
     assert.deepEqual(got.payload.script, SAMPLE_TEST_SCRIPT);
     assert.ok(got.shareUrl.startsWith("https://drawcast.me/export#"));
-    assert.equal(got.video.speed, 1);
+    assert.equal(got.video.speed, 1.5, "showing a script again without a speed keeps the stored speed");
 
     assert.equal((await call("drawcast_library_rename", { id: idA, title: "域名解析" })).structuredContent.video.title, "域名解析");
     assert.deepEqual((await call("drawcast_playlist_reorder", { playlistId: plId, itemIds: [idC, idB] })).structuredContent.itemIds, [idC, idB]);
@@ -1483,20 +1487,34 @@ test("10. Stdio MCP E2E: show_drawcast auto-saves, playlist argument, App-only l
 });
 
 /** Starts the fake host with real tool handling (library in a temp dir, mock drawcast.me, optional mock TTS). */
-async function startPlayerFixture({ ttsUrl = "" } = {}) {
+async function startPlayerFixture({ ttsUrl = "", libraryOff = false } = {}) {
   const libraryDir = makeTempDir("drawcast-agy-ui-lib-");
   const library = new DrawcastLibrary(libraryDir);
   const upstream = await startUpstreamMock();
-  const toolOptions = { library, endpoint: upstream.url, ttsUrl };
+  const toolOptions = libraryOff
+    ? { libraryOff: true, endpoint: upstream.url, ttsUrl }
+    : { library, endpoint: upstream.url, ttsUrl };
+  // delays: tool name -> ms to hold the reply (the work itself happens at once, like a slow network);
+  // failOnce: tool name -> { match(args), result } returned once instead of the real result
+  const delays = {};
+  const failOnce = {};
   const host = await startAppHost({
     playerHtml: buildPlayerHtml(),
-    onToolCall: (name, args) => handleToolCall(name, args, toolOptions),
+    onToolCall: async (name, args) => {
+      const fail = failOnce[name];
+      const res = fail && fail.match(args) ? (delete failOnce[name], fail.result) : await handleToolCall(name, args, toolOptions);
+      if (delays[name]) await new Promise((r) => setTimeout(r, delays[name]));
+      return res;
+    },
   });
   return {
     library,
     libraryDir,
     host,
+    upstream,
     toolOptions,
+    delays,
+    failOnce,
     close: async () => {
       await host.close();
       await upstream.close();
@@ -1844,5 +1862,284 @@ test("12. Headless Chrome: playlist panel lists saved videos, plays items, previ
     await chrome.close();
     await fx.close();
     await mockTts.close();
+  }
+});
+
+test("13. Library robustness: locked or newer index never wiped, salvage, cross-process lock, kept narration and speed, caps and pruning, pack limits, temp files", async () => {
+  const dirs = [];
+  const fresh = (prefix = "drawcast-agy-robust-") => {
+    const d = makeTempDir(prefix);
+    dirs.push(d);
+    return d;
+  };
+  try {
+    // --- An index that cannot be read right now is retried, then reported without touching anything
+    {
+      const dir = fresh();
+      const lib = new DrawcastLibrary(dir);
+      const { video } = lib.saveVideo({ script: SAMPLE_TEST_SCRIPT, payload: payloadFor(SAMPLE_TEST_SCRIPT) });
+      const pl = lib.createPlaylist("Keep me", [video.id]);
+      lib.setPrefs({ language: "zh-CN" });
+      const before = readFileSync(join(dir, "index.json"), "utf8");
+      const busy = () => Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+
+      const flaky = new DrawcastLibrary(dir);
+      let failures = 2;
+      flaky._readFile = (file) => {
+        if (failures-- > 0) throw busy();
+        return readFileSync(file, "utf8");
+      };
+      assert.deepEqual(flaky.listVideos({ playlistId: pl.id }).ids, [video.id], "a transient lock is retried");
+
+      const locked = new DrawcastLibrary(dir);
+      locked._readFile = () => {
+        throw busy();
+      };
+      assertLibraryError(() => locked.listVideos(), "io");
+      assertLibraryError(() => locked.createPlaylist("Other"), "io");
+      assert.equal(readFileSync(join(dir, "index.json"), "utf8"), before, "a locked index must not be rewritten");
+      assert.ok(!readdirSync(dir).some((f) => f.startsWith("index.corrupt-")), "a locked index is not corruption");
+      assert.deepEqual(new DrawcastLibrary(dir).getPrefs(), { language: "zh-CN" });
+
+      // --- An index from a newer plugin is refused and left exactly as it is
+      const newer = JSON.stringify({ drawcastLibrary: 2, videos: {}, playlists: [{ id: "abcdef123456", name: "Future", itemIds: [] }], extra: true });
+      writeFileSync(join(dir, "index.json"), newer, "utf8");
+      assertLibraryError(() => new DrawcastLibrary(dir).listVideos(), "newer_version");
+      assertLibraryError(() => new DrawcastLibrary(dir).saveVideo({ script: ZH_TEST_SCRIPT }), "newer_version");
+      assert.equal(readFileSync(join(dir, "index.json"), "utf8"), newer);
+      assert.ok(!readdirSync(dir).some((f) => f.startsWith("index.corrupt-")));
+
+      // --- Valid JSON with the wrong shape: rebuilt, but its playlists and preferences are kept
+      writeFileSync(
+        join(dir, "index.json"),
+        JSON.stringify({ drawcastLibrary: 1, videos: "oops", playlists: [{ id: pl.id, name: "Keep me", itemIds: [video.id] }], prefs: { language: "zh-CN" } }),
+        "utf8",
+      );
+      const salvaged = new DrawcastLibrary(dir);
+      const listed = salvaged.listVideos({ playlistId: pl.id });
+      assert.deepEqual(listed.ids, [video.id]);
+      assert.equal(listed.playlist.name, "Keep me");
+      assert.deepEqual(salvaged.getPrefs(), { language: "zh-CN" });
+      assert.ok(readdirSync(dir).some((f) => f.startsWith("index.corrupt-")), "the damaged index is kept aside");
+    }
+
+    // --- Cross-process lock: four processes creating playlists at once lose nothing
+    {
+      const dir = fresh();
+      new DrawcastLibrary(dir).listVideos();
+      const libUrl = pathToFileURL(join(PLUGIN_ROOT, "bin", "library.mjs")).href;
+      const code = `import { DrawcastLibrary } from ${JSON.stringify(libUrl)};
+        const lib = new DrawcastLibrary(process.argv[1], { lockTimeoutMs: 20000 });
+        for (let i = 0; i < 15; i++) lib.createPlaylist("p" + process.argv[2] + "-" + i);`;
+      const runs = [0, 1, 2, 3].map(
+        (k) =>
+          new Promise((resolveRun, rejectRun) => {
+            const child = spawn(process.execPath, ["--input-type=module", "-e", code, dir, String(k)], { stdio: ["ignore", "ignore", "pipe"] });
+            let err = "";
+            child.stderr.on("data", (c) => (err += c));
+            child.on("exit", (status) => (status === 0 ? resolveRun() : rejectRun(new Error(`child ${k} exited ${status}: ${err}`))));
+          }),
+      );
+      await Promise.all(runs);
+      const names = new DrawcastLibrary(dir).listVideos().playlists.map((p) => p.name);
+      assert.equal(names.length, 60, `lost updates between processes: ${names.length}/60 playlists`);
+      assert.ok(!existsSync(join(dir, "index.lock")), "the lock is released");
+
+      // A lock left by a crashed process is broken once stale; a live one makes callers wait, then report busy
+      writeFileSync(join(dir, "index.lock"), "12345 crashed", "utf8");
+      const past = new Date(Date.now() - 60_000);
+      utimesSync(join(dir, "index.lock"), past, past);
+      assert.equal(new DrawcastLibrary(dir).createPlaylist("After a crash").name, "After a crash");
+      writeFileSync(join(dir, "index.lock"), "99999 alive", "utf8");
+      const impatient = new DrawcastLibrary(dir, { lockTimeoutMs: 150 });
+      const started = Date.now();
+      assertLibraryError(() => impatient.createPlaylist("Blocked"), "busy");
+      assert.ok(Date.now() - started >= 140, "it waited for the lock before giving up");
+      rmSync(join(dir, "index.lock"));
+      assert.ok(!new DrawcastLibrary(dir).listVideos().playlists.some((p) => p.name === "Blocked"));
+    }
+
+    // --- Narration and speed survive a re-save that does not mention them; oversized narration is dropped, flagged
+    {
+      const dir = fresh();
+      const lib = new DrawcastLibrary(dir);
+      const narration = [{ step: 1, audio: "https://example.com/one.mp3" }];
+      const { video } = lib.saveVideo({ script: SAMPLE_TEST_SCRIPT, payload: payloadFor(SAMPLE_TEST_SCRIPT), speed: 1.5, narration });
+      lib.saveVideo({ script: SAMPLE_TEST_SCRIPT, payload: payloadFor(SAMPLE_TEST_SCRIPT) });
+      let got = lib.getVideo(video.id);
+      assert.deepEqual(got.narration, narration, "narration is kept when none is passed");
+      assert.equal(got.video.speed, 1.5, "speed is kept when none is passed");
+      lib.saveVideo({ script: SAMPLE_TEST_SCRIPT, speed: 2 });
+      assert.equal(lib.getVideo(video.id).video.speed, 2, "an explicit speed still updates it");
+      assert.ok(lib.getVideo(video.id).payload, "a re-save without a payload keeps the stored payload");
+      const huge = [{ step: 1, audio: "data:audio/wav;base64," + "A".repeat(2 * 1024 * 1024 + 10) }];
+      lib.saveVideo({ script: ZH_TEST_SCRIPT, narration: huge });
+      got = lib.getVideo(videoIdForScript(ZH_TEST_SCRIPT));
+      assert.equal(got.narration, null);
+      assert.equal(got.video.narrationDropped, true);
+    }
+
+    // --- Caps: oldest-first pruning that never touches videos in a user playlist
+    {
+      const dir = fresh();
+      const lib = new DrawcastLibrary(dir, { maxVideos: 3 });
+      const script = (n) => ({ ...CACHE_TEST_SCRIPT, title: `Video ${n}` });
+      const kept = lib.saveVideo({ script: script(0), playlist: "Pinned" }).video.id;
+      const ids = [kept];
+      for (let n = 1; n <= 4; n++) {
+        sleepSync(5);
+        ids.push(lib.saveVideo({ script: script(n) }).video.id);
+      }
+      const left = lib.listVideos().ids;
+      assert.equal(left.length, 3);
+      assert.ok(left.includes(kept), "a video in a playlist is never pruned");
+      assert.deepEqual(new Set(left), new Set([kept, ids[3], ids[4]]), "the least recently shown go first");
+      assert.ok(!existsSync(join(dir, "videos", `${ids[1]}.json`)));
+
+      const byBytes = new DrawcastLibrary(fresh(), { maxBytes: 1 });
+      byBytes.saveVideo({ script: script(1) });
+      sleepSync(5);
+      const last = byBytes.saveVideo({ script: script(2) });
+      assert.equal(last.pruned.length, 1);
+      assert.deepEqual(byBytes.listVideos().ids, [last.video.id], "the video just saved is never pruned");
+    }
+
+    // --- Pack export enforces the import limits and never reads payloads
+    {
+      const dir = fresh();
+      const lib = new DrawcastLibrary(dir);
+      const bigSay = "x".repeat(480 * 1024);
+      const ids = [];
+      for (let n = 0; n < 9; n++) {
+        ids.push(lib.saveVideo({ script: { drawcast: 1, title: `Big ${n}`, steps: [{ say: bigSay + n, do: [] }] } }).video.id);
+      }
+      const plId = lib.createPlaylist("Too big", ids).id;
+      assertLibraryError(() => lib.exportPack({ playlistId: plId }), "too_large");
+      assert.ok(!existsSync(join(dir, "packs")) || readdirSync(join(dir, "packs")).length === 0, "nothing is written when refused");
+      lib._readPayload = () => {
+        throw new Error("export must not read payloads");
+      };
+      lib.saveVideo({ script: SAMPLE_TEST_SCRIPT, payload: payloadFor(SAMPLE_TEST_SCRIPT) });
+      assert.equal(lib.exportPack({ videoIds: [videoIdForScript(SAMPLE_TEST_SCRIPT)] }).count, 1);
+    }
+
+    // --- Import reports partial success truthfully
+    {
+      const dir = fresh();
+      const lib = new DrawcastLibrary(dir);
+      const existing = lib.saveVideo({ script: SAMPLE_TEST_SCRIPT, playlist: "Course" });
+      const pack = { drawcastPack: 1, name: "course", videos: [{ script: SAMPLE_TEST_SCRIPT }, { script: ZH_TEST_SCRIPT }, { script: { drawcast: 1 } }] };
+      const res = lib.importPack(pack);
+      assert.equal(res.added, 1);
+      assert.equal(res.skipped, 1);
+      assert.equal(res.invalid, 1);
+      assert.equal(res.playlist.id, existing.playlist.id, "the playlist with the same name is reused");
+      assert.equal(res.playlist.reused, true);
+      assert.equal(res.playlistAdded, 1);
+      assert.equal(res.playlistSkipped, 1);
+      for (let i = lib.listVideos().playlists.length; i < 200; i++) lib.createPlaylist(`Filler ${i}`);
+      const full = lib.importPack({ drawcastPack: 1, name: "One too many", videos: [{ script: CACHE_TEST_SCRIPT }] });
+      assert.equal(full.added, 1, "the videos are still imported");
+      assert.equal(full.playlistError, "limit", "and the result says the playlist could not be made");
+      assert.equal(full.playlist, null);
+    }
+
+    // --- Temporary files a crash left behind are removed on the next start; fresh ones are left alone
+    {
+      const dir = fresh();
+      new DrawcastLibrary(dir).listVideos();
+      const old = join(dir, "videos", "abc.json.123.deadbeef.tmp");
+      const young = join(dir, "index.json.456.cafe.tmp");
+      writeFileSync(old, "partial", "utf8");
+      writeFileSync(young, "in flight", "utf8");
+      const past = new Date(Date.now() - 5 * 60_000);
+      utimesSync(old, past, past);
+      new DrawcastLibrary(dir).listVideos();
+      assert.ok(!existsSync(old), "stale temp file removed");
+      assert.ok(existsSync(young), "a temp file another process may still be writing is kept");
+    }
+
+    assert.equal(isLibraryDisabled({ DRAWCAST_LIBRARY: "off" }), true);
+    assert.equal(isLibraryDisabled({ DRAWCAST_LIBRARY: "OFF " }), true);
+    assert.equal(isLibraryDisabled({}), false);
+    assert.deepEqual(resolveLibraryLimits({ DRAWCAST_LIBRARY_MAX_VIDEOS: "50", DRAWCAST_LIBRARY_MAX_MB: "2" }), { maxVideos: 50, maxBytes: 2 * 1024 * 1024 });
+    assert.deepEqual(resolveLibraryLimits({ DRAWCAST_LIBRARY_MAX_VIDEOS: "-1" }).maxVideos, 500);
+  } finally {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("14. Stdio MCP E2E: tool annotations, replay keeps stored narration and speed, narration budget, DRAWCAST_LIBRARY=off", async () => {
+  const upstream = await startUpstreamMock();
+  const libraryDir = makeTempDir("drawcast-agy-replay-lib-");
+  const offDir = makeTempDir("drawcast-agy-off-lib-");
+  const client = spawnMcpClient({ DRAWCAST_MCP_URL: upstream.url, DRAWCAST_LIBRARY_DIR: libraryDir, DRAWCAST_TTS_URL: "" });
+  const offClient = spawnMcpClient({ DRAWCAST_MCP_URL: upstream.url, DRAWCAST_LIBRARY_DIR: offDir, DRAWCAST_TTS_URL: "", DRAWCAST_LIBRARY: "off" });
+  const call = async (name, args = {}, c = client) => (await c.request("tools/call", { name, arguments: args })).result;
+  try {
+    await client.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "replay", version: "1.0" } });
+    const tools = new Map((await client.request("tools/list", {})).result.tools.map((t) => [t.name, t]));
+    for (const name of ["drawcast_library_list", "drawcast_library_get", "drawcast_prefs_get"]) {
+      assert.equal(tools.get(name).annotations.readOnlyHint, true, `${name} is read-only`);
+    }
+    for (const name of ["drawcast_library_delete", "drawcast_library_rename", "drawcast_playlist_remove", "drawcast_playlist_rename", "drawcast_playlist_delete", "drawcast_playlist_reorder", "drawcast_pack_import"]) {
+      assert.equal(tools.get(name).annotations.destructiveHint, true, `${name} is destructive`);
+      assert.equal(tools.get(name).annotations.readOnlyHint, false);
+    }
+    for (const name of ["drawcast_playlist_create", "drawcast_playlist_add", "drawcast_prefs_set", "drawcast_pack_export"]) {
+      assert.equal(tools.get(name).annotations.destructiveHint, false, `${name} is not destructive`);
+      assert.equal(tools.get(name).annotations.readOnlyHint, false);
+    }
+
+    // Replay sends the stored narration and keeps the stored speed
+    const narration = [{ step: 1, audio: "https://example.com/step1.mp3" }];
+    const shown = await call("show_drawcast", { script: SAMPLE_TEST_SCRIPT, speed: 1.5, narration });
+    const id = shown.structuredContent.library.id;
+    upstream.calls.length = 0;
+    const replay = await call("drawcast_library_replay", { id });
+    assert.equal(replay.isError, undefined);
+    assert.equal(replay.structuredContent.mode, "play");
+    assert.equal(replay.structuredContent.speed, 1.5);
+    assert.equal(replay.structuredContent.library.id, id);
+    const sent = upstream.calls.find((c) => c.params?.name === "show_drawcast");
+    assert.deepEqual(sent.params.arguments.narration, narration, "stored narration goes through re-validation");
+    let got = (await call("drawcast_library_get", { id })).structuredContent;
+    assert.equal(got.video.speed, 1.5);
+    assert.deepEqual(got.narration, narration);
+    // ...and a later show without narration or speed keeps both
+    await call("show_drawcast", { script: SAMPLE_TEST_SCRIPT });
+    got = (await call("drawcast_library_get", { id })).structuredContent;
+    assert.equal(got.video.speed, 1.5);
+    assert.deepEqual(got.narration, narration);
+
+    // Narration too large for one app message is kept but left out of library_get, with a flag
+    const bigNarration = [{ step: 1, audio: "data:audio/wav;base64," + "B".repeat(1_200_000) }];
+    const big = await call("show_drawcast", { script: ZH_TEST_SCRIPT, narration: bigNarration });
+    const bigGet = await client.request("tools/call", { name: "drawcast_library_get", arguments: { id: big.structuredContent.library.id } });
+    assert.equal(bigGet.result.structuredContent.narration, null);
+    assert.equal(bigGet.result.structuredContent.narrationOmitted, true);
+    assert.deepEqual(bigGet.result.structuredContent.script, ZH_TEST_SCRIPT);
+    assert.ok(Buffer.byteLength(JSON.stringify(bigGet), "utf8") < 1024 * 1024, "the reply fits in one app message");
+    upstream.calls.length = 0;
+    await call("drawcast_library_replay", { id: big.structuredContent.library.id });
+    assert.equal(upstream.calls.find((c) => c.params?.name === "show_drawcast").params.arguments.narration[0].audio.length, bigNarration[0].audio.length, "replay still uses it");
+
+    // Library off: playback works, nothing is saved, library tools say why
+    await offClient.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "off", version: "1.0" } });
+    const offShow = await call("show_drawcast", { script: SAMPLE_TEST_SCRIPT }, offClient);
+    assert.equal(offShow.isError, undefined);
+    assert.equal(offShow.structuredContent.mode, "play");
+    assert.equal(offShow.structuredContent.library, null);
+    assert.doesNotMatch(offShow.content[0].text, /Saved to/);
+    assert.deepEqual(readdirSync(offDir), [], "nothing is written when the library is off");
+    const offList = await call("drawcast_library_list", {}, offClient);
+    assert.equal(offList.isError, true);
+    assert.equal(offList.structuredContent.error.code, "library_off");
+  } finally {
+    await client.close();
+    await offClient.close();
+    await upstream.close();
+    rmSync(libraryDir, { recursive: true, force: true });
+    rmSync(offDir, { recursive: true, force: true });
   }
 });

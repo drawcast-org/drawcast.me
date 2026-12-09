@@ -18,7 +18,15 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildPlayerHtml } from "./player-ui.mjs";
 import { getVoiceStatus, synthesizeVoiceStep } from "./voice-proxy.mjs";
-import { getLibrary, LibraryError, MAX_NAME_LENGTH, MAX_PACK_BYTES, MAX_TITLE_LENGTH, SUPPORTED_LANGUAGES } from "./library.mjs";
+import {
+  getLibrary,
+  isLibraryDisabled,
+  LibraryError,
+  MAX_NAME_LENGTH,
+  MAX_PACK_BYTES,
+  MAX_TITLE_LENGTH,
+  SUPPORTED_LANGUAGES,
+} from "./library.mjs";
 
 export const PLAYER_URI = "ui://drawcast/player.html";
 export const DEFAULT_UPSTREAM_URL = "https://drawcast.me/mcp";
@@ -31,7 +39,12 @@ const APP_RPC_BUDGET_BYTES = 900_000;
 const ID_SCHEMA = { type: "string", pattern: "^[a-f0-9]{8,64}$" };
 const ID_LIST_SCHEMA = { type: "array", items: ID_SCHEMA, maxItems: 1000 };
 
-function appTool(name, title, description, properties = {}, required = []) {
+/**
+ * App-only tool definition. `hints` sets the MCP annotations per tool: read-only tools say so, and
+ * tools that delete, overwrite or reorder the user's data are marked destructive.
+ */
+function appTool(name, title, description, properties = {}, required = [], hints = {}) {
+  const readOnly = Boolean(hints.readOnly);
   return {
     name,
     title,
@@ -42,7 +55,12 @@ function appTool(name, title, description, properties = {}, required = []) {
       ...(required.length ? { required } : {}),
       additionalProperties: false,
     },
-    annotations: { title, readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    annotations: {
+      title,
+      readOnlyHint: readOnly,
+      ...(readOnly ? {} : { destructiveHint: Boolean(hints.destructive), idempotentHint: Boolean(hints.idempotent) }),
+      openWorldHint: Boolean(hints.openWorld),
+    },
     _meta: { ui: { visibility: ["app"] } },
   };
 }
@@ -57,16 +75,41 @@ export const LIBRARY_TOOLS = [
       offset: { type: "integer", minimum: 0 },
       limit: { type: "integer", minimum: 1, maximum: 200 },
     },
+    [],
+    { readOnly: true },
   ),
-  appTool("drawcast_library_get", "Get a saved Drawcast video", "returns one saved video with its script, and its validated payload when it fits in one message.", { id: ID_SCHEMA }, ["id"]),
+  appTool(
+    "drawcast_library_get",
+    "Get a saved Drawcast video",
+    "returns one saved video with its script, and its narration clips and validated payload when they fit in one message.",
+    { id: ID_SCHEMA },
+    ["id"],
+    { readOnly: true },
+  ),
+  appTool(
+    "drawcast_library_replay",
+    "Replay a saved Drawcast video",
+    "validates a saved video's script again with drawcast.me using its stored narration and speed, refreshes its stored payload, and returns the same result as show_drawcast.",
+    { id: ID_SCHEMA },
+    ["id"],
+    { idempotent: true, openWorld: true },
+  ),
   appTool(
     "drawcast_library_rename",
     "Rename a saved Drawcast video",
     "sets a video's display title; an empty title restores the script title.",
     { id: ID_SCHEMA, title: { type: "string", maxLength: 1000 } },
     ["id", "title"],
+    { destructive: true, idempotent: true },
   ),
-  appTool("drawcast_library_delete", "Delete a saved Drawcast video", "deletes a video from the library and from every playlist.", { id: ID_SCHEMA }, ["id"]),
+  appTool(
+    "drawcast_library_delete",
+    "Delete a saved Drawcast video",
+    "deletes a video from the library and from every playlist.",
+    { id: ID_SCHEMA },
+    ["id"],
+    { destructive: true, idempotent: true },
+  ),
   appTool(
     "drawcast_playlist_create",
     "Create a Drawcast playlist",
@@ -80,14 +123,23 @@ export const LIBRARY_TOOLS = [
     "renames a playlist.",
     { playlistId: ID_SCHEMA, name: { type: "string", minLength: 1, maxLength: 1000 } },
     ["playlistId", "name"],
+    { destructive: true, idempotent: true },
   ),
-  appTool("drawcast_playlist_delete", "Delete a Drawcast playlist", "deletes a playlist; its videos stay in the library.", { playlistId: ID_SCHEMA }, ["playlistId"]),
+  appTool(
+    "drawcast_playlist_delete",
+    "Delete a Drawcast playlist",
+    "deletes a playlist; its videos stay in the library.",
+    { playlistId: ID_SCHEMA },
+    ["playlistId"],
+    { destructive: true, idempotent: true },
+  ),
   appTool(
     "drawcast_playlist_add",
     "Add videos to a Drawcast playlist",
     "adds videos to a playlist (at the end, or at index); videos already in it are skipped.",
     { playlistId: ID_SCHEMA, videoIds: ID_LIST_SCHEMA, index: { type: "integer", minimum: 0 } },
     ["playlistId", "videoIds"],
+    { idempotent: true },
   ),
   appTool(
     "drawcast_playlist_remove",
@@ -95,6 +147,7 @@ export const LIBRARY_TOOLS = [
     "removes videos from a playlist without deleting them from the library.",
     { playlistId: ID_SCHEMA, videoIds: ID_LIST_SCHEMA },
     ["playlistId", "videoIds"],
+    { destructive: true, idempotent: true },
   ),
   appTool(
     "drawcast_playlist_reorder",
@@ -102,26 +155,37 @@ export const LIBRARY_TOOLS = [
     "sets the order of a playlist; itemIds must contain exactly its current videos.",
     { playlistId: ID_SCHEMA, itemIds: ID_LIST_SCHEMA },
     ["playlistId", "itemIds"],
+    { destructive: true, idempotent: true },
   ),
   appTool(
     "drawcast_pack_export",
     "Export a Drawcast pack",
-    "exports a playlist, a selection of videos, or the whole library as one pack JSON file under <library>/packs/ and returns its path (and the pack itself when it fits in one message).",
+    "exports a playlist, a selection of videos, or the whole library as one pack JSON file under <library>/packs/ (it writes a new file and changes nothing else) and returns its path, plus the pack itself when it fits in one message.",
     { playlistId: ID_SCHEMA, videoIds: ID_LIST_SCHEMA, name: { type: "string", maxLength: 1000 } },
   ),
   appTool(
     "drawcast_pack_import",
     "Import a Drawcast pack",
-    "imports a pack (object or JSON text), skipping videos already in the library, and files them into a playlist named after the pack.",
+    "imports a pack (object or JSON text), skipping videos already in the library, and files them into the playlist named after the pack (an existing playlist of that name is reused).",
     { pack: { anyOf: [{ type: "object" }, { type: "string" }] }, intoPlaylist: { type: "boolean" } },
     ["pack"],
+    { destructive: true },
   ),
-  appTool("drawcast_prefs_get", "Get Drawcast player preferences", "returns saved player preferences such as the interface language."),
+  appTool(
+    "drawcast_prefs_get",
+    "Get Drawcast player preferences",
+    "returns saved player preferences such as the interface language.",
+    {},
+    [],
+    { readOnly: true },
+  ),
   appTool(
     "drawcast_prefs_set",
     "Set Drawcast player preferences",
     "saves player preferences; language is en, zh-CN, or null to follow the host.",
     { language: { anyOf: [{ type: "string", enum: SUPPORTED_LANGUAGES }, { type: "null" }] } },
+    [],
+    { idempotent: true },
   ),
 ];
 
@@ -435,8 +499,14 @@ function makeErrorResult(message) {
   };
 }
 
+/**
+ * The library for this call, or null when saving is turned off (`DRAWCAST_LIBRARY=off`).
+ * Tests pass `options.library`; `options.libraryOff` overrides the environment.
+ */
 function libraryFor(options) {
-  return options.library ?? getLibrary(options.libraryDir);
+  if (options.library) return options.library;
+  const off = options.libraryOff ?? isLibraryDisabled();
+  return off ? null : getLibrary(options.libraryDir);
 }
 
 function libraryErrorResult(err) {
@@ -462,8 +532,15 @@ function optionalString(raw, field, maxLen) {
   return raw;
 }
 
+function plural(n, one, other) {
+  return `${n} ${n === 1 ? one : other}`;
+}
+
 async function handleLibraryTool(name, args, options) {
   const lib = libraryFor(options);
+  if (!lib) {
+    throw new LibraryError("library_off", "The Drawcast library is turned off (DRAWCAST_LIBRARY=off).");
+  }
   const textResult = (text, structuredContent) => ({ content: [{ type: "text", text }], structuredContent });
   switch (name) {
     case "drawcast_library_list": {
@@ -472,18 +549,31 @@ async function handleLibraryTool(name, args, options) {
         offset: args.offset,
         limit: args.limit,
       });
-      return textResult(`${res.total} video(s); returned ${res.items.length} from offset ${res.offset}.`, res);
+      return textResult(`${plural(res.total, "video", "videos")}; returned ${res.items.length} from offset ${res.offset}.`, res);
     }
     case "drawcast_library_get": {
       const res = lib.getVideo(args.id);
-      const out = { video: res.video, script: res.script, narration: res.narration, payload: null, shareUrl: null };
+      // Script first; narration and payload only when the reply still fits in one app message.
+      const out = { video: res.video, script: res.script, narration: null, narrationOmitted: false, payload: null, shareUrl: null };
+      if (!fitsBudget(out)) throw new LibraryError("too_large", "This video is too large to send to the player.");
+      if (res.narration) {
+        if (fitsBudget({ ...out, narration: res.narration })) out.narration = res.narration;
+        else out.narrationOmitted = true;
+      }
       if (res.payload && fitsBudget({ ...out, payload: res.payload })) {
         out.payload = res.payload;
         const shareUrl = encodeShareUrl(res.payload);
         if (shareUrl && fitsBudget({ ...out, shareUrl })) out.shareUrl = shareUrl;
       }
-      if (!fitsBudget(out)) throw new LibraryError("too_large", "This video is too large to send to the player.");
-      return textResult(`Video ${res.video.id} (${res.video.stepCount} steps).`, out);
+      return textResult(`Video ${res.video.id} (${plural(res.video.stepCount, "step", "steps")}).`, out);
+    }
+    case "drawcast_library_replay": {
+      const res = lib.getVideo(args.id);
+      return validateAndPlay(
+        res.script,
+        { speed: res.video.speed, keepStoredSpeed: true, narration: res.narration, playlist: null },
+        options,
+      );
     }
     case "drawcast_library_rename": {
       const title = optionalString(args.title, "title", 1000) ?? "";
@@ -521,14 +611,21 @@ async function handleLibraryTool(name, args, options) {
       });
       const out = { path: res.path, fileName: res.fileName, count: res.count, bytes: res.bytes, pack: null };
       if (fitsBudget({ ...out, pack: res.pack })) out.pack = res.pack;
-      return textResult(`Exported ${res.count} video(s) to ${res.path}.`, out);
+      return textResult(`Exported ${plural(res.count, "video", "videos")} to ${res.path}.`, out);
     }
     case "drawcast_pack_import": {
-      if (typeof args.pack === "string" && args.pack.length > MAX_PACK_BYTES) {
+      if (typeof args.pack === "string" && Buffer.byteLength(args.pack, "utf8") > MAX_PACK_BYTES) {
         throw new LibraryError("too_large", `Packs can be at most ${MAX_PACK_BYTES} bytes.`);
       }
       const res = lib.importPack(args.pack, { intoPlaylist: args.intoPlaylist !== false });
-      return textResult(`Imported ${res.added}, skipped ${res.skipped}, invalid ${res.invalid}.`, res);
+      const parts = [`Imported ${plural(res.added, "video", "videos")}`, `${res.skipped} already in the library`];
+      if (res.invalid) parts.push(`${res.invalid} invalid`);
+      if (res.failed) parts.push(`${res.failed} could not be saved`);
+      if (res.playlist) {
+        parts.push(`${res.playlistAdded} added to ${res.playlist.reused ? "the existing" : "the new"} playlist "${res.playlist.name}"`);
+      }
+      if (res.playlistError) parts.push(`the playlist could not be updated (${res.playlistError})`);
+      return textResult(`${parts.join("; ")}.`, res);
     }
     case "drawcast_prefs_get":
       return textResult("Preferences.", { prefs: lib.getPrefs() });
@@ -550,6 +647,113 @@ function normalizeSpeed(raw) {
     throw new Error("speed must be a finite number between 0.25 and 4.");
   }
   return raw;
+}
+
+/**
+ * Validates a script with drawcast.me, saves it to the library (never blocking playback) and builds the
+ * play result. `speed` / `narration` that are undefined keep the stored values of a saved video.
+ */
+async function validateAndPlay(scriptObj, { speed, keepStoredSpeed = false, narration, playlist }, options) {
+  const upstreamArgs = { script: scriptObj };
+  if (narration !== undefined && narration !== null) upstreamArgs.narration = narration;
+
+  let upstream;
+  try {
+    upstream = await callUpstreamMcp("tools/call", { name: "show_drawcast", arguments: upstreamArgs }, options);
+  } catch (err) {
+    return makeErrorResult(`Failed to reach https://drawcast.me/mcp: ${err.message}`);
+  }
+
+  if (upstream?.isError) {
+    return {
+      isError: true,
+      content: Array.isArray(upstream.content)
+        ? upstream.content
+        : [{ type: "text", text: "drawcast.me rejected the script." }],
+    };
+  }
+
+  const drawcastPayload = upstream?._meta?.drawcast ?? upstream?.structuredContent?.drawcast ?? null;
+  if (!drawcastPayload) {
+    return makeErrorResult("drawcast.me succeeded without returning a playable drawcast payload.");
+  }
+
+  // Save to the local library. This must never break playback: failures are only logged.
+  let library = null;
+  const lib = (() => {
+    try {
+      return libraryFor(options);
+    } catch (err) {
+      process.stderr.write(`[drawcast] Could not open the local library: ${err?.message ?? err}\n`);
+      return null;
+    }
+  })();
+  if (lib) {
+    try {
+      let playlistName = null;
+      if (typeof playlist === "string" && playlist.trim()) {
+        playlistName = playlist.trim().slice(0, MAX_NAME_LENGTH);
+      }
+      const record = {
+        script: scriptObj,
+        payload: drawcastPayload,
+        speed: keepStoredSpeed ? undefined : speed,
+        narration: Array.isArray(narration) ? narration : undefined,
+        playlist: playlistName,
+      };
+      let saved;
+      try {
+        saved = lib.saveVideo(record);
+      } catch (err) {
+        // A playlist that cannot be used (bad name, too many playlists) must not stop the video being saved.
+        if (!playlistName || !(err instanceof LibraryError) || !["name_required", "limit"].includes(err.code)) throw err;
+        process.stderr.write(`[drawcast] Saved without the playlist: ${err.message}\n`);
+        saved = lib.saveVideo({ ...record, playlist: null });
+      }
+      library = {
+        id: saved.video.id,
+        created: saved.created,
+        playlistId: saved.playlist?.id ?? null,
+        playlistName: saved.playlist?.name ?? null,
+        pruned: saved.pruned?.length ?? 0,
+      };
+    } catch (err) {
+      process.stderr.write(`[drawcast] Could not save the video to the local library: ${err?.message ?? err}\n`);
+    }
+  }
+
+  const shareUrl = encodeShareUrl(drawcastPayload);
+  const stepCount = Array.isArray(drawcastPayload.script?.steps) ? drawcastPayload.script.steps.length : 0;
+  const title = drawcastPayload.script?.title ?? "";
+  const baseText =
+    (Array.isArray(upstream?.content) && upstream.content.find((c) => c?.type === "text")?.text) ||
+    `Playing the whiteboard (${plural(stepCount, "step", "steps")}).`;
+  let summaryText = shareUrl ? `${baseText}\nExport MP4 / open on drawcast.me: ${shareUrl}` : baseText;
+  if (library) {
+    summaryText += library.playlistName
+      ? `\nSaved to the user's local Drawcast library in the playlist "${library.playlistName}".`
+      : "\nSaved to the user's local Drawcast library.";
+  }
+
+  return {
+    content: [{ type: "text", text: summaryText }],
+    structuredContent: {
+      mode: "play",
+      title,
+      stepCount,
+      speed,
+      shareUrl,
+      library,
+      drawcast: drawcastPayload,
+    },
+    _meta: {
+      mode: "play",
+      speed,
+      shareUrl,
+      library,
+      drawcast: drawcastPayload,
+    },
+  };
 }
 
 export async function handleToolCall(name, args = {}, options = {}) {
@@ -656,96 +860,17 @@ export async function handleToolCall(name, args = {}, options = {}) {
       scriptObj.title = safeArgs.title.trim();
     }
 
-    const upstreamArgs = { script: scriptObj };
-    if (safeArgs.narration !== undefined) upstreamArgs.narration = safeArgs.narration;
-
-    let upstream;
-    try {
-      upstream = await callUpstreamMcp("tools/call", { name: "show_drawcast", arguments: upstreamArgs }, options);
-    } catch (err) {
-      return makeErrorResult(`Failed to reach https://drawcast.me/mcp: ${err.message}`);
-    }
-
-    if (upstream?.isError) {
-      return {
-        isError: true,
-        content: Array.isArray(upstream.content)
-          ? upstream.content
-          : [{ type: "text", text: "drawcast.me rejected the script." }],
-      };
-    }
-
-    const drawcastPayload = upstream?._meta?.drawcast ?? upstream?.structuredContent?.drawcast ?? null;
-    if (!drawcastPayload) {
-      return makeErrorResult("drawcast.me succeeded without returning a playable drawcast payload.");
-    }
-
-    // Save to the local library. This must never break playback: failures are only logged.
-    let library = null;
-    try {
-      let playlistName = null;
-      if (typeof safeArgs.playlist === "string" && safeArgs.playlist.trim()) {
-        playlistName = safeArgs.playlist.trim().slice(0, MAX_NAME_LENGTH);
-      }
-      const record = {
-        script: scriptObj,
-        payload: drawcastPayload,
+    return validateAndPlay(
+      scriptObj,
+      {
         speed,
-        narration: Array.isArray(safeArgs.narration) ? safeArgs.narration : null,
-        playlist: playlistName,
-      };
-      let saved;
-      try {
-        saved = libraryFor(options).saveVideo(record);
-      } catch (err) {
-        // A playlist that cannot be used (bad name, too many playlists) must not stop the video being saved.
-        if (!playlistName || !(err instanceof LibraryError) || !["name_required", "limit"].includes(err.code)) throw err;
-        process.stderr.write(`[drawcast] Saved without the playlist: ${err.message}
-`);
-        saved = libraryFor(options).saveVideo({ ...record, playlist: null });
-      }
-      library = {
-        id: saved.video.id,
-        created: saved.created,
-        playlistId: saved.playlist?.id ?? null,
-        playlistName: saved.playlist?.name ?? null,
-      };
-    } catch (err) {
-      process.stderr.write(`[drawcast] Could not save the video to the local library: ${err?.message ?? err}\n`);
-    }
-
-    const shareUrl = encodeShareUrl(drawcastPayload);
-    const stepCount = Array.isArray(drawcastPayload.script?.steps) ? drawcastPayload.script.steps.length : 0;
-    const title = drawcastPayload.script?.title ?? "";
-    const baseText =
-      (Array.isArray(upstream?.content) && upstream.content.find((c) => c?.type === "text")?.text) ||
-      `Playing the whiteboard (${stepCount} step${stepCount === 1 ? "" : "s"}).`;
-    let summaryText = shareUrl ? `${baseText}\nExport MP4 / open on drawcast.me: ${shareUrl}` : baseText;
-    if (library) {
-      summaryText += library.playlistName
-        ? `\nSaved to the user's local Drawcast library in the playlist "${library.playlistName}".`
-        : "\nSaved to the user's local Drawcast library.";
-    }
-
-    return {
-      content: [{ type: "text", text: summaryText }],
-      structuredContent: {
-        mode: "play",
-        title,
-        stepCount,
-        speed,
-        shareUrl,
-        library,
-        drawcast: drawcastPayload,
+        // Without an explicit speed, a script shown again keeps the speed stored with it.
+        keepStoredSpeed: safeArgs.speed === undefined || safeArgs.speed === null,
+        narration: safeArgs.narration,
+        playlist: safeArgs.playlist,
       },
-      _meta: {
-        mode: "play",
-        speed,
-        shareUrl,
-        library,
-        drawcast: drawcastPayload,
-      },
-    };
+      options,
+    );
   }
 
   return makeErrorResult(`Unknown tool: ${name}`);

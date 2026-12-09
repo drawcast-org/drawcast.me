@@ -2,25 +2,38 @@
  * Zero-dependency local library for the Drawcast Antigravity plugin.
  *
  * Layout under the library directory (`DRAWCAST_LIBRARY_DIR`, default `~/.drawcast/antigravity/`):
- *   index.json          metadata for every video, the user playlists and the preferences
- *   videos/<id>.json    one record per video: metadata, the script and (when small enough) the validated payload
- *   packs/*.json        exported packs
+ *   index.json                 metadata for every video, the user playlists and the preferences
+ *   index.lock                 held while a process reads, changes and writes the index
+ *   videos/<id>.json           one record per video: metadata, narration clips and the script
+ *   videos/<id>.payload.json   the validated payload drawcast.me returned (kept apart so listing and
+ *                              exporting never parse multi-megabyte payloads)
+ *   packs/*.drawcast-pack.json exported packs
  *
  * Every write goes to a temporary file first and is then renamed over the target, so a crash never
- * leaves half a file behind. A missing or unreadable index is rebuilt from `videos/`; an unreadable
- * index is moved aside as `index.corrupt-<time>.json` first so nothing is silently thrown away.
+ * leaves half a file behind; temporary files a crash left behind are removed on the next start.
+ * Every read-modify-write of the index happens under `index.lock` (exclusive create, retried, broken
+ * when stale), so two plugin processes never lose each other's changes.
+ *
+ * A missing index is rebuilt from `videos/`. An index that is not valid JSON, or has the wrong shape,
+ * is moved aside as `index.corrupt-<time>.json` and rebuilt, keeping any playlists and preferences it
+ * still has. Errors reading the file (a lock held by another program) are retried and then reported
+ * without writing anything, and an index written by a newer version of the plugin is never touched.
  */
 
 import { createHash, randomBytes } from "node:crypto";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -33,13 +46,20 @@ export const MAX_NAME_LENGTH = 80;
 export const MAX_TITLE_LENGTH = 200;
 export const MAX_SCRIPT_BYTES = 512 * 1024;
 export const MAX_STORED_PAYLOAD_BYTES = 8 * 1024 * 1024;
+/** Narration clip lists larger than this are not kept (they are recorded as dropped). */
+export const MAX_STORED_NARRATION_BYTES = 2 * 1024 * 1024;
 export const MAX_PACK_BYTES = 4 * 1024 * 1024;
 export const MAX_PACK_VIDEOS = 500;
 export const MAX_PLAYLISTS = 200;
 export const MAX_PLAYLIST_ITEMS = 1000;
 export const DEFAULT_LIST_LIMIT = 100;
 export const MAX_LIST_LIMIT = 200;
+export const DEFAULT_MAX_VIDEOS = 500;
+export const DEFAULT_MAX_BYTES = 500 * 1024 * 1024;
 export const SUPPORTED_LANGUAGES = ["en", "zh-CN"];
+
+const RETRYABLE_IO = new Set(["EBUSY", "EPERM", "EACCES", "EMFILE", "ENFILE", "EAGAIN"]);
+const TEMP_FILE_MAX_AGE_MS = 60_000;
 
 export class LibraryError extends Error {
   constructor(code, message) {
@@ -52,6 +72,26 @@ export class LibraryError extends Error {
 export function resolveLibraryDir(env = process.env) {
   const fromEnv = typeof env.DRAWCAST_LIBRARY_DIR === "string" ? env.DRAWCAST_LIBRARY_DIR.trim() : "";
   return resolve(fromEnv || join(homedir(), ".drawcast", "antigravity"));
+}
+
+/** `DRAWCAST_LIBRARY=off` (or 0 / false / no) turns automatic saving and the library tools off. */
+export function isLibraryDisabled(env = process.env) {
+  const v = typeof env.DRAWCAST_LIBRARY === "string" ? env.DRAWCAST_LIBRARY.trim().toLowerCase() : "";
+  return v === "off" || v === "0" || v === "false" || v === "no";
+}
+
+/** Caps from `DRAWCAST_LIBRARY_MAX_VIDEOS` and `DRAWCAST_LIBRARY_MAX_MB` (positive numbers; defaults otherwise). */
+export function resolveLibraryLimits(env = process.env) {
+  const num = (raw) => {
+    const n = Number(typeof raw === "string" ? raw.trim() : raw);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const videos = num(env.DRAWCAST_LIBRARY_MAX_VIDEOS);
+  const mb = num(env.DRAWCAST_LIBRARY_MAX_MB);
+  return {
+    maxVideos: videos ? Math.floor(videos) : DEFAULT_MAX_VIDEOS,
+    maxBytes: mb ? Math.floor(mb * 1024 * 1024) : DEFAULT_MAX_BYTES,
+  };
 }
 
 /** JSON with object keys sorted at every level, so equal scripts always hash the same. */
@@ -130,7 +170,7 @@ function atomicWriteFileSync(target, text) {
       renameSync(tmp, target);
       return;
     } catch (err) {
-      if (attempt >= 6 || !["EPERM", "EACCES", "EBUSY"].includes(err?.code)) {
+      if (attempt >= 6 || !RETRYABLE_IO.has(err?.code)) {
         try {
           unlinkSync(tmp);
         } catch {
@@ -155,7 +195,11 @@ function emptyIndex() {
   return { drawcastLibrary: LIBRARY_FORMAT, videos: {}, playlists: [], prefs: {} };
 }
 
-function metaFromRecord(rec) {
+function plural(n, one, other) {
+  return `${n} ${n === 1 ? one : other}`;
+}
+
+function metaFromRecord(rec, bytes = null) {
   return {
     id: rec.id,
     title: typeof rec.title === "string" ? rec.title : "",
@@ -165,14 +209,50 @@ function metaFromRecord(rec) {
     approxDurationSec: Number.isFinite(rec.approxDurationSec) ? rec.approxDurationSec : null,
     speed: Number.isFinite(rec.speed) ? rec.speed : 1,
     hasNarration: Array.isArray(rec.narration) && rec.narration.length > 0,
-    hasPayload: Boolean(rec.payload),
+    narrationDropped: Boolean(rec.narrationDropped),
+    hasPayload: Boolean(rec.hasPayload || rec.payload),
+    bytes: Number.isFinite(bytes) ? bytes : Number.isFinite(rec.bytes) ? rec.bytes : 0,
   };
 }
 
-function isValidIndex(idx) {
+function sanitizePlaylists(raw) {
+  const out = [];
+  const seenIds = new Set();
+  for (const pl of Array.isArray(raw) ? raw : []) {
+    if (!pl || typeof pl !== "object" || typeof pl.id !== "string" || !ID_RE.test(pl.id) || seenIds.has(pl.id)) continue;
+    const name = cleanText(pl.name, MAX_NAME_LENGTH);
+    if (!name) continue;
+    seenIds.add(pl.id);
+    const seen = new Set();
+    const itemIds = (Array.isArray(pl.itemIds) ? pl.itemIds : []).filter((x) => {
+      if (typeof x !== "string" || !ID_RE.test(x) || seen.has(x)) return false;
+      seen.add(x);
+      return true;
+    });
+    out.push({
+      id: pl.id,
+      name,
+      createdAt: typeof pl.createdAt === "string" ? pl.createdAt : nowIso(),
+      updatedAt: typeof pl.updatedAt === "string" ? pl.updatedAt : nowIso(),
+      itemIds,
+    });
+  }
+  return out;
+}
+
+function sanitizePrefs(raw) {
+  const prefs = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw) && SUPPORTED_LANGUAGES.includes(raw.language)) {
+    prefs.language = raw.language;
+  }
+  return prefs;
+}
+
+function hasIndexShape(idx) {
   return (
     idx &&
     typeof idx === "object" &&
+    !Array.isArray(idx) &&
     idx.drawcastLibrary === LIBRARY_FORMAT &&
     idx.videos &&
     typeof idx.videos === "object" &&
@@ -181,53 +261,122 @@ function isValidIndex(idx) {
   );
 }
 
-function sanitizeIndex(idx) {
-  const out = emptyIndex();
-  for (const [id, meta] of Object.entries(idx.videos)) {
-    if (ID_RE.test(id) && meta && typeof meta === "object") out.videos[id] = { ...meta, id };
-  }
-  for (const pl of idx.playlists) {
-    if (!pl || typeof pl !== "object" || typeof pl.id !== "string" || !ID_RE.test(pl.id)) continue;
-    const name = cleanText(pl.name, MAX_NAME_LENGTH);
-    if (!name) continue;
-    const seen = new Set();
-    const itemIds = (Array.isArray(pl.itemIds) ? pl.itemIds : []).filter((x) => {
-      if (typeof x !== "string" || !ID_RE.test(x) || seen.has(x)) return false;
-      seen.add(x);
-      return true;
-    });
-    out.playlists.push({
-      id: pl.id,
-      name,
-      createdAt: typeof pl.createdAt === "string" ? pl.createdAt : nowIso(),
-      updatedAt: typeof pl.updatedAt === "string" ? pl.updatedAt : nowIso(),
-      itemIds,
-    });
-  }
-  if (idx.prefs && typeof idx.prefs === "object" && !Array.isArray(idx.prefs)) {
-    if (SUPPORTED_LANGUAGES.includes(idx.prefs.language)) out.prefs.language = idx.prefs.language;
-  }
-  return out;
-}
-
 export class DrawcastLibrary {
-  constructor(dir) {
+  /**
+   * @param {string} dir library directory
+   * @param {{maxVideos?: number, maxBytes?: number, lockTimeoutMs?: number, staleLockMs?: number}} [options]
+   */
+  constructor(dir, options = {}) {
     if (typeof dir !== "string" || !dir.trim()) throw new LibraryError("invalid", "library directory is required.");
     this.dir = resolve(dir);
     this.videosDir = join(this.dir, "videos");
     this.packsDir = join(this.dir, "packs");
     this.indexPath = join(this.dir, "index.json");
+    this.lockPath = join(this.dir, "index.lock");
+    this.maxVideos = Number.isFinite(options.maxVideos) && options.maxVideos > 0 ? options.maxVideos : DEFAULT_MAX_VIDEOS;
+    this.maxBytes = Number.isFinite(options.maxBytes) && options.maxBytes > 0 ? options.maxBytes : DEFAULT_MAX_BYTES;
+    this.lockTimeoutMs = Number.isFinite(options.lockTimeoutMs) ? options.lockTimeoutMs : 5000;
+    this.staleLockMs = Number.isFinite(options.staleLockMs) ? options.staleLockMs : 15_000;
+    this._lockDepth = 0;
+    this._cleaned = false;
   }
 
-  // ---------- storage ----------
+  // ---------- locking and storage ----------
 
   _ensureDirs() {
     mkdirSync(this.videosDir, { recursive: true });
   }
 
+  /** Runs `fn` while holding `index.lock`; re-entrant within one process. */
+  _withLock(fn) {
+    if (this._lockDepth > 0) {
+      this._lockDepth++;
+      try {
+        return fn();
+      } finally {
+        this._lockDepth--;
+      }
+    }
+    this._ensureDirs();
+    const started = Date.now();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const fd = openSync(this.lockPath, "wx");
+        try {
+          writeSync(fd, `${process.pid} ${nowIso()}\n`);
+        } finally {
+          closeSync(fd);
+        }
+        break;
+      } catch (err) {
+        if (err?.code !== "EEXIST" && !RETRYABLE_IO.has(err?.code)) throw err;
+        let age = 0;
+        try {
+          age = Date.now() - statSync(this.lockPath).mtimeMs;
+        } catch {
+          continue; // released between our attempts
+        }
+        if (age > this.staleLockMs) {
+          // A process that crashed while holding the lock; break it.
+          try {
+            unlinkSync(this.lockPath);
+          } catch {
+            // someone else broke it first
+          }
+          continue;
+        }
+        if (Date.now() - started > this.lockTimeoutMs) {
+          throw new LibraryError("busy", "The library is busy in another Drawcast process; try again.");
+        }
+        sleepSync(Math.min(40, 4 + attempt * 2));
+      }
+    }
+    this._lockDepth = 1;
+    try {
+      if (!this._cleaned) {
+        this._cleaned = true;
+        this._removeStaleTempFiles();
+      }
+      return fn();
+    } finally {
+      this._lockDepth = 0;
+      try {
+        unlinkSync(this.lockPath);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /** Removes `*.tmp` files a crashed write left behind (only old ones: another process may be mid-write). */
+  _removeStaleTempFiles() {
+    for (const dir of [this.dir, this.videosDir, this.packsDir]) {
+      let names = [];
+      try {
+        names = readdirSync(dir);
+      } catch {
+        continue;
+      }
+      for (const name of names) {
+        if (!name.endsWith(".tmp")) continue;
+        const file = join(dir, name);
+        try {
+          if (Date.now() - statSync(file).mtimeMs > TEMP_FILE_MAX_AGE_MS) unlinkSync(file);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
   _videoPath(id) {
     assertId(id, "video id");
     return join(this.videosDir, `${id}.json`);
+  }
+
+  _payloadPath(id) {
+    assertId(id, "video id");
+    return join(this.videosDir, `${id}.payload.json`);
   }
 
   _readRecord(id) {
@@ -242,55 +391,122 @@ export class DrawcastLibrary {
     }
   }
 
-  _writeRecord(rec) {
+  _readPayload(id, rec) {
+    if (rec?.payload) return rec.payload; // records written before payloads moved to their own file
+    const file = this._payloadPath(id);
+    if (!existsSync(file)) return null;
+    try {
+      return JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      return null;
+    }
+  }
+
+  _fileSize(file) {
+    try {
+      return statSync(file).size;
+    } catch {
+      return 0;
+    }
+  }
+
+  /** Writes the record (and the payload when given) and returns the bytes both use on disk. */
+  _writeRecord(rec, payloadText = null) {
     this._ensureDirs();
-    atomicWriteFileSync(this._videoPath(rec.id), JSON.stringify(rec));
+    if (payloadText !== null) atomicWriteFileSync(this._payloadPath(rec.id), payloadText);
+    const { payload: _legacy, ...clean } = rec;
+    atomicWriteFileSync(this._videoPath(rec.id), JSON.stringify(clean));
+    return this._fileSize(this._videoPath(rec.id)) + this._fileSize(this._payloadPath(rec.id));
   }
 
   _listVideoFiles() {
     if (!existsSync(this.videosDir)) return [];
     return readdirSync(this.videosDir)
-      .filter((f) => f.endsWith(".json"))
+      .filter((f) => f.endsWith(".json") && !f.endsWith(".payload.json"))
       .map((f) => f.slice(0, -5))
       .filter((id) => ID_RE.test(id));
   }
 
+  _metaFromDisk(id) {
+    const rec = this._readRecord(id);
+    if (!rec) return null;
+    return metaFromRecord(rec, this._fileSize(this._videoPath(id)) + this._fileSize(this._payloadPath(id)));
+  }
+
   _rebuildIndex(base = emptyIndex()) {
-    const idx = { ...base, videos: {} };
+    const idx = { ...emptyIndex(), playlists: base.playlists ?? [], prefs: base.prefs ?? {} };
     for (const id of this._listVideoFiles()) {
-      const rec = this._readRecord(id);
-      if (rec) idx.videos[id] = metaFromRecord(rec);
+      const meta = this._metaFromDisk(id);
+      if (meta) idx.videos[id] = meta;
     }
     return idx;
   }
 
-  /** Reads the index, rebuilding it from `videos/` when it is missing or unreadable. */
+  /** Raw file read (a seam for tests that simulate a locked file). */
+  _readFile(file) {
+    return readFileSync(file, "utf8");
+  }
+
+  /** Reads index.json, retrying transient I/O errors; returns null when it does not exist. */
+  _readIndexText() {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return this._readFile(this.indexPath);
+      } catch (err) {
+        if (err?.code === "ENOENT") return null;
+        if (!RETRYABLE_IO.has(err?.code) || attempt >= 8) {
+          throw new LibraryError("io", `Could not read the library index (${err?.code ?? err?.message}); nothing was changed.`);
+        }
+        sleepSync(20 * (attempt + 1));
+      }
+    }
+  }
+
+  /** Loads the index (call with the lock held). */
   _loadIndex() {
     this._ensureDirs();
-    if (!existsSync(this.indexPath)) {
+    const text = this._readIndexText();
+    if (text === null) {
       const rebuilt = this._rebuildIndex();
       this._saveIndex(rebuilt);
       return rebuilt;
     }
-    let parsed = null;
+    let parsed;
+    let parseFailed = false;
     try {
-      parsed = JSON.parse(readFileSync(this.indexPath, "utf8"));
+      parsed = JSON.parse(text);
     } catch {
-      parsed = null;
+      parseFailed = true;
     }
-    if (!isValidIndex(parsed)) {
+    if (!parseFailed && parsed && typeof parsed === "object" && typeof parsed.drawcastLibrary === "number" && parsed.drawcastLibrary > LIBRARY_FORMAT) {
+      throw new LibraryError(
+        "newer_version",
+        `The library index was written by a newer Drawcast plugin (format ${parsed.drawcastLibrary}); update the plugin. Nothing was changed.`,
+      );
+    }
+    if (parseFailed || !hasIndexShape(parsed)) {
+      // Keep whatever playlists and preferences the damaged index still holds.
+      const salvage = !parseFailed && parsed && typeof parsed === "object"
+        ? { playlists: sanitizePlaylists(parsed.playlists), prefs: sanitizePrefs(parsed.prefs) }
+        : {};
       const aside = join(this.dir, `index.corrupt-${Date.now()}.json`);
       try {
         renameSync(this.indexPath, aside);
-        process.stderr.write(`[drawcast] Library index was unreadable; moved it to ${aside} and rebuilt it from videos/.\n`);
+        process.stderr.write(`[drawcast] Library index was damaged; moved it to ${aside} and rebuilt it from videos/.\n`);
       } catch {
-        // ignore: the rebuilt index overwrites it below
+        // ignore: the rebuilt index replaces it below
       }
-      const rebuilt = this._rebuildIndex();
+      const rebuilt = this._rebuildIndex(salvage);
       this._saveIndex(rebuilt);
       return rebuilt;
     }
-    return sanitizeIndex(parsed);
+    const idx = emptyIndex();
+    for (const [id, meta] of Object.entries(parsed.videos)) {
+      if (ID_RE.test(id) && meta && typeof meta === "object") idx.videos[id] = { ...meta, id };
+    }
+    idx.playlists = sanitizePlaylists(parsed.playlists);
+    idx.prefs = sanitizePrefs(parsed.prefs);
+    return idx;
   }
 
   _saveIndex(idx) {
@@ -298,7 +514,7 @@ export class DrawcastLibrary {
     atomicWriteFileSync(this.indexPath, JSON.stringify(idx, null, 1));
   }
 
-  /** Brings the index in line with `videos/` (another plugin process may have written a video). */
+  /** Brings the index in line with `videos/` (call with the lock held). */
   _reconcile(idx) {
     const onDisk = new Set(this._listVideoFiles());
     let changed = false;
@@ -310,9 +526,9 @@ export class DrawcastLibrary {
     }
     for (const id of onDisk) {
       if (!idx.videos[id]) {
-        const rec = this._readRecord(id);
-        if (rec) {
-          idx.videos[id] = metaFromRecord(rec);
+        const meta = this._metaFromDisk(id);
+        if (meta) {
+          idx.videos[id] = meta;
           changed = true;
         }
       }
@@ -355,7 +571,6 @@ export class DrawcastLibrary {
   }
 
   _addItems(pl, ids, position) {
-    const added = [];
     const skipped = [];
     const fresh = [];
     for (const id of ids) {
@@ -367,9 +582,8 @@ export class DrawcastLibrary {
     }
     const at = Number.isInteger(position) ? Math.max(0, Math.min(pl.itemIds.length, position)) : pl.itemIds.length;
     pl.itemIds.splice(at, 0, ...fresh);
-    added.push(...fresh);
     if (fresh.length) pl.updatedAt = nowIso();
-    return { added, skipped };
+    return { added: fresh, skipped };
   }
 
   _playlistSummary(pl) {
@@ -382,155 +596,229 @@ export class DrawcastLibrary {
       .map((m) => m.id);
   }
 
+  _deleteFiles(id) {
+    rmSync(this._videoPath(id), { force: true });
+    rmSync(this._payloadPath(id), { force: true });
+  }
+
+  /**
+   * Deletes the least recently shown videos until the library is within its caps. Videos in any user
+   * playlist and the video just saved (`keepId`) are never pruned. Returns the pruned ids.
+   */
+  _prune(idx, keepId) {
+    const inPlaylist = new Set(idx.playlists.flatMap((p) => p.itemIds));
+    const metas = Object.values(idx.videos);
+    let count = metas.length;
+    let bytes = metas.reduce((sum, m) => sum + (Number(m.bytes) || 0), 0);
+    if (count <= this.maxVideos && bytes <= this.maxBytes) return [];
+    const candidates = metas
+      .filter((m) => m.id !== keepId && !inPlaylist.has(m.id))
+      .sort((a, b) => String(a.updatedAt).localeCompare(String(b.updatedAt)) || a.id.localeCompare(b.id));
+    const pruned = [];
+    for (const m of candidates) {
+      if (count <= this.maxVideos && bytes <= this.maxBytes) break;
+      this._deleteFiles(m.id);
+      delete idx.videos[m.id];
+      count--;
+      bytes -= Number(m.bytes) || 0;
+      pruned.push(m.id);
+    }
+    if (pruned.length) {
+      process.stderr.write(`[drawcast] Library over its limit; removed ${plural(pruned.length, "old video", "old videos")} that were in no playlist.\n`);
+    }
+    return pruned;
+  }
+
   // ---------- videos ----------
 
   /**
    * Saves (or refreshes) a validated video. Re-saving the same script keeps its id, creation time and
-   * custom title and only moves `updatedAt`. `playlist` files the video into a playlist by name,
-   * creating the playlist when needed.
+   * custom title and only moves `updatedAt`; `speed` and `narration` keep their stored values unless
+   * new ones are given. `playlist` files the video into a playlist by name, creating it when needed.
    */
-  saveVideo({ script, payload = null, speed = 1, narration = null, playlist = null } = {}) {
+  saveVideo({ script, payload = null, speed, narration, playlist = null } = {}) {
     validateScriptShape(script);
     const playlistName = playlist !== null && playlist !== undefined && playlist !== "" ? cleanName(playlist) : null;
     const id = videoIdForScript(script);
-    const idx = this._loadIndex();
-    const existing = this._readRecord(id);
-    const at = nowIso();
-    const scriptTitle = cleanText(script.title, MAX_TITLE_LENGTH);
+    return this._withLock(() => {
+      const idx = this._loadIndex();
+      const existing = this._readRecord(id);
+      const at = nowIso();
+      const scriptTitle = cleanText(script.title, MAX_TITLE_LENGTH);
 
-    let storedPayload = null;
-    if (payload && typeof payload === "object") {
-      const payloadBytes = Buffer.byteLength(JSON.stringify(payload), "utf8");
-      if (payloadBytes <= MAX_STORED_PAYLOAD_BYTES) storedPayload = payload;
-    }
+      let payloadText = null;
+      if (payload && typeof payload === "object") {
+        const text = JSON.stringify(payload);
+        if (Buffer.byteLength(text, "utf8") <= MAX_STORED_PAYLOAD_BYTES) payloadText = text;
+      }
 
-    const rec = {
-      id,
-      title: existing?.customTitle ? existing.title : scriptTitle,
-      customTitle: Boolean(existing?.customTitle),
-      createdAt: existing?.createdAt ?? at,
-      updatedAt: at,
-      stepCount: script.steps.length,
-      approxDurationSec: estimateDurationSec(script),
-      speed: Number.isFinite(speed) ? speed : 1,
-      narration: Array.isArray(narration) && narration.length ? narration : null,
-      script,
-      payload: storedPayload ?? existing?.payload ?? null,
-    };
-    this._writeRecord(rec);
-    idx.videos[id] = metaFromRecord(rec);
+      let storedNarration = existing?.narration ?? null;
+      let narrationDropped = Boolean(existing?.narrationDropped);
+      if (Array.isArray(narration) && narration.length) {
+        if (Buffer.byteLength(JSON.stringify(narration), "utf8") <= MAX_STORED_NARRATION_BYTES) {
+          storedNarration = narration;
+          narrationDropped = false;
+        } else {
+          storedNarration = null;
+          narrationDropped = true;
+          process.stderr.write(`[drawcast] Narration for ${id} is over ${MAX_STORED_NARRATION_BYTES} bytes; not kept in the library.\n`);
+        }
+      }
 
-    let playlistInfo = null;
-    if (playlistName) {
-      const pl = this._findPlaylistByName(idx, playlistName) ?? this._createPlaylistIn(idx, playlistName);
-      this._addItems(pl, [id]);
-      playlistInfo = { id: pl.id, name: pl.name };
-    }
-    this._saveIndex(idx);
-    return { video: idx.videos[id], created: !existing, playlist: playlistInfo };
+      const speedOk = typeof speed === "number" && Number.isFinite(speed) && speed >= 0.25 && speed <= 4;
+      const rec = {
+        id,
+        title: existing?.customTitle ? existing.title : scriptTitle,
+        customTitle: Boolean(existing?.customTitle),
+        createdAt: existing?.createdAt ?? at,
+        updatedAt: at,
+        stepCount: script.steps.length,
+        approxDurationSec: estimateDurationSec(script),
+        speed: speedOk ? speed : Number.isFinite(existing?.speed) ? existing.speed : 1,
+        narration: storedNarration,
+        narrationDropped,
+        hasPayload: Boolean(payloadText) || Boolean(existing?.hasPayload || existing?.payload),
+        script,
+      };
+      if (!payloadText && existing?.payload) payloadText = JSON.stringify(existing.payload); // migrate inline payloads
+      const bytes = this._writeRecord(rec, payloadText);
+      idx.videos[id] = metaFromRecord(rec, bytes);
+
+      let playlistInfo = null;
+      if (playlistName) {
+        const pl = this._findPlaylistByName(idx, playlistName) ?? this._createPlaylistIn(idx, playlistName);
+        this._addItems(pl, [id]);
+        playlistInfo = { id: pl.id, name: pl.name };
+      }
+      const pruned = this._prune(idx, id);
+      this._saveIndex(idx);
+      return { video: idx.videos[id], created: !existing, playlist: playlistInfo, pruned };
+    });
   }
 
   listVideos({ playlistId = null, offset = 0, limit = DEFAULT_LIST_LIMIT } = {}) {
-    const idx = this._reconcile(this._loadIndex());
-    const safeOffset = Number.isInteger(offset) && offset > 0 ? offset : 0;
-    const safeLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, MAX_LIST_LIMIT) : DEFAULT_LIST_LIMIT;
-    let ids;
-    let playlist = null;
-    if (playlistId === null || playlistId === undefined || playlistId === "") {
-      ids = this._allIdsNewestFirst(idx);
-    } else {
-      const pl = this._findPlaylist(idx, playlistId);
-      ids = pl.itemIds.slice();
-      playlist = this._playlistSummary(pl);
-    }
-    const page = ids.slice(safeOffset, safeOffset + safeLimit).map((id) => idx.videos[id]);
-    const next = safeOffset + safeLimit < ids.length ? safeOffset + safeLimit : null;
-    return {
-      playlistId: playlist ? playlist.id : null,
-      playlist,
-      total: ids.length,
-      offset: safeOffset,
-      limit: safeLimit,
-      nextOffset: next,
-      ids,
-      items: page,
-      playlists: idx.playlists.map((p) => this._playlistSummary(p)),
-      prefs: { ...idx.prefs },
-    };
+    if (playlistId !== null && playlistId !== undefined && playlistId !== "") assertId(playlistId, "playlist id");
+    return this._withLock(() => {
+      const idx = this._reconcile(this._loadIndex());
+      const safeOffset = Number.isInteger(offset) && offset > 0 ? offset : 0;
+      const safeLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, MAX_LIST_LIMIT) : DEFAULT_LIST_LIMIT;
+      let ids;
+      let playlist = null;
+      if (playlistId === null || playlistId === undefined || playlistId === "") {
+        ids = this._allIdsNewestFirst(idx);
+      } else {
+        const pl = this._findPlaylist(idx, playlistId);
+        ids = pl.itemIds.slice();
+        playlist = this._playlistSummary(pl);
+      }
+      const page = ids.slice(safeOffset, safeOffset + safeLimit).map((id) => idx.videos[id]);
+      const next = safeOffset + safeLimit < ids.length ? safeOffset + safeLimit : null;
+      return {
+        playlistId: playlist ? playlist.id : null,
+        playlist,
+        total: ids.length,
+        offset: safeOffset,
+        limit: safeLimit,
+        nextOffset: next,
+        ids,
+        items: page,
+        playlists: idx.playlists.map((p) => this._playlistSummary(p)),
+        prefs: { ...idx.prefs },
+      };
+    });
   }
 
+  /** One video with its script, narration and payload (payload read from its own file). */
   getVideo(id) {
     assertId(id, "video id");
     const rec = this._readRecord(id);
     if (!rec) throw new LibraryError("not_found", `No video with id ${id}.`);
-    return { video: metaFromRecord(rec), script: rec.script, payload: rec.payload ?? null, narration: rec.narration ?? null };
+    return {
+      video: metaFromRecord(rec, this._fileSize(this._videoPath(id)) + this._fileSize(this._payloadPath(id))),
+      script: rec.script,
+      narration: rec.narration ?? null,
+      payload: this._readPayload(id, rec),
+    };
   }
 
   renameVideo(id, title) {
     assertId(id, "video id");
-    const idx = this._loadIndex();
-    const rec = this._readRecord(id);
-    if (!rec) throw new LibraryError("not_found", `No video with id ${id}.`);
-    const clean = cleanText(title, MAX_TITLE_LENGTH);
-    if (clean) {
-      rec.title = clean;
-      rec.customTitle = true;
-    } else {
-      rec.title = cleanText(rec.script?.title, MAX_TITLE_LENGTH);
-      rec.customTitle = false;
-    }
-    rec.updatedAt = nowIso();
-    this._writeRecord(rec);
-    idx.videos[id] = metaFromRecord(rec);
-    this._saveIndex(idx);
-    return idx.videos[id];
+    return this._withLock(() => {
+      const idx = this._loadIndex();
+      const rec = this._readRecord(id);
+      if (!rec) throw new LibraryError("not_found", `No video with id ${id}.`);
+      const clean = cleanText(title, MAX_TITLE_LENGTH);
+      if (clean) {
+        rec.title = clean;
+        rec.customTitle = true;
+      } else {
+        rec.title = cleanText(rec.script?.title, MAX_TITLE_LENGTH);
+        rec.customTitle = false;
+      }
+      rec.updatedAt = nowIso();
+      const payloadText = rec.payload ? JSON.stringify(rec.payload) : null;
+      if (rec.payload) rec.hasPayload = true;
+      const bytes = this._writeRecord(rec, payloadText);
+      idx.videos[id] = metaFromRecord(rec, bytes);
+      this._saveIndex(idx);
+      return idx.videos[id];
+    });
   }
 
   deleteVideo(id) {
     assertId(id, "video id");
-    const idx = this._loadIndex();
-    const file = this._videoPath(id);
-    if (!existsSync(file) && !idx.videos[id]) throw new LibraryError("not_found", `No video with id ${id}.`);
-    rmSync(file, { force: true });
-    delete idx.videos[id];
-    for (const pl of idx.playlists) {
-      const before = pl.itemIds.length;
-      pl.itemIds = pl.itemIds.filter((x) => x !== id);
-      if (pl.itemIds.length !== before) pl.updatedAt = nowIso();
-    }
-    this._saveIndex(idx);
-    return { deleted: id };
+    return this._withLock(() => {
+      const idx = this._loadIndex();
+      if (!existsSync(this._videoPath(id)) && !idx.videos[id]) throw new LibraryError("not_found", `No video with id ${id}.`);
+      this._deleteFiles(id);
+      delete idx.videos[id];
+      for (const pl of idx.playlists) {
+        const before = pl.itemIds.length;
+        pl.itemIds = pl.itemIds.filter((x) => x !== id);
+        if (pl.itemIds.length !== before) pl.updatedAt = nowIso();
+      }
+      this._saveIndex(idx);
+      return { deleted: id };
+    });
   }
 
   // ---------- playlists ----------
 
   createPlaylist(name, videoIds = []) {
-    const idx = this._loadIndex();
-    const ids = this._checkVideoIds(idx, videoIds);
-    const pl = this._createPlaylistIn(idx, name);
-    this._addItems(pl, ids);
-    this._saveIndex(idx);
-    return this._playlistSummary(pl);
+    return this._withLock(() => {
+      const idx = this._loadIndex();
+      const ids = this._checkVideoIds(idx, videoIds);
+      const pl = this._createPlaylistIn(idx, name);
+      this._addItems(pl, ids);
+      this._saveIndex(idx);
+      return this._playlistSummary(pl);
+    });
   }
 
   renamePlaylist(playlistId, name) {
-    const idx = this._loadIndex();
-    const pl = this._findPlaylist(idx, playlistId);
-    const clean = cleanName(name);
-    const clash = this._findPlaylistByName(idx, clean);
-    if (clash && clash.id !== pl.id) throw new LibraryError("name_taken", `A playlist named "${clean}" already exists.`);
-    pl.name = clean;
-    pl.updatedAt = nowIso();
-    this._saveIndex(idx);
-    return this._playlistSummary(pl);
+    assertId(playlistId, "playlist id");
+    return this._withLock(() => {
+      const idx = this._loadIndex();
+      const pl = this._findPlaylist(idx, playlistId);
+      const clean = cleanName(name);
+      const clash = this._findPlaylistByName(idx, clean);
+      if (clash && clash.id !== pl.id) throw new LibraryError("name_taken", `A playlist named "${clean}" already exists.`);
+      pl.name = clean;
+      pl.updatedAt = nowIso();
+      this._saveIndex(idx);
+      return this._playlistSummary(pl);
+    });
   }
 
   deletePlaylist(playlistId) {
-    const idx = this._loadIndex();
-    const pl = this._findPlaylist(idx, playlistId);
-    idx.playlists = idx.playlists.filter((p) => p.id !== pl.id);
-    this._saveIndex(idx);
-    return { deleted: pl.id };
+    assertId(playlistId, "playlist id");
+    return this._withLock(() => {
+      const idx = this._loadIndex();
+      const pl = this._findPlaylist(idx, playlistId);
+      idx.playlists = idx.playlists.filter((p) => p.id !== pl.id);
+      this._saveIndex(idx);
+      return { deleted: pl.id };
+    });
   }
 
   _checkVideoIds(idx, videoIds) {
@@ -544,70 +832,80 @@ export class DrawcastLibrary {
   }
 
   addToPlaylist(playlistId, videoIds, position = null) {
-    const idx = this._loadIndex();
-    const pl = this._findPlaylist(idx, playlistId);
-    const ids = this._checkVideoIds(idx, videoIds);
-    const res = this._addItems(pl, ids, position);
-    this._saveIndex(idx);
-    return { playlist: this._playlistSummary(pl), itemIds: pl.itemIds.slice(), ...res };
+    assertId(playlistId, "playlist id");
+    if (Array.isArray(videoIds)) for (const id of videoIds) assertId(id, "video id");
+    return this._withLock(() => {
+      const idx = this._loadIndex();
+      const pl = this._findPlaylist(idx, playlistId);
+      const ids = this._checkVideoIds(idx, videoIds);
+      const res = this._addItems(pl, ids, position);
+      this._saveIndex(idx);
+      return { playlist: this._playlistSummary(pl), itemIds: pl.itemIds.slice(), ...res };
+    });
   }
 
   removeFromPlaylist(playlistId, videoIds) {
-    const idx = this._loadIndex();
-    const pl = this._findPlaylist(idx, playlistId);
+    assertId(playlistId, "playlist id");
     if (!Array.isArray(videoIds)) throw new LibraryError("invalid", "videoIds must be an array.");
     for (const id of videoIds) assertId(id, "video id");
-    const drop = new Set(videoIds);
-    const before = pl.itemIds.length;
-    pl.itemIds = pl.itemIds.filter((x) => !drop.has(x));
-    if (pl.itemIds.length !== before) pl.updatedAt = nowIso();
-    this._saveIndex(idx);
-    return { playlist: this._playlistSummary(pl), itemIds: pl.itemIds.slice(), removed: before - pl.itemIds.length };
+    return this._withLock(() => {
+      const idx = this._loadIndex();
+      const pl = this._findPlaylist(idx, playlistId);
+      const drop = new Set(videoIds);
+      const before = pl.itemIds.length;
+      pl.itemIds = pl.itemIds.filter((x) => !drop.has(x));
+      if (pl.itemIds.length !== before) pl.updatedAt = nowIso();
+      this._saveIndex(idx);
+      return { playlist: this._playlistSummary(pl), itemIds: pl.itemIds.slice(), removed: before - pl.itemIds.length };
+    });
   }
 
   /** Sets the full order of a playlist; `itemIds` must be a permutation of the current items. */
   reorderPlaylist(playlistId, itemIds) {
-    const idx = this._loadIndex();
-    const pl = this._findPlaylist(idx, playlistId);
+    assertId(playlistId, "playlist id");
     if (!Array.isArray(itemIds)) throw new LibraryError("invalid", "itemIds must be an array.");
     for (const id of itemIds) assertId(id, "video id");
-    const current = new Set(pl.itemIds);
-    const proposed = new Set(itemIds);
-    if (
-      itemIds.length !== pl.itemIds.length ||
-      proposed.size !== itemIds.length ||
-      [...proposed].some((id) => !current.has(id))
-    ) {
-      throw new LibraryError("invalid", "itemIds must contain exactly the playlist's current items.");
-    }
-    pl.itemIds = itemIds.slice();
-    pl.updatedAt = nowIso();
-    this._saveIndex(idx);
-    return { playlist: this._playlistSummary(pl), itemIds: pl.itemIds.slice() };
+    return this._withLock(() => {
+      const idx = this._loadIndex();
+      const pl = this._findPlaylist(idx, playlistId);
+      const current = new Set(pl.itemIds);
+      const proposed = new Set(itemIds);
+      if (
+        itemIds.length !== pl.itemIds.length ||
+        proposed.size !== itemIds.length ||
+        [...proposed].some((id) => !current.has(id))
+      ) {
+        throw new LibraryError("invalid", "itemIds must contain exactly the playlist's current items.");
+      }
+      pl.itemIds = itemIds.slice();
+      pl.updatedAt = nowIso();
+      this._saveIndex(idx);
+      return { playlist: this._playlistSummary(pl), itemIds: pl.itemIds.slice() };
+    });
   }
 
   // ---------- packs ----------
 
   /**
-   * Builds a pack from a playlist, a selection of videos, or (with neither) the whole library, newest first.
-   * The pack is also written under `packs/` so it can be found even when the app cannot download files.
+   * Builds a pack from a playlist, a selection of videos, or (with neither) the whole library, newest first,
+   * and writes it under `packs/`. Packs over the import limits (videos or bytes) are refused, so every
+   * exported pack can be imported again.
    */
   exportPack({ playlistId = null, videoIds = null, name = null } = {}) {
-    const idx = this._reconcile(this._loadIndex());
-    let ids;
-    let packName;
-    if (playlistId) {
-      const pl = this._findPlaylist(idx, playlistId);
-      ids = pl.itemIds.slice();
-      packName = pl.name;
-    } else if (Array.isArray(videoIds)) {
-      ids = this._checkVideoIds(idx, videoIds);
-      packName = "Drawcast videos";
-    } else {
-      ids = this._allIdsNewestFirst(idx);
-      packName = "Drawcast library";
+    const { ids, packName } = this._withLock(() => {
+      const idx = this._reconcile(this._loadIndex());
+      if (playlistId) {
+        const pl = this._findPlaylist(idx, playlistId);
+        return { ids: pl.itemIds.slice(), packName: pl.name };
+      }
+      if (Array.isArray(videoIds)) return { ids: this._checkVideoIds(idx, videoIds), packName: "Drawcast videos" };
+      return { ids: this._allIdsNewestFirst(idx), packName: "Drawcast library" };
+    });
+    const finalName = name !== null && name !== undefined && name !== "" ? cleanName(name) : packName;
+    if (ids.length > MAX_PACK_VIDEOS) {
+      throw new LibraryError("too_large", `A pack holds at most ${MAX_PACK_VIDEOS} videos; this selection has ${ids.length}.`);
     }
-    if (name !== null && name !== undefined && name !== "") packName = cleanName(name);
+    // Records hold the script and narration only; payloads live in separate files and are never read here.
     const videos = [];
     for (const id of ids) {
       const rec = this._readRecord(id);
@@ -616,10 +914,14 @@ export class DrawcastLibrary {
       if (rec.narration) entry.narration = rec.narration;
       videos.push(entry);
     }
-    const pack = { drawcastPack: PACK_FORMAT, name: packName, exportedAt: nowIso(), videos };
+    const pack = { drawcastPack: PACK_FORMAT, name: finalName, exportedAt: nowIso(), videos };
     const text = JSON.stringify(pack, null, 2);
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > MAX_PACK_BYTES) {
+      throw new LibraryError("too_large", `This pack would be ${bytes} bytes; packs can be at most ${MAX_PACK_BYTES} bytes.`);
+    }
     mkdirSync(this.packsDir, { recursive: true });
-    const slug = packName
+    const slug = finalName
       .normalize("NFKD")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
@@ -629,12 +931,14 @@ export class DrawcastLibrary {
     const fileName = `${slug}-${stamp}-${randomBytes(2).toString("hex")}.drawcast-pack.json`;
     const path = join(this.packsDir, fileName);
     atomicWriteFileSync(path, text);
-    return { pack, path, fileName, count: videos.length, bytes: Buffer.byteLength(text, "utf8") };
+    return { pack, path, fileName, count: videos.length, bytes };
   }
 
   /**
    * Imports a pack (object or JSON text). Videos already in the library (same script id) are skipped.
-   * With `intoPlaylist` (default), every video in the pack is also filed into a playlist named after the pack.
+   * With `intoPlaylist` (default), the pack's videos are also filed into the playlist named after the
+   * pack, reusing an existing playlist of that name. The result says exactly what happened, including
+   * videos that could not be saved and a playlist that was full.
    */
   importPack(input, { intoPlaylist = true } = {}) {
     let pack = input;
@@ -671,69 +975,95 @@ export class DrawcastLibrary {
     }
     if (!entries.length) throw new LibraryError("invalid_pack", "The pack contains no valid Drawcast scripts.");
 
-    const ids = [];
-    let added = 0;
-    let skipped = 0;
-    for (const v of entries) {
-      const id = videoIdForScript(v.script);
-      if (ids.includes(id)) {
-        skipped++;
-        continue;
+    return this._withLock(() => {
+      const ids = [];
+      let added = 0;
+      let skipped = 0;
+      let failed = 0;
+      for (const v of entries) {
+        const id = videoIdForScript(v.script);
+        if (ids.includes(id)) {
+          skipped++;
+          continue;
+        }
+        if (this._readRecord(id)) {
+          ids.push(id);
+          skipped++;
+          continue;
+        }
+        try {
+          const speed = typeof v.speed === "number" && Number.isFinite(v.speed) && v.speed >= 0.25 && v.speed <= 4 ? v.speed : 1;
+          const narration = Array.isArray(v.narration) ? v.narration.filter((n) => n && typeof n === "object").slice(0, 500) : null;
+          this.saveVideo({ script: v.script, speed, narration });
+          const title = cleanText(v.title, MAX_TITLE_LENGTH);
+          if (title && title !== cleanText(v.script.title, MAX_TITLE_LENGTH)) this.renameVideo(id, title);
+          ids.push(id);
+          added++;
+        } catch (err) {
+          failed++;
+          process.stderr.write(`[drawcast] Could not import a pack video: ${err?.message ?? err}\n`);
+        }
       }
-      ids.push(id);
-      if (this._readRecord(id)) {
-        skipped++;
-        continue;
-      }
-      const speed = typeof v.speed === "number" && Number.isFinite(v.speed) && v.speed >= 0.25 && v.speed <= 4 ? v.speed : 1;
-      const narration = Array.isArray(v.narration) ? v.narration.filter((n) => n && typeof n === "object").slice(0, 500) : null;
-      this.saveVideo({ script: v.script, speed, narration });
-      const title = cleanText(v.title, MAX_TITLE_LENGTH);
-      if (title && title !== cleanText(v.script.title, MAX_TITLE_LENGTH)) this.renameVideo(id, title);
-      added++;
-    }
 
-    let playlist = null;
-    if (intoPlaylist) {
-      const idx = this._loadIndex();
-      const name = cleanText(pack.name, MAX_NAME_LENGTH) || "Imported pack";
-      const pl = this._findPlaylistByName(idx, name) ?? this._createPlaylistIn(idx, name);
-      this._addItems(pl, ids.filter((id) => idx.videos[id]));
-      this._saveIndex(idx);
-      playlist = this._playlistSummary(pl);
-    }
-    return { added, skipped, invalid, ids, playlist };
+      let playlist = null;
+      let playlistAdded = 0;
+      let playlistSkipped = 0;
+      let playlistError = null;
+      if (intoPlaylist) {
+        const idx = this._loadIndex();
+        const name = cleanText(pack.name, MAX_NAME_LENGTH) || "Imported pack";
+        let pl = this._findPlaylistByName(idx, name);
+        const reused = Boolean(pl);
+        try {
+          if (!pl) pl = this._createPlaylistIn(idx, name);
+          const res = this._addItems(pl, ids.filter((id) => idx.videos[id]));
+          playlistAdded = res.added.length;
+          playlistSkipped = res.skipped.length;
+        } catch (err) {
+          playlistError = err instanceof LibraryError ? err.code : "internal";
+        }
+        if (pl && !playlistError) this._saveIndex(idx);
+        if (pl) playlist = { ...this._playlistSummary(pl), reused };
+      }
+      return { added, skipped, invalid, failed, ids, playlist, playlistAdded, playlistSkipped, playlistError };
+    });
   }
 
   // ---------- preferences ----------
 
   getPrefs() {
-    return { ...this._loadIndex().prefs };
+    return this._withLock(() => ({ ...this._loadIndex().prefs }));
   }
 
   setPrefs(patch = {}) {
     if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new LibraryError("invalid", "prefs must be an object.");
-    const idx = this._loadIndex();
-    if ("language" in patch) {
-      if (patch.language === null) delete idx.prefs.language;
-      else if (SUPPORTED_LANGUAGES.includes(patch.language)) idx.prefs.language = patch.language;
-      else throw new LibraryError("invalid", `language must be one of ${SUPPORTED_LANGUAGES.join(", ")} or null.`);
+    if ("language" in patch && patch.language !== null && !SUPPORTED_LANGUAGES.includes(patch.language)) {
+      throw new LibraryError("invalid", `language must be one of ${SUPPORTED_LANGUAGES.join(", ")} or null.`);
     }
-    this._saveIndex(idx);
-    return { ...idx.prefs };
+    return this._withLock(() => {
+      const idx = this._loadIndex();
+      if ("language" in patch) {
+        if (patch.language === null) delete idx.prefs.language;
+        else idx.prefs.language = patch.language;
+      }
+      this._saveIndex(idx);
+      return { ...idx.prefs };
+    });
   }
 }
 
 const libraries = new Map();
 
-/** Returns the library for `dir` (default: `DRAWCAST_LIBRARY_DIR` or `~/.drawcast/antigravity/`). */
-export function getLibrary(dir = resolveLibraryDir()) {
+/**
+ * Returns the library for `dir` (default: `DRAWCAST_LIBRARY_DIR` or `~/.drawcast/antigravity/`), with
+ * the caps from `DRAWCAST_LIBRARY_MAX_VIDEOS` / `DRAWCAST_LIBRARY_MAX_MB`.
+ */
+export function getLibrary(dir = resolveLibraryDir(), env = process.env) {
   const key = resolve(dir);
   let lib = libraries.get(key);
   if (!lib) {
-    lib = new DrawcastLibrary(key);
+    lib = new DrawcastLibrary(key, resolveLibraryLimits(env));
     libraries.set(key, lib);
   }
   return lib;
 }
-
