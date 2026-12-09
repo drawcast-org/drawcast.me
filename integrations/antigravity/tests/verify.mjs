@@ -1705,7 +1705,7 @@ test("12. Headless Chrome: playlist panel lists saved videos, plays items, previ
   const rows = () => chrome.app("return [...doc.querySelectorAll('#dc-pl-list .pl-row')].map((li) => ({ id: li.dataset.id, current: li.classList.contains('current'), title: li.querySelector('.pl-row-title').textContent }));");
   const waitPlaying = (id) =>
     chrome.waitFor(
-      `(() => { const s = document.getElementById('app').contentWindow.__drawcastDebug.getState(); return s.currentVideoId === ${JSON.stringify(id)} && s.ready && s.hasCanvas; })()`,
+      `(() => { const s = document.getElementById('app').contentWindow.__drawcastDebug.getState(); return s.loadedVideoId === ${JSON.stringify(id)} && s.currentVideoId === ${JSON.stringify(id)} && s.ready && s.hasCanvas; })()`,
       { timeoutMs: 20_000, label: `video ${id} to play` },
     );
   const key = (k) => chrome.app(`doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, shiftKey: true, bubbles: true })); return true;`);
@@ -2141,5 +2141,161 @@ test("14. Stdio MCP E2E: tool annotations, replay keeps stored narration and spe
     await upstream.close();
     rmSync(libraryDir, { recursive: true, force: true });
     rmSync(offDir, { recursive: true, force: true });
+  }
+});
+
+test("15. Headless Chrome: fields keep focus across re-renders, stale loads lose to the model, forms keep their playlist, switching blocks keys, early language click, load more, transient errors, library off", async (t) => {
+  const chromePath = findChromeBinary();
+  if (!chromePath) {
+    t.skip("No Chrome/Chromium/Edge binary found on this machine");
+    return;
+  }
+  const fx = await startPlayerFixture();
+  const lib = fx.library;
+  const a = lib.saveVideo({ script: SAMPLE_TEST_SCRIPT, payload: payloadFor(SAMPLE_TEST_SCRIPT), playlist: "Series" });
+  sleepSync(5);
+  const b = lib.saveVideo({ script: ZH_TEST_SCRIPT, payload: payloadFor(ZH_TEST_SCRIPT), playlist: "Series" });
+  const other = lib.createPlaylist("Other");
+  const seriesId = a.playlist.id;
+  const [idA, idB] = [a.video.id, b.video.id];
+  const chrome = await launchChrome(chromePath, { width: 420, height: 960 });
+  const st = () => chrome.app("return dbg.getState();");
+  const sendModelResult = async (args) => {
+    const result = await handleToolCall("show_drawcast", args, fx.toolOptions);
+    await chrome.evalJs(`window.__sendToolResult(${JSON.stringify(result)})`);
+    return result.structuredContent.library.id;
+  };
+  const waitLoaded = (id, label = id) =>
+    chrome.waitFor(`document.getElementById('app').contentWindow.__drawcastDebug.getState().loadedVideoId === ${JSON.stringify(id)}`, { timeoutMs: 20_000, label: `video ${label} loaded` });
+  const selectPlaylist = (id) =>
+    chrome.app(`const sel = doc.getElementById('dc-pl-select'); sel.value = ${JSON.stringify(id)}; sel.dispatchEvent(new win.Event('change', { bubbles: true })); return true;`);
+  const rowsIds = () => chrome.app("return [...doc.querySelectorAll('#dc-pl-list .pl-row')].map((li) => li.dataset.id);");
+
+  try {
+    // --- A language click before the saved preference arrives is not reverted by it
+    lib.setPrefs({ language: "en" });
+    fx.delays.drawcast_prefs_get = 1200;
+    await chrome.openHost(`${fx.host.origin}/?locale=en-US`);
+    await chrome.app(`doc.querySelector('#dc-welcome [data-lang="zh-CN"]').click(); return true;`);
+    await new Promise((r) => setTimeout(r, 1800));
+    assert.equal((await st()).lang, "zh-CN", "the saved 'en' arriving late must not undo the click");
+    assert.equal(lib.getPrefs().language, "zh-CN");
+    delete fx.delays.drawcast_prefs_get;
+    await chrome.app(`doc.querySelector('#dc-welcome [data-lang="en"]').click(); return true;`);
+
+    // --- A field being typed in keeps focus, caret and text when the panel is rebuilt underneath it
+    await chrome.app("doc.getElementById('dc-welcome-pl-btn').click(); return true;");
+    await chrome.waitFor("document.getElementById('app').contentDocument.querySelectorAll('#dc-pl-list .pl-row').length === 2");
+    await chrome.app("doc.getElementById('dc-pl-actions-btn').click(); return true;");
+    await chrome.app("[...doc.querySelectorAll('#dc-pl-actions .chip')].find((b) => b.textContent === 'New playlist').click(); return true;");
+    await chrome.waitFor("document.getElementById('app').contentDocument.activeElement.getAttribute('data-focus-key') === 'form-newPlaylist'", { label: "the name field to take focus" });
+    await chrome.app("const i = doc.activeElement; i.value = 'Weekend'; i.dispatchEvent(new win.Event('input', { bubbles: true })); i.setSelectionRange(2, 4); return true;");
+    // The model shows a video: the player loads it and the panel is rebuilt several times
+    const idX = await sendModelResult({ script: CACHE_TEST_SCRIPT });
+    await waitLoaded(idX, "from the model");
+    await new Promise((r) => setTimeout(r, 300));
+    const focus = await chrome.app("const el = doc.activeElement; return { key: el.getAttribute('data-focus-key'), value: el.value, start: el.selectionStart, end: el.selectionEnd };");
+    assert.deepEqual(focus, { key: "form-newPlaylist", value: "Weekend", start: 2, end: 4 }, "focus and selection survive the rebuild");
+    // ...so typing a shortcut letter goes to the field, not the player
+    const before = (await st()).playing;
+    await chrome.app("doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'k', bubbles: true })); return true;");
+    assert.equal((await st()).playing, before, "K while typing must not toggle playback");
+    // the import textarea is kept the same way
+    await chrome.app("doc.querySelector('#dc-pl-form .pl-input').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true;");
+    await chrome.app("doc.getElementById('dc-pl-actions-btn').click(); [...doc.querySelectorAll('#dc-pl-actions .chip')].find((b) => b.textContent === 'Import pack').click(); return true;");
+    await chrome.waitFor("document.getElementById('app').contentDocument.activeElement.getAttribute('data-focus-key') === 'form-import'", { label: "the import box" });
+    await chrome.app("const ta = doc.activeElement; ta.value = '{\"drawcastPack\": 1'; ta.dispatchEvent(new win.Event('input', { bubbles: true })); ta.setSelectionRange(5, 5); return true;");
+    await sendModelResult({ script: SAMPLE_TEST_SCRIPT });
+    await waitLoaded(idA, "A from the model");
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(
+      await chrome.app("const el = doc.activeElement; return { key: el.getAttribute('data-focus-key'), start: el.selectionStart, value: el.value };"),
+      { key: "form-import", start: 5, value: '{"drawcastPack": 1' },
+    );
+    // A pack that would not fit in one app message is refused with a specific message
+    await chrome.app(`const ta = doc.activeElement; ta.value = JSON.stringify({ drawcastPack: 1, name: 'big', videos: [{ script: { drawcast: 1, steps: [{ say: '中'.repeat(320000) }] } }] }); ta.dispatchEvent(new win.Event('input', { bubbles: true })); [...doc.querySelectorAll('#dc-pl-form .chip')].find((b) => b.textContent === 'Import').click(); return true;`);
+    const tooBig = await chrome.waitFor("(() => { const n = document.getElementById('app').contentDocument.getElementById('dc-pl-notice'); return !n.hidden && n.textContent; })()", { label: "the size notice" });
+    assert.match(tooBig, /^This pack is 0\.9\d MB, but the panel can send at most 0\.86 MB/, tooBig);
+    await chrome.app("[...doc.querySelectorAll('#dc-pl-form .chip')].find((b) => b.textContent === 'Cancel').click(); return true;");
+
+    // --- A playlist form acts on the playlist it was opened for; a selection change closes it
+    await selectPlaylist(seriesId);
+    await chrome.waitFor(`document.getElementById('app').contentDocument.querySelectorAll('#dc-pl-list .pl-row').length === 2`);
+    await chrome.app("doc.getElementById('dc-pl-actions-btn').click(); [...doc.querySelectorAll('#dc-pl-actions .chip')].find((b) => b.textContent === 'Rename playlist').click(); return true;");
+    await chrome.waitFor("document.getElementById('app').contentWindow.__drawcastDebug.getState().formType === 'renamePlaylist'");
+    await chrome.app("const i = doc.querySelector('#dc-pl-form .pl-input'); i.value = 'Renamed by mistake'; i.dispatchEvent(new win.Event('input', { bubbles: true })); return true;");
+    await sendModelResult({ script: SAMPLE_DEMO_SCRIPTS.en, playlist: "Other" }); // switches the panel to "Other"
+    await chrome.waitFor(`document.getElementById('app').contentWindow.__drawcastDebug.getState().librarySelected === ${JSON.stringify(other.id)}`);
+    assert.equal((await st()).formType, null, "the rename form for Series closes when the selection moves away");
+    const names = lib.listVideos().playlists.map((p) => p.name).sort();
+    assert.deepEqual(names, ["Other", "Series"], "neither playlist was renamed");
+
+    // --- A slow library load never replaces the video the model just showed
+    await selectPlaylist(seriesId);
+    await chrome.waitFor(`document.getElementById('app').contentDocument.querySelectorAll('#dc-pl-list .pl-row').length === 2`);
+    fx.delays.drawcast_library_get = 1500;
+    await chrome.app(`doc.querySelector('#dc-pl-list .pl-row[data-id="${idB}"] .pl-play').click(); return true;`);
+    await new Promise((r) => setTimeout(r, 200));
+    // While the switch is pending, the old video cannot be resumed with the keyboard
+    let mid = await st();
+    assert.equal(mid.ready, false, "the player is not ready during a switch");
+    await chrome.app("doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: ' ', bubbles: true })); return true;");
+    assert.equal((await st()).playing, false, "Space must not resume the previous video during a switch");
+    const idY = await sendModelResult({ script: CACHE_TEST_SCRIPT });
+    await waitLoaded(idY, "the model's video");
+    await new Promise((r) => setTimeout(r, 2000));
+    mid = await st();
+    assert.equal(mid.loadedVideoId, idY, "the late library_get must not replace the model's video");
+    assert.equal(mid.currentVideoId, idY);
+    delete fx.delays.drawcast_library_get;
+
+    // --- A transient list error keeps the selected playlist and its rows
+    await selectPlaylist(seriesId);
+    await chrome.waitFor(`document.getElementById('app').contentDocument.querySelectorAll('#dc-pl-list .pl-row').length === 2`);
+    fx.failOnce.drawcast_library_list = {
+      match: (args) => args.playlistId === seriesId && args.limit === 100,
+      result: { isError: true, content: [{ type: "text", text: "busy" }], structuredContent: { error: { code: "io", message: "EBUSY" } } },
+    };
+    await sendModelResult({ script: ZH_TEST_SCRIPT }); // refreshes the panel
+    await chrome.waitFor("(() => { const n = document.getElementById('app').contentDocument.getElementById('dc-pl-notice'); return !n.hidden && n.textContent.includes('could not be read just now'); })()", { label: "the error notice" });
+    assert.equal((await st()).librarySelected, seriesId, "a transient error must not switch the panel to All videos");
+    assert.deepEqual(await rowsIds(), [idA, idB]);
+    assert.match(await chrome.app("return doc.getElementById('dc-pl-notice').textContent;"), /could not be read just now/);
+
+    // --- Load more: a double click does not duplicate rows, and a refresh keeps what was loaded
+    for (let n = 0; n < 115; n++) lib.saveVideo({ script: { ...CACHE_TEST_SCRIPT, title: `Bulk ${n}` } });
+    await selectPlaylist("all");
+    await chrome.waitFor("document.getElementById('app').contentDocument.querySelectorAll('#dc-pl-list .pl-row').length === 100", { label: "the first page" });
+    await chrome.app("const more = doc.getElementById('dc-pl-more'); more.click(); more.click(); return true;");
+    await chrome.waitFor("document.getElementById('app').contentDocument.getElementById('dc-pl-more').hidden", { label: "the last page" });
+    let ids = await rowsIds();
+    assert.equal(ids.length, lib.listVideos().total);
+    assert.equal(new Set(ids).size, ids.length, "no duplicated rows");
+    await sendModelResult({ script: SAMPLE_TEST_SCRIPT }); // triggers a refresh
+    await new Promise((r) => setTimeout(r, 800));
+    ids = await rowsIds();
+    assert.equal(ids.length, lib.listVideos().total, "a refresh keeps the rows already loaded");
+  } finally {
+    await chrome.close();
+    await fx.close();
+  }
+
+  // --- DRAWCAST_LIBRARY=off: the panel says so in the current language, playback is unaffected
+  const off = await startPlayerFixture({ libraryOff: true });
+  const chrome2 = await launchChrome(chromePath, { width: 420, height: 960 });
+  try {
+    await chrome2.openHost(`${off.host.origin}/?locale=zh-CN`);
+    await chrome2.waitFor("document.getElementById('app').contentWindow.__drawcastDebug.getState().libraryOff === true", { label: "the off state" });
+    await chrome2.app("doc.getElementById('dc-welcome-pl-btn').click(); return true;");
+    const text = await chrome2.app("return doc.querySelector('#dc-pl-list .pl-empty').textContent;");
+    assert.match(text, /^视频库已关闭（DRAWCAST_LIBRARY=off）/);
+    const result = await handleToolCall("show_drawcast", { script: SAMPLE_TEST_SCRIPT }, off.toolOptions);
+    assert.equal(result.structuredContent.library, null);
+    await chrome2.evalJs(`window.__sendToolResult(${JSON.stringify(result)})`);
+    await chrome2.waitFor("(() => { const s = document.getElementById('app').contentWindow.__drawcastDebug.getState(); return s.ready && s.hasCanvas && s.playing; })()", { label: "playback with the library off" });
+    assert.deepEqual(readdirSync(off.libraryDir), [], "nothing saved");
+  } finally {
+    await chrome2.close();
+    await off.close();
   }
 });

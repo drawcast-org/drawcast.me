@@ -1570,7 +1570,8 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     statusMsg: { key: "status.waiting", vars: null },
     masterAudioReady: false,
     audioBlobUrl: null,
-    lastSpokenSentenceId: null
+    lastSpokenSentenceId: null,
+    loadedVideoId: null
   };
 
   function ui() {
@@ -2348,9 +2349,12 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     setPlaying(false);
     revokeAudioBlob();
     clearAutoNext();
+    // A library video still being fetched must not replace the welcome view.
+    queue.switchToken++;
     state.drawcastPayload = null;
     state.shareUrl = null;
     state.ready = false;
+    state.loadedVideoId = null;
     queue.currentId = null;
     queue.currentTitle = "";
     els.topbar.hidden = true;
@@ -2359,7 +2363,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     if (els.demoBtn) els.demoBtn.hidden = !libAvailable();
     updateTranscriptVisibility();
     updateWelcomeLibrary();
-    if (libAvailable()) void refreshRecent();
+    if (libAvailable() && !lib.off) void refreshRecent();
     notifySize();
   }
 
@@ -2388,13 +2392,14 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     els.stepsBadge.textContent = tn("top.steps", steps);
   }
 
-  async function loadDrawcast(payload, shareUrl, initialSpeed) {
+  async function loadDrawcast(payload, shareUrl, initialSpeed, videoId) {
     const token = ++state.loadToken;
     const els = ui();
     clearProgrammaticScrollGuard();
     clearAutoNext();
     setPlaying(false);
     revokeAudioBlob();
+    state.loadedVideoId = null;
     state.drawcastPayload = payload;
     state.shareUrl = shareUrl || null;
     state.ready = false;
@@ -2451,6 +2456,8 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       state.timeline = buildTimeline(payload.script, estimated, schedule);
       state.time = 0;
       state.ready = true;
+      // Only now is this video really the one on the board.
+      state.loadedVideoId = typeof videoId === "string" ? videoId : null;
 
       const canvas = engine.canvas();
       canvas.className = "dc-canvas";
@@ -2490,7 +2497,8 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     const meta = result._meta || {};
     const drawcastPayload = sc.drawcast ?? meta.drawcast ?? result.drawcast ?? null;
     const shareUrl = sc.shareUrl ?? meta.shareUrl ?? null;
-    const initialSpeed = sc.speed ?? meta.speed;
+    // A replayed library video keeps the speed the user is watching at; its stored speed stays as it was.
+    const initialSpeed = opts && typeof opts.playSpeed === "number" ? opts.playSpeed : (sc.speed ?? meta.speed);
     const libInfo = sc.library ?? meta.library ?? null;
 
     if (!drawcastPayload) {
@@ -2498,10 +2506,15 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       renderWelcome();
       return;
     }
+    if (!fromLibrary) {
+      // The model just showed a video: any library video still being fetched must not replace it.
+      queue.switchToken++;
+      clearAutoNext();
+    }
     if (libInfo && typeof libInfo.id === "string") {
       queue.currentId = libInfo.id;
       if (libInfo.playlistId) {
-        lib.selected = libInfo.playlistId;
+        setSelected(libInfo.playlistId);
         setQueueSource(libInfo.playlistId);
       } else if (!fromLibrary) {
         setQueueSource(ALL);
@@ -2510,7 +2523,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       queue.currentId = null;
     }
     if (!fromLibrary) queue.currentTitle = "";
-    void loadDrawcast(drawcastPayload, shareUrl, initialSpeed);
+    void loadDrawcast(drawcastPayload, shareUrl, initialSpeed, libInfo && typeof libInfo.id === "string" ? libInfo.id : null);
     // A freshly played script has just been saved: refresh the list and the queue around it.
     if (libAvailable()) {
       void refreshLibrary();
@@ -2519,13 +2532,17 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
   }
 
   // --- Language switching ---
+  let langChosenThisSession = false;
+
   function setLanguage(lang, persist) {
     const next = lang === "zh-CN" ? "zh-CN" : "en";
     currentLang = next;
     if (persist) {
+      // A click wins over a saved preference that is still on its way from the plugin.
+      langChosenThisSession = true;
       savedLang = next;
       writeLocalLanguage(next);
-      if (libAvailable()) void callServerTool("drawcast_prefs_set", { language: next });
+      if (libAvailable() && !lib.off) void callServerTool("drawcast_prefs_set", { language: next });
     }
     applyLanguage();
   }
@@ -2565,9 +2582,12 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     actionsOpen: false,
     openItemMenu: null,
     form: null,
-    focusForm: false,
+    focusKey: null,
     notice: null,
-    noticeTimer: null
+    noticeTimer: null,
+    lastErrorCode: null,
+    loadingMore: false,
+    off: false
   };
   const queue = {
     source: ALL,
@@ -2591,6 +2611,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       lib.noticeTimer = null;
     }
     lib.notice = key ? { key, vars: vars || null, isError: Boolean(isError) } : null;
+    if (lib.notice && Array.isArray(key)) lib.notice = { parts: key, isError: Boolean(isError) };
     if (lib.notice && !isError) {
       lib.noticeTimer = setTimeout(() => {
         lib.notice = null;
@@ -2600,22 +2621,24 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     }
     renderNotice();
     // Outside the panel, surface errors on the main banner so they are never silent.
-    if (lib.notice && isError && !panel.open) showBanner(key, vars, true);
+    if (lib.notice && isError && !panel.open && !Array.isArray(key)) showBanner(key, vars, true);
   }
 
   function renderNotice() {
     const el = ui().plNotice;
     if (!el) return;
     const n = lib.notice;
-    el.textContent = n ? t(n.key, n.vars) : "";
+    el.textContent = !n ? "" : n.parts ? n.parts.map((p) => (typeof p[2] === "number" ? tn(p[0], p[2], p[1]) : t(p[0], p[1]))).join(" ") : t(n.key, n.vars);
     el.className = n && n.isError ? "pl-notice error" : "pl-notice";
     el.hidden = !n;
     notifySize();
   }
 
   // Calls an App-only library tool; reports failures in the current language and returns structuredContent or null.
-  async function libCall(name, args) {
+  async function libCall(name, args, errorKeys) {
+    lib.lastErrorCode = null;
     if (!libAvailable()) {
+      lib.lastErrorCode = "no_server_tools";
       setNotice("err.noServerTools", null, true);
       return null;
     }
@@ -2627,6 +2650,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       return null;
     }
     if (!resp || resp.error) {
+      lib.lastErrorCode = "rpc";
       setNotice("err.generic", { msg: (resp && resp.error && resp.error.message) || t("err.rpc") }, true);
       return null;
     }
@@ -2634,7 +2658,11 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     const sc = res.structuredContent || {};
     if (res.isError) {
       const code = sc.error && sc.error.code;
-      if (code && typeof I18N.en["err." + code] === "string") {
+      lib.lastErrorCode = code || "unknown";
+      if (code === "library_off") markLibraryOff();
+      if (code && errorKeys && errorKeys[code]) {
+        setNotice(errorKeys[code], null, true);
+      } else if (code && typeof I18N.en["err." + code] === "string") {
         setNotice("err." + code, null, true);
       } else {
         const text = Array.isArray(res.content) ? res.content.map((c) => (c && c.text) || "").join(" ") : "";
@@ -2681,27 +2709,88 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     return lib.selected === ALL ? null : lib.playlists.find((p) => p.id === lib.selected) || null;
   }
 
+  function playlistById(id) {
+    return lib.playlists.find((p) => p.id === id) || null;
+  }
+
+  const PLAYLIST_FORMS = ["renamePlaylist", "confirmDeletePlaylist"];
+
+  // Changes the selected playlist; forms that act on the previous playlist are closed, never retargeted.
+  function setSelected(id) {
+    const next = id || ALL;
+    if (next === lib.selected) return;
+    lib.selected = next;
+    if (lib.notice && lib.notice.isError) setNotice(null);
+    lib.openItemMenu = null;
+    lib.actionsOpen = false;
+    if (lib.form && (lib.form.itemId || PLAYLIST_FORMS.includes(lib.form.type))) lib.form = null;
+    lib.items = [];
+    lib.ids = [];
+    lib.loaded = false;
+  }
+
+  // DRAWCAST_LIBRARY=off: playback works, the panel says the library is off.
+  function markLibraryOff() {
+    if (lib.off) return;
+    lib.off = true;
+    lib.loaded = true;
+    lib.items = [];
+    lib.recent = [];
+    lib.recentLoaded = true;
+    lib.notice = null;
+    updateWelcomeLibrary();
+    renderPlaylistPanel();
+  }
+
+  const LIST_PAGE = 100;
+
+  // Fetches a playlist (or all videos) page by page until at least "wanted" rows are loaded.
+  async function fetchList(selected, wanted) {
+    let items = [];
+    let first = null;
+    let offset = 0;
+    for (;;) {
+      const args = { offset, limit: LIST_PAGE };
+      if (selected !== ALL) args.playlistId = selected;
+      const sc = await libCall("drawcast_library_list", args);
+      if (!sc) return null;
+      if (!first) first = sc;
+      items = items.concat(Array.isArray(sc.items) ? sc.items : []);
+      first.nextOffset = Number.isInteger(sc.nextOffset) ? sc.nextOffset : null;
+      if (first.nextOffset === null || items.length >= wanted) break;
+      offset = first.nextOffset;
+    }
+    first.items = items;
+    return first;
+  }
+
   async function refreshLibrary() {
     if (!libAvailable()) {
       lib.loaded = true;
       renderPlaylistPanel();
       return;
     }
+    if (lib.off) {
+      renderPlaylistPanel();
+      return;
+    }
     const seq = ++lib.seq;
+    const selected = lib.selected;
     lib.loading = true;
+    lib.loadingMore = false;
     renderPlaylistPanel();
-    const args = { limit: 100 };
-    if (lib.selected !== ALL) args.playlistId = lib.selected;
-    const sc = await libCall("drawcast_library_list", args);
+    // Keep as many rows as were already loaded (after "Load more").
+    const sc = await fetchList(selected, Math.max(LIST_PAGE, lib.items.length));
     if (seq !== lib.seq) return;
     lib.loading = false;
     lib.loaded = true;
-    if (!sc && lib.selected !== ALL) {
-      // The playlist disappeared (deleted elsewhere): fall back to all videos.
-      lib.selected = ALL;
+    if (!sc && selected !== ALL && lib.lastErrorCode === "not_found") {
+      // The playlist really is gone (deleted elsewhere): fall back to all videos.
+      setSelected(ALL);
       void refreshLibrary();
       return;
     }
+    // Any other failure keeps the selection and the rows we had; the notice says what went wrong.
     if (sc) {
       lib.playlists = Array.isArray(sc.playlists) ? sc.playlists : [];
       lib.items = Array.isArray(sc.items) ? sc.items : [];
@@ -2721,26 +2810,38 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
   }
 
   async function loadMore() {
-    if (lib.nextOffset === null) return;
-    const args = { offset: lib.nextOffset, limit: 100 };
+    // One request at a time: a double click must not append the same page twice.
+    if (lib.nextOffset === null || lib.loadingMore || lib.loading) return;
+    lib.loadingMore = true;
+    const args = { offset: lib.nextOffset, limit: LIST_PAGE };
     if (lib.selected !== ALL) args.playlistId = lib.selected;
     const seq = lib.seq;
-    const sc = await libCall("drawcast_library_list", args);
-    if (!sc || seq !== lib.seq) return;
-    lib.items = lib.items.concat(Array.isArray(sc.items) ? sc.items : []);
-    lib.nextOffset = Number.isInteger(sc.nextOffset) ? sc.nextOffset : null;
-    renderPlaylistPanel();
+    try {
+      const sc = await libCall("drawcast_library_list", args);
+      if (!sc || seq !== lib.seq) return;
+      const have = new Set(lib.items.map((v) => v.id));
+      lib.items = lib.items.concat((Array.isArray(sc.items) ? sc.items : []).filter((v) => !have.has(v.id)));
+      lib.nextOffset = Number.isInteger(sc.nextOffset) ? sc.nextOffset : null;
+    } finally {
+      if (seq === lib.seq) lib.loadingMore = false;
+      renderPlaylistPanel();
+    }
   }
 
   async function refreshRecent() {
-    if (!libAvailable()) return;
+    if (!libAvailable() || lib.off) return;
     let resp;
     try {
       resp = await callServerTool("drawcast_library_list", { limit: 5 });
     } catch {
       return;
     }
-    const sc = resp && resp.result && !resp.result.isError ? resp.result.structuredContent : null;
+    const res = resp && resp.result;
+    if (res && res.isError && res.structuredContent && res.structuredContent.error && res.structuredContent.error.code === "library_off") {
+      markLibraryOff();
+      return;
+    }
+    const sc = res && !res.isError ? res.structuredContent : null;
     if (!sc) return;
     lib.recent = Array.isArray(sc.items) ? sc.items : [];
     lib.recentIds = Array.isArray(sc.ids) ? sc.ids : lib.recent.map((v) => v.id);
@@ -2841,6 +2942,9 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     clearAutoNext();
     setPlaying(false);
     revokeAudioBlob();
+    // Until the next video is prepared, Space and the arrow keys must not resume the old one.
+    state.ready = false;
+    state.loadedVideoId = null;
   }
 
   async function playLibraryVideo(id, source, ids) {
@@ -2866,16 +2970,18 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       return;
     }
     queue.currentTitle = videoTitle(sc.video);
-    const speed = state.drawcastPayload ? state.speed : sc.video.speed;
+    // Keep watching at the speed the user picked; the speed stored with the video is not changed.
+    const playSpeed = state.drawcastPayload ? state.speed : sc.video.speed;
     if (sc.payload) {
-      await loadDrawcast(sc.payload, sc.shareUrl, speed);
+      await loadDrawcast(sc.payload, sc.shareUrl, playSpeed, id);
       return;
     }
-    // Videos imported from a pack carry only the script: validate it again through show_drawcast.
+    // No stored payload (imported from a pack, or too large to send): the plugin validates the script
+    // again with its stored narration and speed.
     showBanner("banner.validating", null, false);
     let resp;
     try {
-      resp = await callServerTool("show_drawcast", { script: sc.script, speed });
+      resp = await callServerTool("drawcast_library_replay", { id });
     } catch (err) {
       resp = { error: { message: errorText(err) } };
     }
@@ -2884,7 +2990,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       showBanner("banner.toolError", { msg: (resp && resp.error && resp.error.message) || t("err.rpc") }, true);
       return;
     }
-    handleToolResult(resp.result, { fromLibrary: true });
+    handleToolResult(resp.result, { fromLibrary: true, playSpeed });
   }
 
   function openPlaylist() {
@@ -2925,10 +3031,11 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     return b;
   }
 
-  function makeInput(value, labelKey, placeholderKey, onEnter) {
+  function makeInput(value, labelKey, placeholderKey, onEnter, focusKey) {
     const input = document.createElement("input");
     input.type = "text";
     input.className = "pl-input";
+    if (focusKey) input.setAttribute("data-focus-key", focusKey);
     input.maxLength = 200;
     input.value = value || "";
     input.setAttribute("aria-label", t(labelKey));
@@ -2965,12 +3072,21 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
 
   function cancelForm() {
     lib.form = null;
+    if (lib.notice && lib.notice.isError) setNotice(null);
     renderPlaylistPanel();
+  }
+
+  // Which field a form focuses when it opens (fields carry the same key in data-focus-key).
+  function formFocusKey(form) {
+    if (!form) return null;
+    if (form.itemId) return form.type === "confirmDeleteItem" ? null : form.type + "-" + form.itemId;
+    if (form.type === "confirmDeletePlaylist") return null;
+    return "form-" + form.type;
   }
 
   function openForm(form) {
     lib.form = form;
-    lib.focusForm = true;
+    lib.focusKey = formFocusKey(form);
     lib.actionsOpen = false;
     renderPlaylistPanel();
   }
@@ -2987,40 +3103,42 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     lib.form = null;
     lib.openItemMenu = null;
     setNotice(videoIds && videoIds.length ? "item.added" : "pl.created", { name: sc.playlist.name }, false);
-    if (!videoIds || !videoIds.length) lib.selected = sc.playlist.id;
+    if (!videoIds || !videoIds.length) setSelected(sc.playlist.id);
     await refreshLibrary();
   }
 
-  async function renameSelectedPlaylist() {
-    const pl = selectedPlaylist();
-    const name = ((lib.form && lib.form.value) || "").trim();
-    if (!pl) return;
+  // Playlist forms remember the playlist they were opened for and act on that one only.
+  async function renamePlaylistFromForm() {
+    const form = lib.form;
+    if (!form || form.type !== "renamePlaylist") return;
+    const name = (form.value || "").trim();
     if (!name) {
       setNotice("err.name_required", null, true);
       return;
     }
-    const sc = await libCall("drawcast_playlist_rename", { playlistId: pl.id, name });
+    const sc = await libCall("drawcast_playlist_rename", { playlistId: form.playlistId, name });
     if (!sc) return;
-    lib.form = null;
+    if (lib.form === form) lib.form = null;
     await refreshLibrary();
   }
 
-  async function deleteSelectedPlaylist() {
-    const pl = selectedPlaylist();
-    if (!pl) return;
-    const sc = await libCall("drawcast_playlist_delete", { playlistId: pl.id });
+  async function deletePlaylistFromForm() {
+    const form = lib.form;
+    if (!form || form.type !== "confirmDeletePlaylist") return;
+    const pl = playlistById(form.playlistId);
+    const sc = await libCall("drawcast_playlist_delete", { playlistId: form.playlistId });
     if (!sc) return;
-    lib.form = null;
-    lib.selected = ALL;
-    if (queue.source === pl.id) setQueueSource(ALL);
-    setNotice("pl.deleted", { name: pl.name }, false);
+    if (lib.form === form) lib.form = null;
+    if (lib.selected === form.playlistId) setSelected(ALL);
+    if (queue.source === form.playlistId) setQueueSource(ALL);
+    setNotice("pl.deleted", { name: pl ? pl.name : "" }, false);
     await refreshLibrary();
   }
 
   async function exportSelected() {
     lib.actionsOpen = false;
     const args = lib.selected === ALL ? {} : { playlistId: lib.selected };
-    const sc = await libCall("drawcast_pack_export", args);
+    const sc = await libCall("drawcast_pack_export", args, { too_large: "pack.exportTooLarge" });
     if (!sc) return;
     // The pack is always written under <library>/packs/. A download is offered as well, but sandboxed
     // frames may block it, so the saved path is what we report.
@@ -3038,28 +3156,56 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
         setTimeout(() => URL.revokeObjectURL(url), 5000);
       } catch {}
     }
-    setNotice("pack.exported", { n: sc.count, path: sc.path }, false);
+    setNotice([["pack.exported", { n: sc.count, path: sc.path }, sc.count]], null, false);
     renderPlaylistPanel();
   }
 
-  const MAX_IMPORT_CHARS = 1000000;
+  // One app message to the plugin is capped near 1 MiB; leave room for the JSON-RPC envelope.
+  const MAX_IMPORT_MESSAGE_BYTES = 900000;
+
+  function utf8Bytes(text) {
+    return new TextEncoder().encode(text).length;
+  }
+
+  function formatMb(bytes) {
+    return (bytes / 1048576).toFixed(2);
+  }
+
+  // The size the import request will really have on the wire (escaping included), in UTF-8 bytes.
+  function importMessageBytes(text) {
+    return utf8Bytes(JSON.stringify({ jsonrpc: "2.0", id: 0, method: "tools/call", params: { name: "drawcast_pack_import", arguments: { pack: text } } }));
+  }
+
+  function packTooLargeNotice(bytes) {
+    setNotice("pack.tooLargeForPanel", { size: formatMb(bytes), max: formatMb(MAX_IMPORT_MESSAGE_BYTES) }, true);
+  }
 
   async function importFromForm() {
-    const f = lib.form || {};
+    const form = lib.form;
+    const f = form || {};
     const text = (f.fileText || f.value || "").trim();
     if (!text) {
       setNotice("pack.empty", null, true);
       return;
     }
-    if (text.length > MAX_IMPORT_CHARS) {
-      setNotice("pack.tooLarge", { mb: 1 }, true);
+    const bytes = importMessageBytes(text);
+    if (bytes > MAX_IMPORT_MESSAGE_BYTES) {
+      packTooLargeNotice(bytes);
       return;
     }
     const sc = await libCall("drawcast_pack_import", { pack: text });
     if (!sc) return;
-    lib.form = null;
-    if (sc.playlist && sc.playlist.id) lib.selected = sc.playlist.id;
-    setNotice("pack.imported", { added: sc.added, skipped: sc.skipped }, false);
+    if (lib.form === form) lib.form = null;
+    // Say exactly what happened, including partial results.
+    const parts = [["pack.imported", { n: sc.added, skipped: sc.skipped }, sc.added]];
+    if (sc.invalid) parts.push(["pack.importInvalid", { n: sc.invalid }, sc.invalid]);
+    if (sc.failed) parts.push(["pack.importFailed", { n: sc.failed }, sc.failed]);
+    if (sc.playlist && !sc.playlistError) {
+      parts.push([sc.playlist.reused ? "pack.intoExisting" : "pack.intoNew", { name: sc.playlist.name, n: sc.playlistAdded }, sc.playlistAdded]);
+    }
+    if (sc.playlistError) parts.push([sc.playlistError === "limit" ? "pack.playlistFull" : "pack.playlistFailed", { name: sc.playlist ? sc.playlist.name : "" }]);
+    setNotice(parts, null, Boolean(sc.failed || sc.playlistError));
+    if (sc.playlist && sc.playlist.id) setSelected(sc.playlist.id);
     await refreshLibrary();
   }
 
@@ -3127,10 +3273,8 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     const box = document.createElement("div");
     box.className = "pl-menu";
     const form = lib.form && lib.form.itemId === v.id ? lib.form : null;
-    let focusEl = null;
     if (form && form.type === "renameItem") {
-      const input = makeInput(form.value, "item.titleLabel", null, () => void renameVideoFromForm(v));
-      focusEl = input;
+      const input = makeInput(form.value, "item.titleLabel", null, () => void renameVideoFromForm(v), formFocusKey(form));
       box.append(
         formRow([input]),
         formRow([
@@ -3143,8 +3287,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       if (lib.playlists.length) {
         box.appendChild(formRow(lib.playlists.map((pl) => makeChip("pl.optionCount", { name: pl.name, n: pl.count }, () => void addVideoTo(v, pl)))));
       }
-      const input = makeInput(form.value, "pl.nameLabel", "pl.namePlaceholder", () => void createPlaylistFromForm([v.id]));
-      if (!lib.playlists.length) focusEl = input;
+      const input = makeInput(form.value, "pl.nameLabel", "pl.namePlaceholder", () => void createPlaylistFromForm([v.id]), formFocusKey(form));
       box.append(
         formRow([input, makeChip("pl.create", null, () => void createPlaylistFromForm([v.id]), "solid")]),
         formRow([makeChip("pl.cancel", null, cancelForm)])
@@ -3171,12 +3314,6 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       }
       chips.push(makeChip("item.delete", null, () => openForm({ type: "confirmDeleteItem", itemId: v.id }), "danger"));
       box.appendChild(formRow(chips));
-    }
-    if (focusEl && lib.focusForm) {
-      lib.focusForm = false;
-      requestAnimationFrame(() => {
-        try { focusEl.focus(); } catch {}
-      });
     }
     return box;
   }
@@ -3250,28 +3387,32 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     const f = lib.form && !lib.form.itemId ? lib.form : null;
     box.hidden = !f;
     if (!f) return;
-    const pl = selectedPlaylist();
-    let focusEl = null;
+    // Playlist forms belong to the playlist they were opened for; if it is gone, the form goes too.
+    const pl = f.playlistId ? playlistById(f.playlistId) : null;
+    if (PLAYLIST_FORMS.includes(f.type) && !pl) {
+      lib.form = null;
+      box.hidden = true;
+      return;
+    }
+    const key = formFocusKey(f);
     if (f.type === "newPlaylist") {
-      const input = makeInput(f.value, "pl.nameLabel", "pl.namePlaceholder", () => void createPlaylistFromForm(null));
-      focusEl = input;
+      const input = makeInput(f.value, "pl.nameLabel", "pl.namePlaceholder", () => void createPlaylistFromForm(null), key);
       box.append(
         formText("pl.new"),
         formRow([input]),
         formRow([makeChip("pl.create", null, () => void createPlaylistFromForm(null), "solid"), makeChip("pl.cancel", null, cancelForm)])
       );
-    } else if (f.type === "renamePlaylist" && pl) {
-      const input = makeInput(f.value, "pl.nameLabel", "pl.namePlaceholder", () => void renameSelectedPlaylist());
-      focusEl = input;
+    } else if (f.type === "renamePlaylist") {
+      const input = makeInput(f.value, "pl.nameLabel", "pl.namePlaceholder", () => void renamePlaylistFromForm(), key);
       box.append(
-        formText("pl.rename"),
+        formText("pl.renameNamed", { name: pl.name }),
         formRow([input]),
-        formRow([makeChip("pl.save", null, () => void renameSelectedPlaylist(), "solid"), makeChip("pl.cancel", null, cancelForm)])
+        formRow([makeChip("pl.save", null, () => void renamePlaylistFromForm(), "solid"), makeChip("pl.cancel", null, cancelForm)])
       );
-    } else if (f.type === "confirmDeletePlaylist" && pl) {
+    } else if (f.type === "confirmDeletePlaylist") {
       box.append(
         formText("pl.confirmDelete", { name: pl.name }),
-        formRow([makeChip("pl.deleteConfirm", null, () => void deleteSelectedPlaylist(), "solid-danger"), makeChip("pl.cancel", null, cancelForm)])
+        formRow([makeChip("pl.deleteConfirm", null, () => void deletePlaylistFromForm(), "solid-danger"), makeChip("pl.cancel", null, cancelForm)])
       );
     } else if (f.type === "import") {
       const file = document.createElement("input");
@@ -3284,8 +3425,8 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       file.addEventListener("change", async () => {
         const chosen = file.files && file.files[0];
         if (!chosen) return;
-        if (chosen.size > MAX_IMPORT_CHARS * 4) {
-          setNotice("pack.tooLarge", { mb: 1 }, true);
+        if (chosen.size > MAX_IMPORT_MESSAGE_BYTES) {
+          packTooLargeNotice(chosen.size);
           return;
         }
         try {
@@ -3305,10 +3446,10 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       area.value = f.value || "";
       area.placeholder = t("pack.pastePlaceholder");
       area.setAttribute("aria-label", t("pack.pasteLabel"));
+      area.setAttribute("data-focus-key", key);
       area.addEventListener("input", () => {
         if (lib.form) lib.form.value = area.value;
       });
-      focusEl = null;
       box.append(
         formText("pack.importHeading"),
         formRow([makeChip("pack.chooseFile", null, () => file.click()), fileName, file]),
@@ -3317,13 +3458,6 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       );
     } else {
       box.hidden = true;
-      return;
-    }
-    if (focusEl && lib.focusForm) {
-      lib.focusForm = false;
-      requestAnimationFrame(() => {
-        try { focusEl.focus(); } catch {}
-      });
     }
   }
 
@@ -3337,12 +3471,12 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     const pl = selectedPlaylist();
     box.appendChild(makeChip("pl.new", null, () => openForm({ type: "newPlaylist", value: "" })));
     if (pl) {
-      box.appendChild(makeChip("pl.rename", null, () => openForm({ type: "renamePlaylist", value: pl.name })));
+      box.appendChild(makeChip("pl.rename", null, () => openForm({ type: "renamePlaylist", playlistId: pl.id, value: pl.name })));
     }
     box.appendChild(makeChip("pl.export", null, () => void exportSelected()));
     box.appendChild(makeChip("pl.import", null, () => openForm({ type: "import", value: "" })));
     if (pl) {
-      box.appendChild(makeChip("pl.delete", null, () => openForm({ type: "confirmDeletePlaylist" }), "danger"));
+      box.appendChild(makeChip("pl.delete", null, () => openForm({ type: "confirmDeletePlaylist", playlistId: pl.id }), "danger"));
     }
   }
 
@@ -3365,9 +3499,41 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     sel.value = lib.playlists.some((p) => p.id === lib.selected) ? lib.selected : ALL;
   }
 
+  // The panel is rebuilt often (every load and refresh). A field being typed in keeps its focus, caret
+  // and selection across rebuilds, so keystrokes never fall through to the player's shortcuts.
+  function captureFieldFocus() {
+    const el = document.activeElement;
+    const key = el && el.getAttribute ? el.getAttribute("data-focus-key") : null;
+    if (!key) return null;
+    const saved = { key, start: null, end: null, dir: null, scrollTop: el.scrollTop || 0 };
+    try {
+      saved.start = el.selectionStart;
+      saved.end = el.selectionEnd;
+      saved.dir = el.selectionDirection;
+    } catch {}
+    return saved;
+  }
+
+  function restoreFieldFocus(saved) {
+    const key = saved ? saved.key : lib.focusKey;
+    if (!key) return;
+    const el = document.querySelector('[data-focus-key="' + key + '"]');
+    if (!el) return;
+    if (!saved) lib.focusKey = null;
+    if (document.activeElement !== el) {
+      try { el.focus({ preventScroll: true }); } catch {}
+    }
+    try {
+      if (saved && saved.start !== null) el.setSelectionRange(saved.start, saved.end, saved.dir || "none");
+      else if (!saved) el.setSelectionRange(el.value.length, el.value.length);
+    } catch {}
+    if (saved) el.scrollTop = saved.scrollTop;
+  }
+
   function renderPlaylistPanel() {
     const els = ui();
     if (!els.plPanel) return;
+    const focused = captureFieldFocus();
     renderPlaylistSelect();
     renderPanelActions();
     renderPanelForm();
@@ -3375,7 +3541,12 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     const list = els.plList;
     list.textContent = "";
     const inPlaylist = lib.selected !== ALL;
-    if (!libAvailable()) {
+    if (lib.off) {
+      const empty = document.createElement("li");
+      empty.className = "pl-empty";
+      empty.textContent = t("pl.off");
+      list.appendChild(empty);
+    } else if (!libAvailable()) {
       const empty = document.createElement("li");
       empty.className = "pl-empty";
       empty.textContent = t("pl.unavailable");
@@ -3393,8 +3564,10 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     } else {
       lib.items.forEach((v, i) => list.appendChild(buildRow(v, i, { inPlaylist })));
     }
-    els.plCount.textContent = lib.loaded ? tn("pl.count", lib.total) : "";
-    els.plMore.hidden = lib.nextOffset === null;
+    els.plCount.textContent = lib.loaded && !lib.off ? tn("pl.count", lib.total) : "";
+    els.plMore.hidden = lib.nextOffset === null || lib.off;
+    els.plMore.disabled = lib.loadingMore;
+    restoreFieldFocus(focused);
     updateQueueButtons();
     notifySize();
   }
@@ -3407,7 +3580,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
     if (!lib.recent.length) {
       const empty = document.createElement("li");
       empty.className = "pl-empty";
-      empty.textContent = t("welcome.recentEmpty");
+      empty.textContent = t(lib.off ? "pl.off" : "welcome.recentEmpty");
       els.recentList.appendChild(empty);
     } else {
       lib.recent.forEach((v, i) => els.recentList.appendChild(buildRow(v, i, { compact: true })));
@@ -3581,11 +3754,7 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       renderPlaylistPanel();
     });
     els.plSelect.addEventListener("change", () => {
-      lib.selected = els.plSelect.value || ALL;
-      lib.openItemMenu = null;
-      lib.form = null;
-      lib.items = [];
-      lib.loaded = false;
+      setSelected(els.plSelect.value || ALL);
       void refreshLibrary();
     });
     els.plPrev.addEventListener("click", playPrevious);
@@ -3688,9 +3857,13 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       // The saved language lives with the plugin (localStorage may be unavailable in a sandboxed frame).
       try {
         const resp = await callServerTool("drawcast_prefs_get", {});
+        const prefsErr = resp && resp.result && resp.result.isError && resp.result.structuredContent && resp.result.structuredContent.error;
+        if (prefsErr && prefsErr.code === "library_off") markLibraryOff();
         const prefs = resp && resp.result && resp.result.structuredContent && resp.result.structuredContent.prefs;
         const serverLang = prefs && (prefs.language === "en" || prefs.language === "zh-CN") ? prefs.language : null;
-        if (serverLang) {
+        if (langChosenThisSession) {
+          // The user already picked a language while this was loading; their choice was saved.
+        } else if (serverLang) {
           savedLang = serverLang;
           writeLocalLanguage(serverLang);
           if (serverLang !== currentLang) setLanguage(serverLang, false);
@@ -3732,6 +3905,9 @@ window.EXCALIDRAW_ASSET_PATH = ${safeAssetPath};
       cueCount: state.timeline.reduce((n, s) => n + s.cues.length, 0),
       hasCanvas: Boolean(ui().stage && ui().stage.querySelector("canvas")),
       audioBlobUrl: state.audioBlobUrl,
+      loadedVideoId: state.loadedVideoId,
+      libraryOff: lib.off,
+      formType: lib.form ? lib.form.type : null,
       lang: currentLang,
       savedLang,
       playlistOpen: panel.open,
