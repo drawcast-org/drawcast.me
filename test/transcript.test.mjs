@@ -62,7 +62,7 @@ test("buildTranscript aligns sentences, character spans, and `at` action anchors
         say: "The client sends a request across the wire. The receiver sends a reply.",
         do: [
           { at: "across the wire", send: "link" },
-          { at: "across the wire", pulse: "link" }, // simultaneous duplicate at-phrase should dedupe in anchor pills
+          { at: "across the wire", pulse: "link" }, // simultaneous duplicate at-phrase should dedupe in the anchor list
           { at: "receiver", pulse: "srv" },
         ],
       },
@@ -410,21 +410,24 @@ test("the chat player's speed control, interactive transcript, and shortcuts", a
       assert.equal(await page.$eval(".dc-transcript", (el) => el.hidden), false);
       assert.equal(await page.$eval(".dc-transcript-toggle", (el) => el.getAttribute("aria-expanded")), "true");
 
-      // 1) Click an `at` action pill -> jumps to exact timedToken timestamp
-      const anchorTarget = await page.$eval('.dc-anchor-pill[data-step="1"][data-anchor="0"]', (el) => Number(el.dataset.seek));
-      await page.click('.dc-anchor-pill[data-step="1"][data-anchor="0"]');
+      // 1) Click an `at` phrase in another step -> jumps to exact timedToken timestamp
+      const anchorTarget = await page.$eval('.dc-step-item[data-step="1"] .dc-anchor', (el) => Number(el.dataset.anchorSeek));
+      assert.equal(await page.$eval('.dc-step-item[data-step="1"] .dc-anchor', (el) => el.textContent), "primary database", "a multi-word phrase is one button");
+      await page.click('.dc-step-item[data-step="1"] .dc-anchor');
       await page.waitForFunction((want) => Math.abs((window.__lastShownTime ?? -1) - want) < 0.05, {}, anchorTarget);
       assert.equal(await page.$eval('.dc-step-item[data-step="1"]', (el) => el.classList.contains("is-active")), true);
 
-      // 2) Click a sentence cue -> jumps to exact cue.t0
-      const cueTarget = await page.$eval('.dc-cue-btn[data-cue="s0-c1"]', (el) => Number(el.dataset.seek));
-      await page.click('.dc-cue-btn[data-cue="s0-c1"]');
+      // 2) Click a sentence's time -> jumps to exact cue.t0; the sentence before it reads as already said
+      const cueTarget = await page.$eval('.dc-cue[data-cue="s0-c1"]', (el) => Number(el.dataset.seek));
+      await page.click('.dc-cue[data-cue="s0-c1"] .dc-cue-time');
       await page.waitForFunction((want) => Math.abs((window.__lastShownTime ?? -1) - want) < 0.05, {}, cueTarget);
-      assert.equal(await page.$eval('.dc-cue-btn[data-cue="s0-c1"]', (el) => el.classList.contains("is-active")), true);
+      assert.equal(await page.$eval('.dc-cue[data-cue="s0-c1"]', (el) => el.classList.contains("is-active")), true);
+      assert.equal(await page.$eval('.dc-cue[data-cue="s0-c0"]', (el) => el.classList.contains("is-past")), true);
+      assert.equal(await page.$eval('.dc-cue[data-cue="s1-c0"]', (el) => el.classList.contains("is-past")), false);
 
       // 3) Click an inline highlighted `at` word inside a sentence -> jumps to exact anchorTime
-      const inlineTarget = await page.$eval('.dc-cue-btn[data-cue="s0-c0"] .dc-word.is-anchor', (el) => Number(el.dataset.anchorSeek));
-      await page.click('.dc-cue-btn[data-cue="s0-c0"] .dc-word.is-anchor');
+      const inlineTarget = await page.$eval('.dc-cue[data-cue="s0-c0"] .dc-anchor', (el) => Number(el.dataset.anchorSeek));
+      await page.click('.dc-cue[data-cue="s0-c0"] .dc-anchor');
       await page.waitForFunction((want) => Math.abs((window.__lastShownTime ?? -1) - want) < 0.05, {}, inlineTarget);
 
       // 4) Click step header -> jumps to step start
@@ -452,6 +455,9 @@ test("the chat player's speed control, interactive transcript, and shortcuts", a
       });
       assert.equal(await page.$eval(".dc-transcript-follow", (el) => el.hidden), false);
       await page.click(".dc-transcript-follow");
+      assert.equal(await page.$eval(".dc-transcript-follow", (el) => el.hidden), true);
+      // The list's own smooth scroll back to the current line does not count as the reader scrolling away.
+      await new Promise((r) => setTimeout(r, 900));
       assert.equal(await page.$eval(".dc-transcript-follow", (el) => el.hidden), true);
 
       // `/` focuses filter input; typing shortcuts inside input does NOT trigger player actions

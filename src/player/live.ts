@@ -33,8 +33,8 @@ import type { PlayerApi } from "./main.ts";
 declare const drawcast: PlayerApi;
 
 const PROTOCOL_VERSION = "2026-01-26";
-/** Window (ms) in which programmatic scroll events on the transcript rail are ignored so auto-follow stays locked. */
-const PROGRAMMATIC_SCROLL_GUARD_MS = 600;
+/** Keys that scroll the transcript list when it, or something in it, has focus. */
+const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
 
 const root = document.getElementById("drawcast") ?? document.body;
 root.innerHTML = `
@@ -43,20 +43,21 @@ root.innerHTML = `
     <button class="dc-play" type="button" aria-label="Pause">❚❚</button>
     <input class="dc-seek" type="range" min="0" max="1000" value="0" aria-label="Position">
     <span class="dc-time">0:00 / 0:00</span>
-    <button class="dc-speed" type="button" aria-label="Playback speed: 1×" title="Playback speed ([ / ])">1×</button>
-    <button class="dc-transcript-toggle" type="button" aria-expanded="false" aria-controls="dc-transcript" aria-label="Show transcript" title="Toggle interactive transcript (T)">≡</button>
+    <button class="dc-speed" type="button" data-speed="1" aria-label="Playback speed: 1×" title="Playback speed ([ and ])">1×</button>
+    <button class="dc-transcript-toggle" type="button" aria-expanded="false" aria-controls="dc-transcript" aria-label="Show transcript" title="Transcript (T)"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h7"/></svg></button>
     <button class="dc-sound" type="button" aria-label="Turn sound on" title="Read the narration aloud (M)">🔇</button>
     <button class="dc-download" type="button" aria-label="Download as a video" title="Save as an MP4 video, made in a new tab">⬇</button>
   </div>
   <p class="dc-note" role="status" hidden></p>
   <section id="dc-transcript" class="dc-transcript" aria-label="Interactive transcript" hidden>
     <div class="dc-transcript-head">
-      <input class="dc-transcript-filter" type="search" placeholder="Filter transcript… (/)" aria-label="Filter transcript">
+      <input class="dc-transcript-filter" type="search" placeholder="Search the transcript" aria-label="Search the transcript">
       <span class="dc-transcript-count" hidden></span>
       <button class="dc-transcript-follow" type="button" hidden>Back to current</button>
     </div>
-    <div class="dc-transcript-list" role="region" aria-label="Transcript steps"></div>
+    <div class="dc-transcript-list" role="region" aria-label="Transcript steps" tabindex="0"></div>
     <p class="dc-transcript-empty" hidden>No matching lines.</p>
+    <p class="dc-transcript-keys"><kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> 5 s · <kbd>↑</kbd><kbd>↓</kbd> step · <kbd>[</kbd><kbd>]</kbd> speed · <kbd>T</kbd> transcript · <kbd>/</kbd> search</p>
   </section>`;
 
 const stage = root.querySelector<HTMLDivElement>(".dc-stage")!;
@@ -419,16 +420,15 @@ speedButton.addEventListener("click", () => setSpeed(nextPlaybackSpeed(playbackS
 
 let transcriptSteps: TranscriptStep[] = [];
 let transcriptOpen = false;
+/** Whether the list keeps the current sentence in view. Scrolling it by hand turns this off until "Back to current". */
 let autoFollow = true;
-let programmaticScrollUntil = 0;
 let lastActiveStep = -1;
 let lastActiveCueId: string | null = null;
 let lastActiveToken = -1;
-let lastActiveAnchorKey = "";
 let lastScrolledCueId: string | null = null;
 let stepElements = new Map<number, HTMLElement>();
-let cueElements = new Map<string, HTMLButtonElement>();
-let anchorElements = new Map<string, HTMLButtonElement>();
+let cueElements = new Map<string, HTMLElement>();
+const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 
 function syncFollowButton() {
   transcriptFollow.hidden = !transcriptOpen || autoFollow || !transcriptSteps.length || Boolean(transcriptFilter.value.trim());
@@ -442,11 +442,11 @@ function scrollToActiveTranscriptItem(force = false) {
   if (!target || target.hidden) return;
   if (!force && lastActiveCueId && lastActiveCueId === lastScrolledCueId) return;
   lastScrolledCueId = lastActiveCueId;
-  programmaticScrollUntil = performance.now() + PROGRAMMATIC_SCROLL_GUARD_MS;
   const listRect = transcriptList.getBoundingClientRect();
   const targetRect = target.getBoundingClientRect();
-  const top = transcriptList.scrollTop + (targetRect.top - listRect.top) - (listRect.height - targetRect.height) / 2;
-  transcriptList.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  // Keep the current sentence a third of the way down, so the one before it stays in view for context.
+  const top = transcriptList.scrollTop + (targetRect.top - listRect.top) - Math.max(0, (listRect.height - targetRect.height) / 3);
+  transcriptList.scrollTo({ top: Math.max(0, top), behavior: reducedMotion?.matches ? "auto" : "smooth" });
 }
 
 function matchRanges(text: string, query: string): [number, number][] {
@@ -489,30 +489,37 @@ function appendHighlightedText(parent: HTMLElement, text: string, query: string)
   appendSliceWithRanges(parent, text, 0, text.length, matchRanges(text, query));
 }
 
-function buildCueContent(button: HTMLButtonElement, cue: TranscriptCue, query: string) {
-  button.replaceChildren();
+/**
+ * Fills a sentence with one span per word, so the word being said can be marked. The words of an `at` phrase sit
+ * together in one button that jumps to the moment its drawing starts.
+ */
+function buildCueContent(parent: HTMLElement, cue: TranscriptCue, query: string) {
+  parent.replaceChildren();
   const text = cue.text;
   const ranges = matchRanges(text, query);
   let cursor = 0;
+  let anchor: HTMLButtonElement | null = null;
   for (let i = 0; i < cue.tokens.length; i++) {
     const tok = cue.tokens[i];
-    if (tok.startChar > cursor) {
-      appendSliceWithRanges(button, text, cursor, tok.startChar, ranges);
+    const continues = anchor !== null && tok.anchorTime !== undefined && anchor.dataset.anchorSeek === String(tok.anchorTime);
+    if (!continues) anchor = null;
+    if (tok.startChar > cursor) appendSliceWithRanges(anchor ?? parent, text, cursor, tok.startChar, ranges);
+    if (!anchor && tok.anchorTime !== undefined) {
+      anchor = document.createElement("button");
+      anchor.type = "button";
+      anchor.className = "dc-anchor";
+      anchor.dataset.anchorSeek = String(tok.anchorTime);
+      anchor.title = `Jump to where this is drawn (${clock(tok.anchorTime)})`;
+      parent.append(anchor);
     }
     const span = document.createElement("span");
-    span.className = tok.anchorTime !== undefined ? "dc-word is-anchor" : "dc-word";
+    span.className = "dc-word";
     span.dataset.word = String(i);
-    if (tok.anchorTime !== undefined) {
-      span.dataset.anchorSeek = String(tok.anchorTime);
-      span.title = tok.anchorPhrase ? `Jump to “${tok.anchorPhrase}” (${clock(tok.anchorTime)})` : `Jump to ${clock(tok.anchorTime)}`;
-    }
     appendSliceWithRanges(span, text, tok.startChar, tok.endChar, ranges);
-    button.append(span);
+    (anchor ?? parent).append(span);
     cursor = tok.endChar;
   }
-  if (cursor < text.length) {
-    appendSliceWithRanges(button, text, cursor, text.length, ranges);
-  }
+  if (cursor < text.length) appendSliceWithRanges(parent, text, cursor, text.length, ranges);
 }
 
 function renderTranscript() {
@@ -520,11 +527,9 @@ function renderTranscript() {
   const filtered = filterTranscriptSteps(transcriptSteps, query);
   stepElements = new Map();
   cueElements = new Map();
-  anchorElements = new Map();
   lastActiveStep = -1;
   lastActiveCueId = null;
   lastActiveToken = -1;
-  lastActiveAnchorKey = "";
   lastScrolledCueId = null;
 
   const fragment = document.createDocumentFragment();
@@ -542,61 +547,38 @@ function renderTranscript() {
     const badge = document.createElement("span");
     badge.className = "dc-step-badge";
     badge.textContent = `Step ${step.number}`;
-    const stamp = document.createElement("span");
-    stamp.className = "dc-step-time";
-    stamp.textContent = clock(step.start);
-    head.append(badge, stamp);
+    head.append(badge);
     if (!step.cues.length) {
+      // A step with nothing said shows its time here, since it has no sentences to carry one.
+      const stamp = document.createElement("span");
+      stamp.className = "dc-step-time";
+      stamp.textContent = clock(step.start);
       const silent = document.createElement("span");
       silent.className = "dc-step-silent";
-      appendHighlightedText(silent, step.silentLabel ?? "Visual step", query);
-      head.append(silent);
+      appendHighlightedText(silent, step.silentLabel ?? "Drawing only", query);
+      head.append(stamp, silent);
     }
     item.append(head);
 
-    if (step.cues.length) {
-      const cueWrap = document.createElement("div");
-      cueWrap.className = "dc-step-cues";
-      for (const cue of step.cues) {
-        if (!filtered.cueIds.has(cue.id)) continue;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "dc-cue-btn";
-        btn.dataset.cue = cue.id;
-        btn.dataset.seek = String(cue.t0);
-        btn.title = `Jump to ${clock(cue.t0)}`;
-        buildCueContent(btn, cue, query);
-        cueElements.set(cue.id, btn);
-        cueWrap.append(btn);
-      }
-      if (cueWrap.childElementCount) item.append(cueWrap);
-    }
-
-    if (step.anchors.length) {
-      const anchorWrap = document.createElement("div");
-      anchorWrap.className = "dc-step-anchors";
-      step.anchors.forEach((anchor, anchorIdx) => {
-        const pill = document.createElement("button");
-        pill.type = "button";
-        pill.className = "dc-anchor-pill";
-        pill.dataset.seek = String(anchor.t);
-        pill.dataset.step = String(step.index);
-        pill.dataset.anchor = String(anchorIdx);
-        pill.title = `Jump to “${anchor.phrase}” (${clock(anchor.t)})`;
-        const dot = document.createElement("span");
-        dot.className = "dc-anchor-dot";
-        dot.setAttribute("aria-hidden", "true");
-        const label = document.createElement("span");
-        label.className = "dc-anchor-label";
-        appendHighlightedText(label, anchor.phrase, query);
-        const atTime = document.createElement("span");
-        atTime.className = "dc-anchor-time";
-        atTime.textContent = clock(anchor.t);
-        pill.append(dot, label, atTime);
-        anchorElements.set(`${step.index}:${anchorIdx}`, pill);
-        anchorWrap.append(pill);
-      });
-      item.append(anchorWrap);
+    for (const cue of step.cues) {
+      if (!filtered.cueIds.has(cue.id)) continue;
+      const row = document.createElement("div");
+      row.className = "dc-cue";
+      row.dataset.cue = cue.id;
+      row.dataset.seek = String(cue.t0);
+      row.dataset.end = String(cue.t1);
+      const stamp = document.createElement("button");
+      stamp.type = "button";
+      stamp.className = "dc-cue-time";
+      stamp.dataset.seek = String(cue.t0);
+      stamp.textContent = clock(cue.t0);
+      stamp.setAttribute("aria-label", `Play from ${clock(cue.t0)}`);
+      const words = document.createElement("span");
+      words.className = "dc-cue-text";
+      buildCueContent(words, cue, query);
+      row.append(stamp, words);
+      cueElements.set(cue.id, row);
+      item.append(row);
     }
 
     stepElements.set(step.index, item);
@@ -616,6 +598,13 @@ function renderTranscript() {
   reportSize();
 }
 
+/** Greys out the sentences already said, so what is left to hear stands out. */
+function markPastCues(t: number) {
+  for (const [id, el] of cueElements) {
+    el.classList.toggle("is-past", id !== lastActiveCueId && Number(el.dataset.end) <= t + 1e-4);
+  }
+}
+
 function updateTranscriptActive(t: number, allowScroll = true) {
   if (!transcriptSteps.length) return;
   const active = activeTranscriptPosition(transcriptSteps, t);
@@ -627,34 +616,25 @@ function updateTranscriptActive(t: number, allowScroll = true) {
   }
 
   if (active.cueId !== lastActiveCueId || active.tokenIndex !== lastActiveToken) {
-    if (lastActiveCueId && lastActiveCueId !== active.cueId) {
+    const cueChanged = active.cueId !== lastActiveCueId;
+    if (lastActiveCueId && cueChanged) {
       const prevCue = cueElements.get(lastActiveCueId);
       if (prevCue) {
         prevCue.classList.remove("is-active");
-        for (const word of prevCue.querySelectorAll(".dc-word.is-current, .dc-word.is-spoken")) {
-          word.classList.remove("is-current", "is-spoken");
-        }
+        prevCue.querySelector(".dc-word.is-current")?.classList.remove("is-current");
       }
     }
     const nextCue = active.cueId ? cueElements.get(active.cueId) : undefined;
     if (nextCue) {
       nextCue.classList.add("is-active");
-      const words = nextCue.querySelectorAll<HTMLSpanElement>(".dc-word");
-      words.forEach((word, index) => {
-        word.classList.toggle("is-spoken", active.tokenIndex >= 0 && index < active.tokenIndex);
+      nextCue.querySelectorAll<HTMLSpanElement>(".dc-word").forEach((word, index) => {
         word.classList.toggle("is-current", index === active.tokenIndex);
       });
     }
     lastActiveCueId = active.cueId;
     lastActiveToken = active.tokenIndex;
+    if (cueChanged) markPastCues(t);
     if (allowScroll) scrollToActiveTranscriptItem(false);
-  }
-
-  const nextAnchorKey = active.stepIndex >= 0 && active.anchorIndex >= 0 ? `${active.stepIndex}:${active.anchorIndex}` : "";
-  if (nextAnchorKey !== lastActiveAnchorKey) {
-    if (lastActiveAnchorKey) anchorElements.get(lastActiveAnchorKey)?.classList.remove("is-active");
-    if (nextAnchorKey) anchorElements.get(nextAnchorKey)?.classList.add("is-active");
-    lastActiveAnchorKey = nextAnchorKey;
   }
 }
 
@@ -688,35 +668,28 @@ transcriptFilter.addEventListener("keydown", (e) => {
 
 transcriptList.addEventListener("click", (e) => {
   if (!(e.target instanceof Element)) return;
-  const anchorWord = e.target.closest<HTMLElement>("[data-anchor-seek]");
-  if (anchorWord) {
-    const targetTime = Number(anchorWord.dataset.anchorSeek);
-    if (Number.isFinite(targetTime)) {
-      e.stopPropagation();
-      seekTo(targetTime, { fromTranscript: true });
-      return;
-    }
-  }
-  const jumpEl = e.target.closest<HTMLElement>("[data-seek]");
+  const jumpEl = e.target.closest<HTMLElement>("[data-anchor-seek], [data-seek]");
   if (!jumpEl) return;
-  const targetTime = Number(jumpEl.dataset.seek);
+  const targetTime = Number(jumpEl.dataset.anchorSeek ?? jumpEl.dataset.seek);
   if (Number.isFinite(targetTime)) seekTo(targetTime, { fromTranscript: true });
 });
 
-transcriptList.addEventListener("scroll", () => {
-  if (performance.now() < programmaticScrollUntil) return;
-  if (autoFollow) {
-    autoFollow = false;
-    syncFollowButton();
-  }
+// Only the reader scrolling by hand stops the list following the voice. The list's own smooth scrolling fires
+// scroll events too, for as long as it runs, so a scroll event can't tell the two apart.
+function releaseFollow() {
+  if (!autoFollow) return;
+  autoFollow = false;
+  syncFollowButton();
+}
+transcriptList.addEventListener("wheel", releaseFollow, { passive: true });
+transcriptList.addEventListener("touchmove", releaseFollow, { passive: true });
+transcriptList.addEventListener("keydown", (e) => {
+  if (SCROLL_KEYS.has(e.key) && e.target === transcriptList) releaseFollow();
 });
-
-transcriptList.addEventListener("wheel", () => {
-  if (autoFollow) {
-    autoFollow = false;
-    syncFollowButton();
-  }
-}, { passive: true });
+// A press on the list itself, not on a line in it, is a press on its scroll bar.
+transcriptList.addEventListener("pointerdown", (e) => {
+  if (e.target === transcriptList) releaseFollow();
+});
 
 transcriptFollow.addEventListener("click", () => {
   autoFollow = true;
@@ -816,7 +789,8 @@ function isTextInput(target: EventTarget | null): boolean {
 document.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
   if (isTextInput(e.target)) return;
-  const onControl = e.target instanceof Element && Boolean(e.target.closest("button, a[href]"));
+  // Keys on a button, a link or the transcript list keep their own meaning there, such as scrolling the list.
+  const onControl = e.target instanceof Element && Boolean(e.target.closest("button, a[href], .dc-transcript-list"));
 
   if (!onControl) {
     if (e.key === " ") {
