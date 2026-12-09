@@ -20,9 +20,9 @@ Do not add a part for something the films already say. If something new seems ne
 
 ## The board
 
-- The page is the same white as the films, so a film and the page are one whiteboard. A film has no frame, shadow, tint or rounded corners. The small posters in Thirteen ways have a 1px horn outline, since they sit side by side.
+- The page is the same white as the films, so a film and the page are one whiteboard. A film has a 1px light hairline (`--edge`) so its edge shows on the board, and 12px rounded corners like the note at the bottom of the window. It has no shadow or tint. The small posters in Thirteen ways have a 1px horn outline, since they sit side by side.
 - White, sand, gold and horn take turns down the page. Two coloured parts never touch.
-- A film is as wide as the page, or as wide as fits the window's height. Its caption sits under a hairline: **Fig.** and a number, the film's name, and its length.
+- A film is as wide as the page. Its caption sits under a hairline: **Fig.** and a number, the film's name, and its length.
 - The wordmark is Sansita 800, sized from the window's width so it always fits exactly. If its letter spacing changes, measure its width again and set `--wordmark` in `home.css`. Never stretch it.
 - The three strokes are the arrow, the rings around the step numbers, and the underline in Why. Each draws itself once, when it is first seen. Do not add wobbly borders or other hand-drawn decoration: the films are the drawing.
 - Text is real text in both languages. Statements are Onest 300 and large. Only the script is smaller than 15px.
@@ -53,7 +53,7 @@ The logo is three gold stripes with a thin horn outline, next to `drawcast` in S
 
 ## Behaviour
 
-- A film never starts by itself and never starts muted. It shows its drawing with a **Play, with sound** button in its lower left corner. Pressing it starts the film with sound and brings in the browser's controls. Only one film plays at a time. Without JavaScript, the films have the browser's controls from the start.
+- A film never starts by itself and never starts muted. It shows its drawing with one gold **Play, with sound** button in its middle. Once started, a press anywhere on the film plays or pauses it, and a ring flashes from the middle. A slim horn bar at the bottom holds play and pause, a seek track in gold, the time, sound, and full screen. The bar stays while the film is paused. While it plays, the bar shows only when the pointer moves or a control has focus, so it never covers the captions drawn into the film. On a touch screen, the first tap on a playing film brings the bar back. The film itself takes keyboard focus. Space, K or Enter plays and pauses. The left and right arrows go back and forward 5 seconds, J and L 10 seconds. Home or 0 goes to the start, End to the end, and 1 to 9 to that tenth of the film. The up and down arrows change the volume, M mutes, F goes full screen. Only one film plays at a time. Without JavaScript, the films have the browser's controls from the start.
 - The button says **Copy the connector URL**, and the address itself is a second button in Start and at the end. Each copies only `https://drawcast.me/mcp`. After copying, the control says **Copied** for four seconds without changing width, and a note at the bottom of the window says what to do next. If the browser blocks copying, the note shows the address and the address on the page is selected, so the visitor can copy it. It never claims to have copied when it has not.
 - The posters in Thirteen ways preview their films without sound: while the pointer is over one, or switched on and off with a press or the keyboard. One plays at a time, and a film only loads when it is previewed. They never name or hint at a model.
 - The languages are real links, so they work without JavaScript. Without JavaScript, the copy button is hidden and the address stays on the page.
