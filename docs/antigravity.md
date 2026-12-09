@@ -44,6 +44,27 @@ The Antigravity MCP App player (`ui://drawcast/player.html`) wraps the official 
 | `M` | Toggle narration audio |
 | `T` | Show or hide the transcript rail |
 | `/` | Focus transcript search (`Esc` clears) |
+| `Shift`+`N` / `Shift`+`P` | Next / previous video in the playlist (not while typing in a field) |
+
+## Interface language (中文 / English)
+
+Every string in the player (welcome view, top bar, controls, transcript rail, playlist panel, errors and tooltips) comes from one dictionary with `en` and `zh-CN` entries in `integrations/antigravity/bin/player-i18n.mjs`. Product names (Drawcast, Antigravity, Breeze TTS, MP4) stay as they are.
+
+- Switch with the **中 / EN** toggle on the welcome view or in the top bar. The page re-renders in place: the script is not reloaded and playback keeps going.
+- The first language is chosen in this order: the saved choice, the locale the host passes in the MCP App host context, then the browser language (`zh*` is Chinese, anything else English). `<html lang>` follows it.
+- The choice is saved by the plugin in the library's `index.json` through the App-only `drawcast_prefs_set` tool, because `localStorage` may not be available inside the sandboxed app frame. `localStorage` is still tried first as a fast path.
+- **Play Sample Demo** plays a Chinese or English sample depending on the current language.
+
+## Local library and playlists
+
+Every `show_drawcast` call that validates and carries a script is saved to a local library, so the side pane is never a dead end: the welcome view lists recent videos, and the **Playlist** panel (top bar or welcome view) works like a YouTube playlist.
+
+- **Where it lives**: `DRAWCAST_LIBRARY_DIR`, or `~/.drawcast/antigravity/` by default. Each video is `videos/<id>.json` (title, times, step count, approximate narration length, speed, narration clips, the script, and the validated payload when it is under 8 MiB). `index.json` holds the metadata, the playlists and the preferences. Files are written to a temporary file and renamed into place. A missing index is rebuilt from `videos/`; an unreadable one is moved aside as `index.corrupt-<time>.json` first (its playlists and preferences are lost, the videos are not).
+- **Ids**: a video's id is the first 16 hex digits of the sha256 of its canonical script JSON, so showing the same script again only updates it. Saving never blocks playback; failures are logged to stderr.
+- **Series**: `show_drawcast` takes an optional `playlist` name. The video is added to that playlist, which is created when needed (names are matched case-insensitively).
+- **Panel**: choose **All videos** (newest first) or one of your playlists; click a row to play it. **Previous** / **Next**, **Autoplay** (on by default inside your own playlists: when one video ends the next starts) and **Loop**. Each row's **⋯** menu renames, adds to another playlist, moves up or down, removes from the playlist, or deletes from the library after an inline confirmation. The **⋯** next to the playlist name creates, renames, deletes, exports or imports. Below 760 px the transcript and the playlist share the side pane as two tabs; from 760 px the playlist gets its own column next to the player.
+- **Packs**: a pack is one JSON file, `{ "drawcastPack": 1, "name": ..., "exportedAt": ..., "videos": [{ "title", "script", ... }] }`. **Export pack** always writes it to `<library>/packs/` and shows that path; it also offers a browser download when the pack fits in one app message, but a sandboxed frame may block downloads, so rely on the saved file. **Import pack** takes a chosen file or pasted JSON (up to 1 MB from the panel), skips videos already in the library and files the rest into a playlist named after the pack. Imported videos carry only their scripts and are validated against drawcast.me again the first time they play.
+- **App-only tools** (hidden from the model with `visibility: ["app"]`): `drawcast_library_list` (metadata only, paged), `drawcast_library_get`, `drawcast_library_rename`, `drawcast_library_delete`, `drawcast_playlist_create`, `drawcast_playlist_rename`, `drawcast_playlist_delete`, `drawcast_playlist_add`, `drawcast_playlist_remove`, `drawcast_playlist_reorder`, `drawcast_pack_export`, `drawcast_pack_import`, `drawcast_prefs_get`, `drawcast_prefs_set`. Ids must match `^[a-f0-9]{8,64}$` and names are capped at 80 characters, so no input can reach a path outside the library.
 
 ## Optional local TTS (OpenAI-compatible `/v1/audio/speech`)
 
@@ -81,6 +102,7 @@ Add an `env` block to `mcp_config.json` in your installed `~/.gemini/config/plug
 | `DRAWCAST_TTS_MODEL` | `breeze-tts-2` | `model` field sent in the JSON request body. |
 | `DRAWCAST_TTS_VOICE` | `default` | `voice` field sent in the JSON request body. |
 | `DRAWCAST_TTS_API_KEY` | *(unset)* | Optional Bearer token sent in `Authorization: Bearer <key>` (never logged or echoed in tool responses or UI). |
+| `DRAWCAST_LIBRARY_DIR` | `~/.drawcast/antigravity/` | Where the local library of played videos, playlists and preferences is kept. |
 
 ### Example: running `Breeze-TTS-2.cpp` locally
 
@@ -105,4 +127,6 @@ Run the zero-dependency plugin test suite (unit tests, stdio JSON-RPC checks, mo
 node --test integrations/antigravity/tests/verify.mjs
 ```
 
-Set `DRAWCAST_SKIP_LIVE=1` to run completely offline without contacting `https://drawcast.me/mcp`.
+Set `DRAWCAST_SKIP_LIVE=1` to skip the checks that contact `https://drawcast.me/mcp` (the browser checks still load the player script from `https://drawcast.me/player/`). The tests keep their libraries in temporary directories and never touch `~/.drawcast`.
+
+`node integrations/antigravity/tests/screenshots.mjs` captures the language and playlist pictures in `docs/pr-assets/antigravity-i18n-playlist/` with headless Chrome and the same fake host.
