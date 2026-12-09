@@ -6,7 +6,10 @@
  * - Computes self-contained `https://drawcast.me/export#<gzip+base64url>` MP4 export links
  * - Exposes two App-only (`visibility: ["app"]`) tools (`drawcast_voice_status`, `drawcast_voice_step`)
  *   for optional standard OpenAI-compatible local TTS (such as `Breeze-TTS-2.cpp` `breeze-server`)
- * - Serves `ui://drawcast/player.html` with pitch-preserving speed and interactive transcript navigation.
+ * - Serves `ui://drawcast/player.html` with pitch-preserving speed, interactive transcript navigation,
+ *   an English / Chinese interface and a playlist panel
+ * - Saves every successfully validated script to a local library (`bin/library.mjs`) and exposes App-only
+ *   library, playlist, pack and preference tools to the player
  */
 
 import { createInterface } from "node:readline";
@@ -15,6 +18,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildPlayerHtml } from "./player-ui.mjs";
 import { getVoiceStatus, synthesizeVoiceStep } from "./voice-proxy.mjs";
+import { getLibrary, LibraryError, MAX_NAME_LENGTH, MAX_PACK_BYTES, MAX_TITLE_LENGTH, SUPPORTED_LANGUAGES } from "./library.mjs";
 
 export const PLAYER_URI = "ui://drawcast/player.html";
 export const DEFAULT_UPSTREAM_URL = "https://drawcast.me/mcp";
@@ -22,6 +26,104 @@ const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
 const UPSTREAM_TIMEOUT_MS = 20_000;
 const MAX_SHARE_URL_LEN = 1_850_000;
 const PLAYER_CACHE_TTL_MS = 10 * 60_000;
+// MCP App hosts cap a single app <-> server message at roughly 1 MiB; stay well under it.
+const APP_RPC_BUDGET_BYTES = 900_000;
+const ID_SCHEMA = { type: "string", pattern: "^[a-f0-9]{8,64}$" };
+const ID_LIST_SCHEMA = { type: "array", items: ID_SCHEMA, maxItems: 1000 };
+
+function appTool(name, title, description, properties = {}, required = []) {
+  return {
+    name,
+    title,
+    description: `App-only tool: ${description}`,
+    inputSchema: {
+      type: "object",
+      properties,
+      ...(required.length ? { required } : {}),
+      additionalProperties: false,
+    },
+    annotations: { title, readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { visibility: ["app"] } },
+  };
+}
+
+export const LIBRARY_TOOLS = [
+  appTool(
+    "drawcast_library_list",
+    "List saved Drawcast videos",
+    "lists video metadata (never scripts) from the local library, newest first or in playlist order, plus all playlists and preferences. Pages with offset/limit.",
+    {
+      playlistId: { ...ID_SCHEMA, description: "Playlist to list; omit for all videos." },
+      offset: { type: "integer", minimum: 0 },
+      limit: { type: "integer", minimum: 1, maximum: 200 },
+    },
+  ),
+  appTool("drawcast_library_get", "Get a saved Drawcast video", "returns one saved video with its script, and its validated payload when it fits in one message.", { id: ID_SCHEMA }, ["id"]),
+  appTool(
+    "drawcast_library_rename",
+    "Rename a saved Drawcast video",
+    "sets a video's display title; an empty title restores the script title.",
+    { id: ID_SCHEMA, title: { type: "string", maxLength: 1000 } },
+    ["id", "title"],
+  ),
+  appTool("drawcast_library_delete", "Delete a saved Drawcast video", "deletes a video from the library and from every playlist.", { id: ID_SCHEMA }, ["id"]),
+  appTool(
+    "drawcast_playlist_create",
+    "Create a Drawcast playlist",
+    "creates a playlist, optionally with videos.",
+    { name: { type: "string", minLength: 1, maxLength: 1000 }, videoIds: ID_LIST_SCHEMA },
+    ["name"],
+  ),
+  appTool(
+    "drawcast_playlist_rename",
+    "Rename a Drawcast playlist",
+    "renames a playlist.",
+    { playlistId: ID_SCHEMA, name: { type: "string", minLength: 1, maxLength: 1000 } },
+    ["playlistId", "name"],
+  ),
+  appTool("drawcast_playlist_delete", "Delete a Drawcast playlist", "deletes a playlist; its videos stay in the library.", { playlistId: ID_SCHEMA }, ["playlistId"]),
+  appTool(
+    "drawcast_playlist_add",
+    "Add videos to a Drawcast playlist",
+    "adds videos to a playlist (at the end, or at index); videos already in it are skipped.",
+    { playlistId: ID_SCHEMA, videoIds: ID_LIST_SCHEMA, index: { type: "integer", minimum: 0 } },
+    ["playlistId", "videoIds"],
+  ),
+  appTool(
+    "drawcast_playlist_remove",
+    "Remove videos from a Drawcast playlist",
+    "removes videos from a playlist without deleting them from the library.",
+    { playlistId: ID_SCHEMA, videoIds: ID_LIST_SCHEMA },
+    ["playlistId", "videoIds"],
+  ),
+  appTool(
+    "drawcast_playlist_reorder",
+    "Reorder a Drawcast playlist",
+    "sets the order of a playlist; itemIds must contain exactly its current videos.",
+    { playlistId: ID_SCHEMA, itemIds: ID_LIST_SCHEMA },
+    ["playlistId", "itemIds"],
+  ),
+  appTool(
+    "drawcast_pack_export",
+    "Export a Drawcast pack",
+    "exports a playlist, a selection of videos, or the whole library as one pack JSON file under <library>/packs/ and returns its path (and the pack itself when it fits in one message).",
+    { playlistId: ID_SCHEMA, videoIds: ID_LIST_SCHEMA, name: { type: "string", maxLength: 1000 } },
+  ),
+  appTool(
+    "drawcast_pack_import",
+    "Import a Drawcast pack",
+    "imports a pack (object or JSON text), skipping videos already in the library, and files them into a playlist named after the pack.",
+    { pack: { anyOf: [{ type: "object" }, { type: "string" }] }, intoPlaylist: { type: "boolean" } },
+    ["pack"],
+  ),
+  appTool("drawcast_prefs_get", "Get Drawcast player preferences", "returns saved player preferences such as the interface language."),
+  appTool(
+    "drawcast_prefs_set",
+    "Set Drawcast player preferences",
+    "saves player preferences; language is en, zh-CN, or null to follow the host.",
+    { language: { anyOf: [{ type: "string", enum: SUPPORTED_LANGUAGES }, { type: "null" }] } },
+  ),
+];
 
 const GUIDE_TOPICS = [
   "practice", "script", "pie", "plots", "math", "elements", "actions", "layout",
@@ -102,6 +204,12 @@ export const TOOLS = [
           maximum: 4,
           description: "Optional initial playback speed (0.25 to 4, default 1).",
         },
+        playlist: {
+          type: "string",
+          maxLength: MAX_NAME_LENGTH,
+          description:
+            "Optional playlist name. Every played script is saved to the user's local Drawcast library; with playlist it is also added to that playlist (created if needed). Use one name for every video of a series the user asked for.",
+        },
       },
       additionalProperties: false,
     },
@@ -163,6 +271,7 @@ export const TOOLS = [
       ui: { visibility: ["app"] },
     },
   },
+  ...LIBRARY_TOOLS,
 ];
 
 export const PLAYER_RESOURCE_META = {
@@ -326,6 +435,115 @@ function makeErrorResult(message) {
   };
 }
 
+function libraryFor(options) {
+  return options.library ?? getLibrary(options.libraryDir);
+}
+
+function libraryErrorResult(err) {
+  const code = err instanceof LibraryError ? err.code : "internal";
+  const message = err?.message ?? String(err);
+  if (!(err instanceof LibraryError)) process.stderr.write(`[drawcast] Library error: ${err?.stack ?? message}\n`);
+  return {
+    isError: true,
+    content: [{ type: "text", text: message }],
+    structuredContent: { error: { code, message } },
+  };
+}
+
+function fitsBudget(value, budget = APP_RPC_BUDGET_BYTES) {
+  return Buffer.byteLength(JSON.stringify(value), "utf8") <= budget;
+}
+
+function optionalString(raw, field, maxLen) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "string" || raw.length > maxLen) {
+    throw new LibraryError("invalid", `${field} must be a string of at most ${maxLen} characters.`);
+  }
+  return raw;
+}
+
+async function handleLibraryTool(name, args, options) {
+  const lib = libraryFor(options);
+  const textResult = (text, structuredContent) => ({ content: [{ type: "text", text }], structuredContent });
+  switch (name) {
+    case "drawcast_library_list": {
+      const res = lib.listVideos({
+        playlistId: optionalString(args.playlistId, "playlistId", 64),
+        offset: args.offset,
+        limit: args.limit,
+      });
+      return textResult(`${res.total} video(s); returned ${res.items.length} from offset ${res.offset}.`, res);
+    }
+    case "drawcast_library_get": {
+      const res = lib.getVideo(args.id);
+      const out = { video: res.video, script: res.script, narration: res.narration, payload: null, shareUrl: null };
+      if (res.payload && fitsBudget({ ...out, payload: res.payload })) {
+        out.payload = res.payload;
+        const shareUrl = encodeShareUrl(res.payload);
+        if (shareUrl && fitsBudget({ ...out, shareUrl })) out.shareUrl = shareUrl;
+      }
+      if (!fitsBudget(out)) throw new LibraryError("too_large", "This video is too large to send to the player.");
+      return textResult(`Video ${res.video.id} (${res.video.stepCount} steps).`, out);
+    }
+    case "drawcast_library_rename": {
+      const title = optionalString(args.title, "title", 1000) ?? "";
+      const video = lib.renameVideo(args.id, title.slice(0, MAX_TITLE_LENGTH * 2));
+      return textResult(`Renamed video ${video.id}.`, { video });
+    }
+    case "drawcast_library_delete":
+      return textResult(`Deleted video ${args.id}.`, lib.deleteVideo(args.id));
+    case "drawcast_playlist_create": {
+      const playlist = lib.createPlaylist(optionalString(args.name, "name", 1000) ?? "", args.videoIds ?? []);
+      return textResult(`Created playlist ${playlist.id}.`, { playlist });
+    }
+    case "drawcast_playlist_rename": {
+      const playlist = lib.renamePlaylist(args.playlistId, optionalString(args.name, "name", 1000) ?? "");
+      return textResult(`Renamed playlist ${playlist.id}.`, { playlist });
+    }
+    case "drawcast_playlist_delete":
+      return textResult(`Deleted playlist ${args.playlistId}.`, lib.deletePlaylist(args.playlistId));
+    case "drawcast_playlist_add": {
+      const index = Number.isInteger(args.index) ? args.index : null;
+      const res = lib.addToPlaylist(args.playlistId, args.videoIds, index);
+      return textResult(`Added ${res.added.length}, skipped ${res.skipped.length}.`, res);
+    }
+    case "drawcast_playlist_remove": {
+      const res = lib.removeFromPlaylist(args.playlistId, args.videoIds);
+      return textResult(`Removed ${res.removed}.`, res);
+    }
+    case "drawcast_playlist_reorder":
+      return textResult("Reordered playlist.", lib.reorderPlaylist(args.playlistId, args.itemIds));
+    case "drawcast_pack_export": {
+      const res = lib.exportPack({
+        playlistId: optionalString(args.playlistId, "playlistId", 64),
+        videoIds: Array.isArray(args.videoIds) ? args.videoIds : null,
+        name: optionalString(args.name, "name", 1000),
+      });
+      const out = { path: res.path, fileName: res.fileName, count: res.count, bytes: res.bytes, pack: null };
+      if (fitsBudget({ ...out, pack: res.pack })) out.pack = res.pack;
+      return textResult(`Exported ${res.count} video(s) to ${res.path}.`, out);
+    }
+    case "drawcast_pack_import": {
+      if (typeof args.pack === "string" && args.pack.length > MAX_PACK_BYTES) {
+        throw new LibraryError("too_large", `Packs can be at most ${MAX_PACK_BYTES} bytes.`);
+      }
+      const res = lib.importPack(args.pack, { intoPlaylist: args.intoPlaylist !== false });
+      return textResult(`Imported ${res.added}, skipped ${res.skipped}, invalid ${res.invalid}.`, res);
+    }
+    case "drawcast_prefs_get":
+      return textResult("Preferences.", { prefs: lib.getPrefs() });
+    case "drawcast_prefs_set": {
+      const patch = {};
+      if ("language" in args) patch.language = args.language;
+      return textResult("Saved preferences.", { prefs: lib.setPrefs(patch) });
+    }
+    default:
+      return null;
+  }
+}
+
+const LIBRARY_TOOL_NAMES = new Set(LIBRARY_TOOLS.map((t) => t.name));
+
 function normalizeSpeed(raw) {
   if (raw === undefined || raw === null) return 1;
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0.25 || raw > 4) {
@@ -376,6 +594,14 @@ export async function handleToolCall(name, args = {}, options = {}) {
       ],
       structuredContent: result,
     };
+  }
+
+  if (LIBRARY_TOOL_NAMES.has(name)) {
+    try {
+      return await handleLibraryTool(name, safeArgs, options);
+    } catch (err) {
+      return libraryErrorResult(err);
+    }
   }
 
   if (name === "show_drawcast") {
@@ -454,13 +680,52 @@ export async function handleToolCall(name, args = {}, options = {}) {
       return makeErrorResult("drawcast.me succeeded without returning a playable drawcast payload.");
     }
 
+    // Save to the local library. This must never break playback: failures are only logged.
+    let library = null;
+    try {
+      let playlistName = null;
+      if (typeof safeArgs.playlist === "string" && safeArgs.playlist.trim()) {
+        playlistName = safeArgs.playlist.trim().slice(0, MAX_NAME_LENGTH);
+      }
+      const record = {
+        script: scriptObj,
+        payload: drawcastPayload,
+        speed,
+        narration: Array.isArray(safeArgs.narration) ? safeArgs.narration : null,
+        playlist: playlistName,
+      };
+      let saved;
+      try {
+        saved = libraryFor(options).saveVideo(record);
+      } catch (err) {
+        // A playlist that cannot be used (bad name, too many playlists) must not stop the video being saved.
+        if (!playlistName || !(err instanceof LibraryError) || !["name_required", "limit"].includes(err.code)) throw err;
+        process.stderr.write(`[drawcast] Saved without the playlist: ${err.message}
+`);
+        saved = libraryFor(options).saveVideo({ ...record, playlist: null });
+      }
+      library = {
+        id: saved.video.id,
+        created: saved.created,
+        playlistId: saved.playlist?.id ?? null,
+        playlistName: saved.playlist?.name ?? null,
+      };
+    } catch (err) {
+      process.stderr.write(`[drawcast] Could not save the video to the local library: ${err?.message ?? err}\n`);
+    }
+
     const shareUrl = encodeShareUrl(drawcastPayload);
     const stepCount = Array.isArray(drawcastPayload.script?.steps) ? drawcastPayload.script.steps.length : 0;
     const title = drawcastPayload.script?.title ?? "";
     const baseText =
       (Array.isArray(upstream?.content) && upstream.content.find((c) => c?.type === "text")?.text) ||
       `Playing the whiteboard (${stepCount} step${stepCount === 1 ? "" : "s"}).`;
-    const summaryText = shareUrl ? `${baseText}\nExport MP4 / open on drawcast.me: ${shareUrl}` : baseText;
+    let summaryText = shareUrl ? `${baseText}\nExport MP4 / open on drawcast.me: ${shareUrl}` : baseText;
+    if (library) {
+      summaryText += library.playlistName
+        ? `\nSaved to the user's local Drawcast library in the playlist "${library.playlistName}".`
+        : "\nSaved to the user's local Drawcast library.";
+    }
 
     return {
       content: [{ type: "text", text: summaryText }],
@@ -470,12 +735,14 @@ export async function handleToolCall(name, args = {}, options = {}) {
         stepCount,
         speed,
         shareUrl,
+        library,
         drawcast: drawcastPayload,
       },
       _meta: {
         mode: "play",
         speed,
         shareUrl,
+        library,
         drawcast: drawcastPayload,
       },
     };
@@ -521,7 +788,7 @@ export async function handleRpcMessage(msg, options = {}) {
               version: "0.2.0",
             },
             instructions:
-              "Drawcast creates animated hand-drawn whiteboards via drawcast.me with playback speed control, interactive transcript navigation, and optional OpenAI-compatible local TTS. Call read_drawcast_guide before writing your first script, then show_drawcast. Calling show_drawcast with {} opens the idle side pane.",
+              "Drawcast creates animated hand-drawn whiteboards via drawcast.me with playback speed control, interactive transcript navigation, and optional OpenAI-compatible local TTS. Call read_drawcast_guide before writing your first script, then show_drawcast. Calling show_drawcast with {} opens the idle side pane. Played scripts are saved to a local library the user can browse as playlists; pass playlist to group a series.",
           },
         };
       }

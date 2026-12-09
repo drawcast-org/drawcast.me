@@ -5,12 +5,12 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync, readdirSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { dirname, join, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
@@ -20,6 +20,8 @@ import {
   decodeShareUrl,
   parseUpstreamMcpBody,
   getPlayerHtml,
+  handleToolCall,
+  TOOLS,
 } from "../bin/server.mjs";
 import {
   DEFAULT_ASSET_PATH,
@@ -46,6 +48,14 @@ import {
   findActiveTranscriptPosition,
   filterTranscript,
 } from "../bin/transcript-timeline.mjs";
+import {
+  DrawcastLibrary,
+  LibraryError,
+  canonicalJson,
+  resolveLibraryDir,
+  videoIdForScript,
+} from "../bin/library.mjs";
+import { startUpstreamMock } from "./harness.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = resolve(__dirname, "..");
@@ -124,10 +134,16 @@ async function startMockOpenAiTtsServer(options = {}) {
   };
 }
 
+function makeTempDir(prefix) {
+  return mkdtempSync(join(tmpdir(), prefix));
+}
+
 function spawnMcpClient(extraEnv = {}) {
+  // Every played script is saved to the local library: never let a test write to the real home directory.
+  const libraryDir = extraEnv.DRAWCAST_LIBRARY_DIR ?? makeTempDir("drawcast-agy-lib-");
   const child = spawn(process.execPath, [SERVER_PATH], {
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, ...extraEnv },
+    env: { ...process.env, ...extraEnv, DRAWCAST_LIBRARY_DIR: libraryDir },
   });
   const rl = createInterface({ input: child.stdout });
   const waiters = new Map();
@@ -178,7 +194,7 @@ function spawnMcpClient(extraEnv = {}) {
     });
   };
 
-  return { request, notify, close, stderrLines };
+  return { request, notify, close, stderrLines, libraryDir };
 }
 
 function findChromeBinary() {
@@ -231,6 +247,73 @@ const SAMPLE_TEST_SCRIPT = {
     },
   ],
 };
+
+const APP_LIBRARY_TOOL_NAMES = [
+  "drawcast_library_list",
+  "drawcast_library_get",
+  "drawcast_library_rename",
+  "drawcast_library_delete",
+  "drawcast_playlist_create",
+  "drawcast_playlist_rename",
+  "drawcast_playlist_delete",
+  "drawcast_playlist_add",
+  "drawcast_playlist_remove",
+  "drawcast_playlist_reorder",
+  "drawcast_pack_export",
+  "drawcast_pack_import",
+  "drawcast_prefs_get",
+  "drawcast_prefs_set",
+];
+
+const ZH_TEST_SCRIPT = {
+  drawcast: 1,
+  title: "TCP 三次握手",
+  steps: [
+    {
+      say: "客户端先发出 SYN，请求和服务器建立连接。",
+      do: [
+        { at: "客户端", add: { id: "client", type: "rectangle", x: 150, y: 280, width: 220, height: 100, label: "客户端", color: "blue" } },
+        { at: "服务器", add: { id: "server", type: "rectangle", x: 910, y: 280, width: 220, height: 100, label: "服务器", color: "green" } },
+      ],
+    },
+    {
+      say: "服务器回一个确认，客户端再确认一次，连接就建立好了。",
+      do: [
+        { at: "回一个确认", add: { id: "ack", type: "arrow", from: "server", to: "client", label: "SYN-ACK" } },
+        { at: "建立好了", pulse: "server" },
+      ],
+    },
+  ],
+};
+
+const CACHE_TEST_SCRIPT = {
+  drawcast: 1,
+  title: "How a CDN Cache Works",
+  steps: [
+    {
+      say: "A visitor asks the edge cache for a page.",
+      do: [
+        { at: "visitor", add: { id: "user", type: "rectangle", x: 150, y: 280, width: 220, height: 100, label: "Visitor", color: "blue" } },
+        { at: "edge cache", add: { id: "edge", type: "rectangle", x: 530, y: 280, width: 220, height: 100, label: "Edge cache", color: "teal" } },
+      ],
+    },
+    {
+      say: "On a miss, the edge fetches the page from the origin and keeps a copy.",
+      do: [
+        { at: "origin", add: { id: "origin", type: "rectangle", x: 910, y: 280, width: 220, height: 100, label: "Origin", color: "green" } },
+        { at: "keeps a copy", add: { id: "fill", type: "arrow", from: "origin", to: "edge", label: "fill" } },
+      ],
+    },
+  ],
+};
+
+function payloadFor(script) {
+  return { script, images: {}, math: {}, output: { width: 1280, height: 720, fps: 30 } };
+}
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
 
 test("1. Manifests, logo, and skill conform to Antigravity plugin schema", () => {
   const pluginJson = JSON.parse(readFileSync(join(PLUGIN_ROOT, "plugin.json"), "utf8"));
@@ -553,6 +636,7 @@ test("6. Real stdio JSON-RPC MCP server E2E (welcome, App-only TTS tools, live d
       "show_drawcast",
       "drawcast_voice_status",
       "drawcast_voice_step",
+      ...APP_LIBRARY_TOOL_NAMES,
     ]);
 
     const showTool = byName.get("show_drawcast");
@@ -636,10 +720,12 @@ test("6. Real stdio JSON-RPC MCP server E2E (welcome, App-only TTS tools, live d
         arguments: { script: demoObj },
       });
       assert.equal(demoRes.result.isError, undefined, "Built-in SAMPLE_DEMO_SCRIPT must pass live drawcast.me validation");
+
     }
   } finally {
     await client.close();
     await mockTts.close();
+    rmSync(client.libraryDir, { recursive: true, force: true });
   }
 });
 
@@ -669,6 +755,7 @@ test("7. Headless Chrome E2E: live player render, speed/pitch, transcript jumps,
       shareUrl = res.result.structuredContent.shareUrl;
     } finally {
       await client.close();
+      rmSync(client.libraryDir, { recursive: true, force: true });
     }
   } else {
     validatedPayload = {
@@ -1033,5 +1120,300 @@ test("7. Headless Chrome E2E: live player render, speed/pitch, transcript jumps,
     } catch {
       // Ignore transient Windows temp-dir lock after Chrome exits
     }
+  }
+});
+
+function assertLibraryError(fn, code) {
+  assert.throws(fn, (err) => err instanceof LibraryError && err.code === code, `expected LibraryError(${code})`);
+}
+
+test("8. Local library: dedup, playlists and ordering, corrupt index rebuild, path safety, pack round trip, prefs", () => {
+  const dir = makeTempDir("drawcast-agy-libunit-");
+  const dir2 = makeTempDir("drawcast-agy-libunit2-");
+  try {
+    assert.equal(resolveLibraryDir({ DRAWCAST_LIBRARY_DIR: dir }), resolve(dir));
+    assert.equal(resolveLibraryDir({}), join(homedir(), ".drawcast", "antigravity"));
+
+    // The id is a short sha256 of the canonical script: key order does not matter.
+    const reordered = { steps: SAMPLE_TEST_SCRIPT.steps, title: SAMPLE_TEST_SCRIPT.title, drawcast: 1 };
+    assert.equal(canonicalJson(reordered), canonicalJson(SAMPLE_TEST_SCRIPT));
+    const idA = videoIdForScript(SAMPLE_TEST_SCRIPT);
+    assert.match(idA, /^[a-f0-9]{16}$/);
+    assert.equal(videoIdForScript(reordered), idA);
+
+    const lib = new DrawcastLibrary(dir);
+    const first = lib.saveVideo({ script: SAMPLE_TEST_SCRIPT, payload: payloadFor(SAMPLE_TEST_SCRIPT), speed: 1.25 });
+    assert.equal(first.created, true);
+    assert.equal(first.video.id, idA);
+    assert.equal(first.video.title, "DNS Resolution Flow");
+    assert.equal(first.video.stepCount, 2);
+    assert.equal(first.video.speed, 1.25);
+    assert.equal(first.video.hasPayload, true);
+    assert.ok(first.video.approxDurationSec > 0);
+    assert.ok(existsSync(join(dir, "videos", `${idA}.json`)));
+    assert.ok(existsSync(join(dir, "index.json")));
+
+    // Showing the same script again updates it instead of duplicating it
+    sleepSync(5);
+    const again = lib.saveVideo({ script: reordered, payload: payloadFor(reordered), speed: 1 });
+    assert.equal(again.created, false);
+    assert.equal(again.video.id, idA);
+    assert.equal(again.video.createdAt, first.video.createdAt);
+    assert.ok(again.video.updatedAt > first.video.updatedAt, "updatedAt must move forward");
+    assert.equal(lib.listVideos().total, 1);
+    assert.deepEqual(readdirSync(join(dir, "videos")), [`${idA}.json`]);
+
+    // `playlist` files videos by name, creating the playlist once
+    sleepSync(5);
+    const b = lib.saveVideo({ script: ZH_TEST_SCRIPT, playlist: "网络基础" });
+    sleepSync(5);
+    const c = lib.saveVideo({ script: CACHE_TEST_SCRIPT, playlist: "  网络基础 " });
+    const idB = b.video.id;
+    const idC = c.video.id;
+    assert.equal(b.playlist.name, "网络基础");
+    assert.match(b.playlist.id, /^[a-f0-9]{8,64}$/);
+    assert.equal(c.playlist.id, b.playlist.id);
+    const plId = b.playlist.id;
+
+    // "All videos" is newest first; a user playlist keeps its own order
+    const all = lib.listVideos();
+    assert.deepEqual(all.ids, [idC, idB, idA]);
+    assert.ok(all.items.every((v) => !("script" in v) && !("payload" in v)), "list returns metadata only");
+    assert.deepEqual(lib.listVideos({ playlistId: plId }).ids, [idB, idC]);
+    const added = lib.addToPlaylist(plId, [idA, idB], 0);
+    assert.deepEqual(added.added, [idA]);
+    assert.deepEqual(added.skipped, [idB]);
+    assert.deepEqual(lib.listVideos({ playlistId: plId }).ids, [idA, idB, idC]);
+    assert.deepEqual(lib.reorderPlaylist(plId, [idC, idA, idB]).itemIds, [idC, idA, idB]);
+    assert.deepEqual(lib.listVideos({ playlistId: plId }).ids, [idC, idA, idB]);
+    assertLibraryError(() => lib.reorderPlaylist(plId, [idC, idA]), "invalid");
+    assertLibraryError(() => lib.reorderPlaylist(plId, [idC, idA, idA]), "invalid");
+    assertLibraryError(() => lib.reorderPlaylist(plId, [idC, idA, "0123456789abcdef"]), "invalid");
+    assert.deepEqual(lib.removeFromPlaylist(plId, [idA]).itemIds, [idC, idB]);
+    assert.equal(lib.listVideos({ playlistId: plId, limit: 1 }).nextOffset, 1);
+
+    // Names: trimmed, capped, unique (case-insensitive)
+    assertLibraryError(() => lib.createPlaylist("网络基础"), "name_taken");
+    assertLibraryError(() => lib.createPlaylist("   "), "name_required");
+    const intro = lib.createPlaylist("Intro");
+    assertLibraryError(() => lib.createPlaylist("INTRO"), "name_taken");
+    assertLibraryError(() => lib.renamePlaylist(intro.id, "网络基础"), "name_taken");
+    assert.equal(lib.renamePlaylist(intro.id, "Intro 2").name, "Intro 2");
+    assert.equal(lib.createPlaylist("x".repeat(500)).name.length, 80);
+    assert.equal(lib.createPlaylist("中".repeat(500)).name, "中".repeat(80));
+
+    // Renaming keeps a custom title across re-saves; an empty title restores the script title
+    assert.equal(lib.renameVideo(idA, "  My  DNS\nvideo ").title, "My DNS video");
+    lib.saveVideo({ script: SAMPLE_TEST_SCRIPT });
+    assert.equal(lib.getVideo(idA).video.title, "My DNS video");
+    assert.equal(lib.renameVideo(idA, "").title, "DNS Resolution Flow");
+
+    // Ids are validated before any path is built: no traversal, no upper case, no odd lengths
+    for (const bad of ["../../etc/passwd", "..\\..\\windows", "ABCDEF12", "abc", "0123456789abcdef/", "", null, 42, "../" + idA]) {
+      assertLibraryError(() => lib.getVideo(bad), "invalid");
+      assertLibraryError(() => lib.deleteVideo(bad), "invalid");
+      assertLibraryError(() => lib.renameVideo(bad, "x"), "invalid");
+      assertLibraryError(() => lib.addToPlaylist(plId, [bad]), "invalid");
+      assertLibraryError(() => lib.listVideos({ playlistId: bad || "zz" }), "invalid");
+    }
+    assertLibraryError(() => lib.getVideo("0123456789abcdef"), "not_found");
+    assertLibraryError(() => lib.deletePlaylist("0123456789ab"), "not_found");
+
+    // Deleting a video removes it from every playlist
+    lib.addToPlaylist(intro.id, [idC]);
+    lib.deleteVideo(idC);
+    assert.ok(!existsSync(join(dir, "videos", `${idC}.json`)));
+    assertLibraryError(() => lib.getVideo(idC), "not_found");
+    assert.deepEqual(lib.listVideos({ playlistId: plId }).ids, [idB]);
+    assert.deepEqual(lib.listVideos({ playlistId: intro.id }).ids, []);
+
+    // Preferences
+    assert.deepEqual(lib.getPrefs(), {});
+    assert.deepEqual(lib.setPrefs({ language: "zh-CN" }), { language: "zh-CN" });
+    assertLibraryError(() => lib.setPrefs({ language: "fr" }), "invalid");
+    assert.deepEqual(lib.setPrefs({ language: null }), {});
+    lib.setPrefs({ language: "en" });
+
+    // A corrupt index is moved aside and rebuilt from videos/
+    writeFileSync(join(dir, "index.json"), "{ this is not json", "utf8");
+    const rebuilt = new DrawcastLibrary(dir).listVideos();
+    assert.deepEqual(new Set(rebuilt.ids), new Set([idA, idB]));
+    assert.ok(readdirSync(dir).some((f) => /^index\.corrupt-\d+\.json$/.test(f)), "corrupt index must be kept aside");
+    assert.equal(JSON.parse(readFileSync(join(dir, "index.json"), "utf8")).drawcastLibrary, 1);
+    // ...and so is a missing one; a video written by another process is picked up on the next list
+    rmSync(join(dir, "index.json"));
+    assert.equal(new DrawcastLibrary(dir).listVideos().total, 2);
+    const other = new DrawcastLibrary(dir);
+    other.saveVideo({ script: { ...CACHE_TEST_SCRIPT, title: "Written by another process" } });
+    assert.equal(lib.listVideos().total, 3);
+
+    // Pack round trip: order and custom titles survive, re-import deduplicates
+    const packPl = lib.createPlaylist("Pack me", [idB, idA]);
+    lib.renameVideo(idA, "DNS, renamed");
+    const exp = lib.exportPack({ playlistId: packPl.id });
+    assert.equal(exp.count, 2);
+    assert.equal(exp.pack.drawcastPack, 1);
+    assert.equal(exp.pack.name, "Pack me");
+    assert.ok(exp.pack.exportedAt);
+    assert.deepEqual(exp.pack.videos.map((v) => v.title), ["TCP 三次握手", "DNS, renamed"]);
+    assert.ok(exp.path.startsWith(join(dir, "packs")), exp.path);
+    assert.match(exp.fileName, /^[a-z0-9-]+\.drawcast-pack\.json$/);
+    assert.deepEqual(JSON.parse(readFileSync(exp.path, "utf8")), exp.pack);
+    const evil = lib.exportPack({ videoIds: [idA], name: "../../evil" });
+    assert.ok(evil.path.startsWith(join(dir, "packs")), "pack names never become paths");
+
+    const lib2 = new DrawcastLibrary(dir2);
+    const imp = lib2.importPack(JSON.stringify(exp.pack));
+    assert.equal(imp.added, 2);
+    assert.equal(imp.skipped, 0);
+    assert.equal(imp.playlist.name, "Pack me");
+    assert.deepEqual(lib2.listVideos({ playlistId: imp.playlist.id }).ids, [idB, idA]);
+    assert.equal(lib2.getVideo(idA).video.title, "DNS, renamed");
+    assert.deepEqual(lib2.getVideo(idA).script, SAMPLE_TEST_SCRIPT);
+    assert.equal(lib2.getVideo(idA).payload, null, "packs carry scripts, not payloads");
+    const imp2 = lib2.importPack(exp.pack);
+    assert.equal(imp2.added, 0);
+    assert.equal(imp2.skipped, 2);
+    assert.equal(lib2.listVideos().total, 2);
+    assert.equal(lib2.listVideos({ playlistId: imp.playlist.id }).total, 2);
+
+    // Pack validation
+    assertLibraryError(() => lib2.importPack("{"), "invalid_pack");
+    assertLibraryError(() => lib2.importPack({}), "invalid_pack");
+    assertLibraryError(() => lib2.importPack({ drawcastPack: 2, videos: [] }), "invalid_pack");
+    assertLibraryError(() => lib2.importPack({ drawcastPack: 1, name: "x", videos: [{ script: {} }] }), "invalid_pack");
+    assertLibraryError(() => lib2.importPack("x".repeat(4 * 1024 * 1024 + 1)), "too_large");
+    const mixed = lib2.importPack({ drawcastPack: 1, name: "Mixed", videos: [{ script: { drawcast: 1 } }, { title: "ok", script: CACHE_TEST_SCRIPT }] });
+    assert.equal(mixed.invalid, 1);
+    assert.equal(mixed.added, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir2, { recursive: true, force: true });
+  }
+});
+
+test("10. Stdio MCP E2E: show_drawcast auto-saves, playlist argument, App-only library / playlist / pack / prefs tools", async () => {
+  const upstream = await startUpstreamMock();
+  const libraryDir = makeTempDir("drawcast-agy-stdio-lib-");
+  const blockedDir = join(makeTempDir("drawcast-agy-blocked-"), "not-a-dir");
+  writeFileSync(blockedDir, "a file where the library directory should be", "utf8");
+  const client = spawnMcpClient({ DRAWCAST_MCP_URL: upstream.url, DRAWCAST_LIBRARY_DIR: libraryDir, DRAWCAST_TTS_URL: "" });
+  const blockedClient = spawnMcpClient({ DRAWCAST_MCP_URL: upstream.url, DRAWCAST_LIBRARY_DIR: blockedDir, DRAWCAST_TTS_URL: "" });
+  const call = async (name, args = {}, c = client) => (await c.request("tools/call", { name, arguments: args })).result;
+
+  try {
+    await client.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "library-e2e", version: "1.0" } });
+    const tools = (await client.request("tools/list", {})).result.tools;
+    const byName = new Map(tools.map((t) => [t.name, t]));
+    for (const name of APP_LIBRARY_TOOL_NAMES) {
+      assert.deepEqual(byName.get(name)?._meta?.ui?.visibility, ["app"], `${name} must be App-only`);
+      assert.match(byName.get(name).description, /^App-only tool:/);
+    }
+    const showSchema = byName.get("show_drawcast").inputSchema;
+    assert.equal(showSchema.properties.playlist.type, "string");
+    assert.equal(showSchema.required, undefined, "show_drawcast must keep all args optional");
+
+    // Auto-save on a successful show_drawcast
+    const show1 = await call("show_drawcast", { script: SAMPLE_TEST_SCRIPT, speed: 1.5 });
+    assert.equal(show1.isError, undefined);
+    assert.equal(show1.structuredContent.mode, "play");
+    const idA = videoIdForScript(SAMPLE_TEST_SCRIPT);
+    assert.deepEqual(show1.structuredContent.library, { id: idA, created: true, playlistId: null, playlistName: null });
+    assert.deepEqual(show1._meta.library, show1.structuredContent.library);
+    assert.match(show1.content[0].text, /Saved to the user's local Drawcast library/);
+    assert.ok(existsSync(join(libraryDir, "videos", `${idA}.json`)));
+
+    const show2 = await call("show_drawcast", { script: JSON.stringify(SAMPLE_TEST_SCRIPT) });
+    assert.equal(show2.structuredContent.library.id, idA);
+    assert.equal(show2.structuredContent.library.created, false);
+
+    const show3 = await call("show_drawcast", { script: ZH_TEST_SCRIPT, playlist: "网络基础" });
+    const idB = show3.structuredContent.library.id;
+    assert.equal(show3.structuredContent.library.playlistName, "网络基础");
+    assert.match(show3.content[0].text, /in the playlist "网络基础"/);
+    const plId = show3.structuredContent.library.playlistId;
+    const show4 = await call("show_drawcast", { script: CACHE_TEST_SCRIPT, playlist: "网络基础" });
+    const idC = show4.structuredContent.library.id;
+    assert.equal(show4.structuredContent.library.playlistId, plId);
+
+    // A script drawcast.me rejects is not saved
+    const rejected = await call("show_drawcast", { script: { drawcast: 1, title: "no steps" } });
+    assert.equal(rejected.isError, true);
+
+    const list = (await call("drawcast_library_list")).structuredContent;
+    assert.equal(list.total, 3);
+    assert.deepEqual(list.ids, [idC, idB, idA]);
+    assert.ok(list.items.every((v) => !("script" in v)), "list never ships scripts");
+    assert.deepEqual(list.playlists.map((p) => [p.name, p.count]), [["网络基础", 2]]);
+    assert.deepEqual((await call("drawcast_library_list", { playlistId: plId })).structuredContent.ids, [idB, idC]);
+    const page = (await call("drawcast_library_list", { limit: 2 })).structuredContent;
+    assert.equal(page.items.length, 2);
+    assert.equal(page.nextOffset, 2);
+
+    const got = (await call("drawcast_library_get", { id: idA })).structuredContent;
+    assert.deepEqual(got.script, SAMPLE_TEST_SCRIPT);
+    assert.deepEqual(got.payload.script, SAMPLE_TEST_SCRIPT);
+    assert.ok(got.shareUrl.startsWith("https://drawcast.me/export#"));
+    assert.equal(got.video.speed, 1);
+
+    assert.equal((await call("drawcast_library_rename", { id: idA, title: "域名解析" })).structuredContent.video.title, "域名解析");
+    assert.deepEqual((await call("drawcast_playlist_reorder", { playlistId: plId, itemIds: [idC, idB] })).structuredContent.itemIds, [idC, idB]);
+    assert.deepEqual((await call("drawcast_playlist_add", { playlistId: plId, videoIds: [idA], index: 0 })).structuredContent.itemIds, [idA, idC, idB]);
+    assert.deepEqual((await call("drawcast_playlist_remove", { playlistId: plId, videoIds: [idC] })).structuredContent.itemIds, [idA, idB]);
+    const created = (await call("drawcast_playlist_create", { name: "复习", videoIds: [idB] })).structuredContent.playlist;
+    assert.equal(created.count, 1);
+    assert.equal((await call("drawcast_playlist_rename", { playlistId: created.id, name: "复习 2" })).structuredContent.playlist.name, "复习 2");
+    assert.equal((await call("drawcast_playlist_delete", { playlistId: created.id })).structuredContent.deleted, created.id);
+
+    // Packs: written under <library>/packs/ and returned to the app
+    const exported = (await call("drawcast_pack_export", { playlistId: plId })).structuredContent;
+    assert.equal(exported.count, 2);
+    assert.ok(exported.path.startsWith(join(libraryDir, "packs")));
+    assert.ok(existsSync(exported.path));
+    assert.deepEqual(exported.pack.videos.map((v) => v.title), ["域名解析", "TCP 三次握手"]);
+    const reimport = (await call("drawcast_pack_import", { pack: JSON.stringify(exported.pack) })).structuredContent;
+    assert.equal(reimport.added, 0);
+    assert.equal(reimport.skipped, 2);
+    await call("drawcast_library_delete", { id: idB });
+    const restored = (await call("drawcast_pack_import", { pack: exported.pack })).structuredContent;
+    assert.equal(restored.added, 1);
+    assert.equal((await call("drawcast_library_get", { id: idB })).structuredContent.payload, null, "imported videos carry only the script");
+
+    // Preferences persist in index.json
+    assert.deepEqual((await call("drawcast_prefs_get")).structuredContent.prefs, {});
+    assert.deepEqual((await call("drawcast_prefs_set", { language: "zh-CN" })).structuredContent.prefs, { language: "zh-CN" });
+    assert.equal(JSON.parse(readFileSync(join(libraryDir, "index.json"), "utf8")).prefs.language, "zh-CN");
+
+    // Validation errors come back as tool errors with a stable code (never JSON-RPC errors)
+    const expectCode = async (name, args, code) => {
+      const res = await call(name, args);
+      assert.equal(res.isError, true, `${name} should fail`);
+      assert.equal(res.structuredContent.error.code, code, `${name}: ${JSON.stringify(res.structuredContent)}`);
+    };
+    await expectCode("drawcast_library_get", { id: "../../secret" }, "invalid");
+    await expectCode("drawcast_library_delete", { id: "ABCDEF0012" }, "invalid");
+    await expectCode("drawcast_library_get", { id: "0123456789abcdef" }, "not_found");
+    await expectCode("drawcast_library_list", { playlistId: "..\\..\\x" }, "invalid");
+    await expectCode("drawcast_playlist_create", { name: "   " }, "name_required");
+    await expectCode("drawcast_playlist_create", { name: "网络基础" }, "name_taken");
+    await expectCode("drawcast_prefs_set", { language: "fr" }, "invalid");
+    await expectCode("drawcast_pack_import", { pack: "{" }, "invalid_pack");
+    await expectCode("drawcast_playlist_reorder", { playlistId: plId, itemIds: [idA] }, "invalid");
+
+    // A library that cannot be written never breaks playback
+    await blockedClient.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "blocked", version: "1.0" } });
+    const blockedShow = await call("show_drawcast", { script: SAMPLE_TEST_SCRIPT }, blockedClient);
+    assert.equal(blockedShow.isError, undefined);
+    assert.equal(blockedShow.structuredContent.mode, "play");
+    assert.equal(blockedShow.structuredContent.library, null);
+    assert.ok(blockedShow.structuredContent.drawcast);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.match(blockedClient.stderrLines.join(""), /Could not save the video to the local library/);
+  } finally {
+    await client.close();
+    await blockedClient.close();
+    await upstream.close();
+    rmSync(libraryDir, { recursive: true, force: true });
+    rmSync(dirname(blockedDir), { recursive: true, force: true });
   }
 });
