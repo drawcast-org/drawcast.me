@@ -15,7 +15,8 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preload" href="/videos/drawcast.en.webp" as="image" type="image/webp" fetchpriority="high">
 <link rel="preload" href="/fonts/sansita-800.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/home.css">
+<script>document.documentElement.classList.add("js")</script>
 <script type="module" src="/site.js"></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Drawcast">
@@ -125,26 +126,119 @@
  ]
 }
 </script>
-<noscript><style>#copy { display: none } #prompt { position: static; width: auto; height: auto; clip-path: none; white-space: normal }</style></noscript>
+<noscript><style>.copy { display: none }</style></noscript>
 </head>
 <body>
-<header>
-  <a class="logo" href="/" aria-label="Drawcast home">
-    <svg viewBox="0 0 28 24" aria-hidden="true"><path d="M0 0 Q10 14 28 3 Q12 4 0 0Z"/><path d="M1 8 Q11 22 27 11 Q13 12 1 8Z"/><path d="M4 16 Q13 29 25 19 Q14 20 4 16Z"/></svg>
-    drawcast
-  </a>
-  <span class="links"><a class="github" href="/privacy">Privacy</a><a class="github" href="https://github.com/drawcast-org/drawcast.me">GitHub</a></span>
+<header class="top">
+  <a href="/" aria-label="Drawcast home"><svg viewBox="0 0 28 24" aria-hidden="true"><path d="M0 0 Q10 14 28 3 Q12 4 0 0Z"/><path d="M1 8 Q11 22 27 11 Q13 12 1 8Z"/><path d="M4 16 Q13 29 25 19 Q14 20 4 16Z"/></svg></a>
+  <nav aria-label="Site"><a href="/game">Game</a><a href="https://github.com/drawcast-org/drawcast.me">GitHub</a><a href="/privacy">Privacy</a></nav>
+  <nav class="lang" aria-label="Language"><a href="/" lang="en" hreflang="en" aria-current="page">English</a><a href="/zh" lang="zh-Hans" hreflang="zh-Hans">中文</a></nav>
 </header>
 <main>
-  <h1 class="unseen">Drawcast: ChatGPT and Claude explain hard ideas on an animated whiteboard</h1>
-  <video id="video" src="/videos/drawcast.en.mp4" poster="/videos/drawcast.en.webp" width="1920" height="1080" controls playsinline preload="metadata" aria-label="Time dilation, explained with Drawcast"></video>
+  <div class="mast" aria-hidden="true"><p class="wordmark" lang="en">drawcast</p></div>
+  <section class="intro">
+    <div>
+      <h1>An animated whiteboard for ChatGPT and Claude.</h1>
+      <p class="lede">Ask an assistant how DNS works and you get five paragraphs. Ask a person and they pick up a marker, and talk while they draw. Drawcast gives the assistant the marker.</p>
+      <div class="cta">
+        <button class="copy" type="button" data-copy data-done="Copied">Copy the connector URL</button>
+        <span class="address">https://drawcast.me/mcp</span>
+      </div>
+      <p class="fig note">Free and open source. No sign-in.</p>
+    </div>
+    <svg class="arrow seen" viewBox="0 0 252 324" aria-hidden="true"><path class="stroke" pathLength="1" d="M208 6 C205 96 88 112 86 184 C84 242 168 232 162 178 C156 132 62 162 68 244 C72 284 54 306 46 314 M34 294 L46 314 L66 304"/></svg>
+  </section>
+  <figure class="film">
+    <div class="stage"><video id="video" src="/videos/drawcast.en.mp4" poster="/videos/drawcast.en.webp" width="1920" height="1080" controls playsinline preload="metadata" aria-label="Time dilation, explained with Drawcast"></video><button class="play" type="button" hidden><svg viewBox="0 0 12 14" aria-hidden="true"><path d="M1 1 L11 7 L1 13Z"/></svg>Play, with sound</button></div>
+    <figcaption class="fig"><span><b>Fig. 1</b> · Time dilation, explained with Drawcast</span><span>1 min 44 s, with sound</span></figcaption>
+  </figure>
+
+  <section class="start" data-seen>
+    <h2 class="statement">Give the assistant the marker.</h2>
+    <ol class="steps">
+      <li><span class="num">1<svg viewBox="0 0 72 72" aria-hidden="true"><path class="stroke" pathLength="1" d="M38 5 C58 6 68 22 66 38 C64 56 50 68 34 66 C16 64 5 50 7 33 C9 16 24 4 43 7"/></svg></span><h3>Copy the address</h3><p><button class="pill" type="button" data-copy data-done="Copied" aria-label="Copy the connector URL">https://drawcast.me/mcp</button></p></li>
+      <li><span class="num">2<svg viewBox="0 0 72 72" aria-hidden="true"><path class="stroke" pathLength="1" d="M38 5 C58 6 68 22 66 38 C64 56 50 68 34 66 C16 64 5 50 7 33 C9 16 24 4 43 7"/></svg></span><h3>Add it as a connector</h3><p>In ChatGPT or Claude, add it as a custom connector. There is no sign-in and nothing to install.</p></li>
+      <li><span class="num">3<svg viewBox="0 0 72 72" aria-hidden="true"><path class="stroke" pathLength="1" d="M38 5 C58 6 68 22 66 38 C64 56 50 68 34 66 C16 64 5 50 7 33 C9 16 24 4 43 7"/></svg></span><h3>Ask for a drawing</h3><p class="ask">“Use Drawcast to explain how DNS works.”</p></li>
+    </ol>
+  </section>
+
+  <section class="how" id="how">
+    <h2 class="statement">There is no video file.</h2>
+    <div class="how-grid">
+      <figure class="script">
+        <pre lang="en"><code>{
+  <span class="k">"say"</span>: "A <mark>sender</mark> prepares a message for the receiver.",
+  <span class="k">"do"</span>: [{
+    <span class="k">"at"</span>: "<mark>sender</mark>",
+    <span class="k">"add"</span>: {
+      <span class="k">"id"</span>: "a", <span class="k">"type"</span>: "rectangle",
+      <span class="k">"x"</span>: 170, <span class="k">"y"</span>: 255,
+      <span class="k">"width"</span>: 220, <span class="k">"height"</span>: 100,
+      <span class="k">"label"</span>: "Sender", <span class="k">"color"</span>: "blue"
+    }
+  }]
+}</code></pre>
+        <figcaption class="fig"><b>Fig. 2</b> · One step of a script: a sentence, and what to draw on which word.</figcaption>
+      </figure>
+      <dl class="parts">
+        <div><dt>The model writes</dt><dd>Claude or ChatGPT reads the guide, then writes a short JSON script: a sentence for each step, and what to draw on which word.</dd></div>
+        <div><dt>Drawcast checks</dt><dd>The server checks the format, catches overlapping labels and typesets the math. The model fixes whatever the check reports. The server never draws a frame.</dd></div>
+        <div><dt>Your browser draws</dt><dd>The player turns the script into a timeline, a function from time to picture, and paints each moment on a canvas. So pausing and seeking are instant, and the download button makes its MP4 on your device.</dd></div>
+      </dl>
+    </div>
+    <figure class="film" data-seen>
+      <div class="stage"><video src="/videos/how.en.mp4" poster="/videos/how.en.webp" width="1920" height="1080" controls playsinline preload="none" aria-label="How Drawcast works, and where it runs"></video><button class="play" type="button" hidden><svg viewBox="0 0 12 14" aria-hidden="true"><path d="M1 1 L11 7 L1 13Z"/></svg>Play, with sound</button></div>
+      <figcaption class="fig"><span><b>Fig. 3</b> · How Drawcast works, and where it runs</span><span>1 min 52 s, with sound</span></figcaption>
+    </figure>
+  </section>
+
+  <section class="why" data-seen>
+    <h2 class="statement">On a page, nothing <em class="moves">moves<svg viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden="true"><path class="stroke" pathLength="1" d="M3 12 C60 4 120 16 180 8 S270 6 297 11"/></svg></em>.</h2>
+    <div class="why-grid">
+      <p>Your mind takes in words and pictures through two channels. Text fills one. The moving picture, you have to imagine. A whiteboard keeps the two together.</p>
+      <p class="count"><strong>1,189</strong> <span>studies in one review. Keeping words and pictures together was among the biggest gains.</span></p>
+    </div>
+  </section>
+
+  <section class="ways">
+    <h2 class="statement">One idea, drawn thirteen ways.</h2>
+    <p class="fig note"><b>Fig. 4–16</b> · Consistent hashing, explained by thirteen different AI models.</p>
+    <div class="wall">
+    <button class="tile" type="button" aria-pressed="false" aria-label="Preview film 1 of 13, without sound" data-film="/game/videos/0935c320.mp4"><span class="frame"><img src="/game/videos/0935c320.webp" alt="Film 1: consistent hashing on a whiteboard" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">01</span></button>
+    <button class="tile" type="button" aria-pressed="false" aria-label="Preview film 2 of 13, without sound" data-film="/game/videos/19a45775.mp4"><span class="frame"><img src="/game/videos/19a45775.webp" alt="Film 2: consistent hashing on a whiteboard" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">02</span></button>
+    <button class="tile" type="button" aria-pressed="false" aria-label="Preview film 3 of 13, without sound" data-film="/game/videos/6384aee1.mp4"><span class="frame"><img src="/game/videos/6384aee1.webp" alt="Film 3: consistent hashing on a whiteboard" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">03</span></button>
+    <button class="tile" type="button" aria-pressed="false" aria-label="Preview film 4 of 13, without sound" data-film="/game/videos/6f4dc065.mp4"><span class="frame"><img src="/game/videos/6f4dc065.webp" alt="Film 4: consistent hashing on a whiteboard" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">04</span></button>
+    <button class="tile" type="button" aria-pressed="false" aria-label="Preview film 5 of 13, without sound" data-film="/game/videos/8bebf4c3.mp4"><span class="frame"><img src="/game/videos/8bebf4c3.webp" alt="Film 5: consistent hashing on a whiteboard" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">05</span></button>
+    <button class="tile" type="button" aria-pressed="false" aria-label="Preview film 6 of 13, without sound" data-film="/game/videos/a158374b.mp4"><span class="frame"><img src="/game/videos/a158374b.webp" alt="Film 6: consistent hashing on a whiteboard" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">06</span></button>
+    <button class="tile" type="button" aria-pressed="false" aria-label="Preview film 7 of 13, without sound" data-film="/game/videos/a2811e22.mp4"><span class="frame"><img src="/game/videos/a2811e22.webp" alt="Film 7: consistent hashing on a whiteboard" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">07</span></button>
+    <button class="tile" type="button" aria-pressed="false" aria-label="Preview film 8 of 13, without sound" data-film="/game/videos/a39b7e3f.mp4"><span class="frame"><img src="/game/videos/a39b7e3f.webp" alt="Film 8: consistent hashing on a whiteboard" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">08</span></button>
+    <button class="tile" type="button" aria-pressed="false" aria-label="Preview film 9 of 13, without sound" data-film="/game/videos/a6d4bc03.mp4"><span class="frame"><img src="/game/videos/a6d4bc03.webp" alt="Film 9: consistent hashing on a whiteboard" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">09</span></button>
+    <button class="tile" type="button" aria-pressed="false" aria-label="Preview film 10 of 13, without sound" data-film="/game/videos/a9847911.mp4"><span class="frame"><img src="/game/videos/a9847911.webp" alt="Film 10: consistent hashing on a whiteboard" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">10</span></button>
+    <button class="tile" type="button" aria-pressed="false" aria-label="Preview film 11 of 13, without sound" data-film="/game/videos/b8e5c93b.mp4"><span class="frame"><img src="/game/videos/b8e5c93b.webp" alt="Film 11: consistent hashing on a whiteboard" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">11</span></button>
+    <button class="tile" type="button" aria-pressed="false" aria-label="Preview film 12 of 13, without sound" data-film="/game/videos/ed36738e.mp4"><span class="frame"><img src="/game/videos/ed36738e.webp" alt="Film 12: consistent hashing on a whiteboard" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">12</span></button>
+    <button class="tile" type="button" aria-pressed="false" aria-label="Preview film 13 of 13, without sound" data-film="/game/videos/ed9ba0aa.mp4"><span class="frame"><img src="/game/videos/ed9ba0aa.webp" alt="Film 13: consistent hashing on a whiteboard" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">13</span></button>
+      <div class="game">
+        <h3>Which AI explains it best?</h3>
+        <p>Rank the thirteen films, two at a time. The models are revealed at the end. About 16 minutes.</p>
+        <a class="go" href="/game">Play the ranking game</a>
+      </div>
+    </div>
+  </section>
 </main>
-<footer>
-  <nav class="videos" aria-label="Videos"><a href="/videos/drawcast.en.mp4" data-poster="/videos/drawcast.en.webp" data-label="Time dilation, explained with Drawcast" aria-current="true">Why Drawcast</a><a href="/videos/how.en.mp4" data-poster="/videos/how.en.webp" data-label="How Drawcast works, and where it runs" data-hash="how">How does it work</a></nav>
-  <nav aria-label="Language"><a href="/" lang="en" hreflang="en" aria-current="page">English</a><a href="/zh" lang="zh-Hans" hreflang="zh-Hans">中文</a></nav>
-  <button id="copy" type="button" aria-describedby="prompt" data-copied="Copied. Add it as a custom connector in ChatGPT or Claude." data-manual="Copy this address and add it as a custom connector in ChatGPT or Claude:">Copy the connector URL</button>
-  <p class="unseen" id="prompt">https://drawcast.me/mcp</p>
-  <p class="unseen" id="status" role="status"></p>
+<footer class="end">
+  <div class="mast" aria-hidden="true"><p class="wordmark" lang="en">drawcast</p></div>
+  <div class="end-grid">
+    <p class="statement">Next time something looks too hard, ask for a drawing.</p>
+    <div class="cta">
+      <button class="copy" type="button" data-copy data-done="Copied">Copy the connector URL</button>
+      <button class="pill" type="button" data-copy data-done="Copied" aria-label="Copy the connector URL">https://drawcast.me/mcp</button>
+    </div>
+  </div>
+  <div class="foot">
+    <span>MIT licensed. Open source.</span>
+    <nav aria-label="More"><a href="https://github.com/drawcast-org/drawcast.me">GitHub</a><a href="/game">Game</a><a href="/privacy">Privacy</a><a href="/llms.txt">For AI agents: llms.txt</a></nav>
+  </div>
 </footer>
+<p class="said" id="said" role="status" data-copied="Copied. Add it as a custom connector in ChatGPT or Claude." data-manual="Copy this address and add it as a custom connector in ChatGPT or Claude:"></p>
 </body>
 </html>
