@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { check } from "../src/format/check.ts";
 import { preparePreview } from "../src/mcp/prepare.ts";
 import { createMcpHandler } from "../src/mcp/server.ts";
 
@@ -234,7 +235,8 @@ test("chat checks readability after the whole add or update action", async () =>
   const group = await show({ do: [{ add: [label("a", 100), label("b", 300)] }] },
     { do: [{ update: [{ id: "a", x: 300 }, { id: "b", x: 500 }] }] });
   assert.equal(group.isError, undefined);
-  assert.doesNotMatch(group.content[0].text, /warning/);
+  // default-size labels also draw the chat's warning about small text, which is not what this checks
+  assert.doesNotMatch(group.content[0].text.replace(/^warning.*as this scene ends.*$/gm, ""), /warning/);
 
   const shape = (id, x) => ({ id, type: "rectangle", label: id, x, y: 120, width: 150, height: 70 });
   const movedShape = await show({ do: [{ add: [shape("a", 100), shape("b", 400)] }] },
@@ -248,7 +250,47 @@ test("chat checks readability after the whole add or update action", async () =>
     { ...label("hidden", 100), opacity: 0 },
   ] }] });
   assert.equal(nested.isError, undefined);
-  assert.doesNotMatch(nested.content[0].text, /warning/);
+  assert.doesNotMatch(nested.content[0].text.replace(/^warning.*as this scene ends.*$/gm, ""), /warning/);
+});
+
+test("chat warns about text too small to read and a picture huddled in a corner, scene by scene", async () => {
+  const show = async (...steps) => (await rpc("tools/call", {
+    name: "show_drawcast", arguments: { script: { drawcast: 1, steps } },
+  })).result.content[0].text;
+  const box = (id, x, y, more = {}) => ({ id, type: "rectangle", x, y, width: 100, height: 60, ...more });
+
+  // three small things in the top left corner, with default-size labels
+  const huddled = await show({ say: "Three parts.", do: [{ add: [box("a", 40, 40, { label: "A" }), box("b", 180, 40), box("c", 40, 140)] }] });
+  assert.match(huddled, /warning +step 1 \(the view as this scene ends\): the text of "a" comes out under 24 px/);
+  assert.match(huddled, /warning +step 1 \(the view as this scene ends\): the picture spans only x 40 to 280 and y 40 to 200/);
+
+  // the same parts spread over the frame with large labels: nothing to say
+  const spread = await show({ say: "Three parts.", do: [{ add: [box("a", 100, 100, { label: "A", fontSize: 32 }), box("b", 1080, 100), box("c", 600, 480)] }] });
+  assert.doesNotMatch(spread, /as this scene ends/);
+
+  // a scene is judged when the camera leaves it, in the view it had; a close look at it is still that scene
+  const scenes = await show(
+    { say: "Here.", do: [{ add: [box("a", 40, 40), box("b", 180, 40), box("c", 40, 140)] }] },
+    { say: "Closer.", do: [{ camera: { fit: ["a", "b", "c"], padding: 40 } }] },
+    { say: "There.", do: [{ camera: { x: 1400, y: 0, width: 1280 } }, { add: { id: "t", type: "text", x: 1500, y: 100, text: "Small", fontSize: 18 } }] },
+  );
+  assert.doesNotMatch(scenes, /step 1 \(the view as this scene ends\)/);
+  assert.match(scenes, /step 3 \(the view as this scene ends\): the text of "t" comes out under 24 px/);
+
+  // a name written on a pipe, or a wave drawn through its label
+  const onLine = await show({ say: "A pipe.", do: [
+    { add: { id: "pipe", type: "line", points: [[100, 300], [1100, 300]] } },
+    { add: { id: "name", type: "text", x: 500, y: 285, text: "Pipe", fontSize: 32 } },
+  ] });
+  assert.match(onLine, /step 1, action 2 \(add "name"\): the line "pipe" runs through the text "name"/);
+  const beside = await show({ say: "A pipe.", do: [
+    { add: { id: "pipe", type: "line", points: [[100, 300], [1100, 300]] } },
+    { add: { id: "name", type: "text", x: 500, y: 320, text: "Pipe", fontSize: 32 } },
+  ] });
+  assert.doesNotMatch(beside, /runs through the text/);
+
+  // a script for the command line is not held to the chat's sizes
+  assert.doesNotMatch(JSON.stringify(await check({ drawcast: 1, steps: [{ do: [{ add: box("a", 40, 40, { label: "A" }) }] }] }, "/")), /as this scene ends/);
 });
 
 /** The header naming what a modern request acts on, which the body must agree with. */
