@@ -5,8 +5,8 @@
  */
 import type { PrepareRequest } from "./main.ts";
 
-/** What show_drawcast sends: with `voice`, the address of each step's recording, or null for a silent step. */
-export type LiveRequest = PrepareRequest & { voice?: (string | null)[] };
+/** What show_drawcast sends: optional recorded `voice` links per step and optional initial playback `speed`. */
+export type LiveRequest = PrepareRequest & { voice?: (string | null)[]; speed?: number };
 
 /** Where the page that saves a video is served, relative to the player's own folder (`/player/`). */
 export const EXPORT_PAGE = "../export";
