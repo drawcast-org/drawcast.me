@@ -94,28 +94,80 @@ test("the chat player", async (t) => {
           if (window.captions.at(-1)?.text !== text) window.captions.push({ text, at: performance.now() });
         }, 10);
       }, payload);
-      // The player starts playing silently as soon as it has the script. On a busy machine a click can land seconds
-      // later, and sound turned on then starts at the sentence the picture has reached, so first pause, go back to
-      // the start, and turn sound on from there: that plays the script from the beginning with the voice.
-      await page.waitForSelector(".dc-controls:not([hidden]) .dc-play[aria-label=Pause]");
+      // Where the browser allows sound, the player starts by itself as soon as it has the script; elsewhere it waits
+      // for a click. Either way, pause, go back to the start and play from there, so the script is measured from
+      // its beginning with the voice.
+      await page.waitForSelector(".dc-controls:not([hidden])");
       await page.evaluate(() => {
         const playButton = document.querySelector(".dc-play");
         if (playButton.getAttribute("aria-label") === "Pause") playButton.click();
       });
       await page.focus(".dc-seek");
       await page.keyboard.press("Home");
-      // only the captions from here on count: the silent start may already have shown some
+      // only the captions from here on count: a start by itself may already have shown some
       await page.evaluate(() => {
         window.captions = [];
+        window.voiceLog.length = 0;
       });
-      await page.waitForSelector(".dc-sound:not([hidden])");
-      await page.click(".dc-sound");
+      await page.click(".dc-play");
       await page.waitForFunction(() => document.querySelector(".dc-play")?.getAttribute("aria-label") === "Play" && window.voiceLog.some((v) => v.event === "start"), { timeout: 20000 });
       return await page.evaluate(() => ({ voice: window.voiceLog, captions: window.captions }));
     } finally {
       await page.close();
     }
   }
+
+  /** Loads the script in a page whose browser does or does not let it make sound before a click. */
+  async function open(soundAllowed) {
+    const page = await browser.newPage();
+    await page.setContent("<!doctype html><div id=drawcast></div>");
+    await page.evaluate(installVoice, 0.2);
+    // page.evaluate counts as a click, so the frame's activation is stood in for too, as a chat's fresh frame has it
+    await page.evaluate((allowed) => {
+      window.AudioContext = class { state = allowed ? "running" : "suspended"; };
+      Object.defineProperty(navigator, "userActivation", { configurable: true, value: { hasBeenActive: false } });
+    }, soundAllowed);
+    await page.addScriptTag({ content: outputFiles[0].text });
+    await page.evaluate((payload) => {
+      window.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { _meta: { drawcast: payload } } }, "*");
+    }, payload);
+    await page.waitForSelector(".dc-controls:not([hidden])");
+    return page;
+  }
+
+  await t.test("the player has no mute button", async () => {
+    const page = await open(true);
+    try {
+      assert.equal(await page.$(".dc-sound"), null);
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("where the browser allows sound, the video starts by itself with the voice", async () => {
+    const page = await open(true);
+    try {
+      await page.waitForFunction(() => window.voiceLog.some((v) => v.event === "start"), { timeout: 10000 });
+      assert.equal(await page.$eval(".dc-start", (el) => el.hidden), true, "no start button shows");
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("where the browser needs a click first, the video waits for one and then plays with the voice", async () => {
+    const page = await open(false);
+    try {
+      await page.waitForSelector(".dc-start:not([hidden])");
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      assert.equal(await page.$eval(".dc-play", (el) => el.getAttribute("aria-label")), "Play", "it has not started muted");
+      assert.equal(await page.evaluate(() => window.voiceLog.some((v) => v.event === "start")), false, "nothing was said before the click");
+      await page.click(".dc-start");
+      await page.waitForFunction(() => window.voiceLog.some((v) => v.event === "start"), { timeout: 10000 });
+      assert.equal(await page.$eval(".dc-start", (el) => el.hidden), true);
+    } finally {
+      await page.close();
+    }
+  });
 
   await t.test("caption pages follow the player's width without moving the controls", async () => {
     const page = await browser.newPage();

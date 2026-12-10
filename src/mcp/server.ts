@@ -127,8 +127,10 @@ function playerPage(base: string): string {
   .dc-controls { display: flex; align-items: center; gap: 10px; padding: 8px 2px 2px; }
   .dc-controls[hidden] { display: none; }
   .dc-play { width: 34px; height: 30px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
-  .dc-sound, .dc-download { width: 34px; height: 30px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; }
-  .dc-sound[hidden] { display: none; }
+  .dc-download { width: 34px; height: 30px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; }
+  .dc-start { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; padding: .7em 1.4em; border: 0; border-radius: 999px; background: #1971c2; color: #fff; font: 600 clamp(14px, 2.4cqw, 20px) system-ui, sans-serif; cursor: pointer; box-shadow: 0 4px 18px rgba(0,0,0,.25); }
+  .dc-start:hover { background: #1864ab; }
+  .dc-start[hidden] { display: none; }
   .dc-download:disabled { cursor: progress; opacity: .6; }
   .dc-note { margin: 6px 2px 0; color: #c92a2a; font-size: 13px; }
   .dc-note[hidden] { display: none; }
@@ -136,7 +138,7 @@ function playerPage(base: string): string {
   .dc-time { font-variant-numeric: tabular-nums; color: #555; min-width: 84px; text-align: right; }
   @media (prefers-color-scheme: dark) {
     body { color: #ddd; }
-    .dc-play, .dc-sound, .dc-download { background: #2a2a2a; color: #eee; border-color: rgba(255,255,255,.2); }
+    .dc-play, .dc-download { background: #2a2a2a; color: #eee; border-color: rgba(255,255,255,.2); }
     .dc-note { color: #ff8787; }
     .dc-time { color: #aaa; }
   }
@@ -220,7 +222,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       const { errors, voice } = narrationLinks(narration, request.script.steps, output === "player" ? relay : exportRelay);
       if (errors.length) return failure(`The narration has ${errors.length} error(s). Fix them and call show_drawcast again.\n${errors.map((e) => `error    ${e}`).join("\n")}`);
       Object.assign(request, { voice });
-      voiced = " The viewer hears the recorded narration when they turn sound on. If a recording can't be fetched (links expire), the browser's voice reads it instead.";
+      voiced = " The viewer hears the recorded narration: the player has no mute. If a recording can't be fetched (links expire), the browser's voice reads it instead.";
     }
     const playing = `Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).${voiced}`;
     const player = { drawcast: request };
