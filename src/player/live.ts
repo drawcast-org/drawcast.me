@@ -38,6 +38,7 @@ const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "Ar
 
 const root = document.getElementById("drawcast") ?? document.body;
 root.innerHTML = `
+  <p class="dc-status dc-export" hidden></p>
   <div class="dc-stage"><p class="dc-status">Waiting for the script…</p></div>
   <div class="dc-controls" hidden>
     <button class="dc-play" type="button" aria-label="Pause">❚❚</button>
@@ -59,7 +60,7 @@ root.innerHTML = `
     <p class="dc-transcript-empty" hidden>No matching lines.</p>
     <p class="dc-transcript-keys"><kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> 5 s · <kbd>↑</kbd><kbd>↓</kbd> step · <kbd>[</kbd><kbd>]</kbd> speed · <kbd>T</kbd> transcript · <kbd>/</kbd> search</p>
   </section>`;
-
+const exportStatus = root.querySelector<HTMLParagraphElement>(".dc-export")!;
 const stage = root.querySelector<HTMLDivElement>(".dc-stage")!;
 const board = document.createElement("div");
 board.className = "dc-board";
@@ -78,8 +79,7 @@ const caption = document.createElement("p");
 caption.className = "dc-caption";
 captionStrip.append(caption);
 board.append(captionStrip);
-
-const status = root.querySelector<HTMLParagraphElement>(".dc-status")!;
+const status = stage.querySelector<HTMLParagraphElement>(".dc-status")!;
 const controls = root.querySelector<HTMLDivElement>(".dc-controls")!;
 const playButton = root.querySelector<HTMLButtonElement>(".dc-play")!;
 const seek = root.querySelector<HTMLInputElement>(".dc-seek")!;
@@ -881,6 +881,8 @@ new ResizeObserver(refreshCaptionLayout).observe(board);
 document.fonts.addEventListener("loadingdone", refreshCaptionLayout);
 
 async function play(request: LiveRequest) {
+  exportStatus.hidden = true;
+  board.hidden = false;
   const key = JSON.stringify(request);
   if (key === loaded) return;
   loaded = key;
@@ -895,6 +897,7 @@ async function play(request: LiveRequest) {
   const title = scriptHeading(request.script);
   try {
     const [voice] = await Promise.all([recordings(request), drawcast.prepare(request, title)]);
+    if (loaded !== key) return;
     heading = title;
     headingFill = headingBackground(request.script.canvas?.background);
     board.style.setProperty("--dc-canvas-background", headingFill);
@@ -933,9 +936,12 @@ async function play(request: LiveRequest) {
     measureCaptions();
     ready = true;
     await paintAt(0);
-    updateTranscriptActive(0, false);
-    setPlaying(true);
+    if (loaded === key) {
+      updateTranscriptActive(0, false);
+      setPlaying(true);
+    }
   } catch (e) {
+    if (loaded !== key) return;
     loaded = null;
     stage.replaceChildren(status);
     status.textContent = `Could not draw this script: ${(e as Error)?.message ?? e}`;
@@ -943,23 +949,57 @@ async function play(request: LiveRequest) {
   reportSize();
 }
 
-/** The payload in a tool result, wherever the host put it. */
-function payload(result: unknown): LiveRequest | null {
-  const r = result as { _meta?: { drawcast?: LiveRequest }; drawcast?: LiveRequest } | null | undefined;
-  return r?._meta?.drawcast ?? r?.drawcast ?? null;
+type ExportResult = { exportUrl: string } | { message: string };
+interface DrawcastMetadata {
+  drawcast?: LiveRequest;
+  drawcastExport?: ExportResult;
+}
+
+/** A host may mount the player resource even for a link-only tool result. */
+function showResult(metadata: DrawcastMetadata | null | undefined) {
+  if (metadata?.drawcast) {
+    void play(metadata.drawcast);
+    return;
+  }
+  const result = metadata?.drawcastExport;
+  if (!result) return;
+  setPlaying(false);
+  loaded = null;
+  ready = false;
+  current = null;
+  board.hidden = true;
+  controls.hidden = true;
+  showNote("");
+  if ("exportUrl" in result && /^https?:\/\//i.test(result.exportUrl)) {
+    const link = document.createElement("a");
+    link.textContent = "Open MP4 export";
+    link.href = result.exportUrl;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.addEventListener("click", async (event) => {
+      if (!openai()?.openExternal && !hostCapabilities.openLinks) return;
+      event.preventDefault();
+      const problem = await openTab(link.href);
+      if (problem) showNote(`Could not open the page that saves the video: ${problem}.`);
+    });
+    exportStatus.replaceChildren(link);
+  } else {
+    exportStatus.textContent = "message" in result ? result.message : "The MP4 export link is invalid.";
+  }
+  exportStatus.hidden = false;
+  reportSize();
 }
 
 // ---- ChatGPT (window.openai) ----
 
 interface OpenAiGlobals {
-  toolResponseMetadata?: { drawcast?: LiveRequest } | null;
+  toolResponseMetadata?: DrawcastMetadata | null;
   openExternal?: (options: { href: string }) => unknown;
 }
 const openai = () => (window as unknown as { openai?: OpenAiGlobals }).openai;
 
 function fromOpenAi() {
-  const request = openai()?.toolResponseMetadata?.drawcast;
-  if (request) void play(request);
+  showResult(openai()?.toolResponseMetadata);
 }
 window.addEventListener("openai:set_globals", fromOpenAi);
 
@@ -995,8 +1035,8 @@ window.addEventListener("message", (event) => {
     return;
   }
   if (m.method === "ui/notifications/tool-result") {
-    const request = payload(m.params);
-    if (request) void play(request);
+    const result = m.params as (DrawcastMetadata & { _meta?: DrawcastMetadata }) | null | undefined;
+    showResult(result?._meta?.drawcast || result?._meta?.drawcastExport ? result._meta : result);
     return;
   }
   // requests from the host get an empty answer: teardown needs no cleanup, and a ping only wants a reply

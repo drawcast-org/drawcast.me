@@ -11,9 +11,9 @@ estimate of how long they take to say.
     {
       "say": "Take a client and a server. Every page load begins with a request from one to the other.",
       "do": [
-        { "at": "client", "add": { "id": "client", "type": "rectangle", "x": 140, "y": 280, "width": 220, "height": 110, "label": "Client" } },
-        { "at": "server", "add": { "id": "server", "type": "rectangle", "x": 900, "y": 280, "width": 220, "height": 110, "label": "Server" } },
-        { "at": "request", "add": { "id": "request", "type": "arrow", "from": "client", "to": "server", "label": "GET /" } }
+        { "at": "client", "add": { "id": "client", "type": "rectangle", "x": 140, "y": 280, "width": 220, "height": 110, "label": "Client", "fontSize": 32 } },
+        { "at": "server", "add": { "id": "server", "type": "rectangle", "x": 900, "y": 280, "width": 220, "height": 110, "label": "Server", "fontSize": 32 } },
+        { "at": "request", "add": { "id": "request", "type": "arrow", "from": "client", "to": "server", "label": "GET /", "fontSize": 28 } }
       ]
     }
   ]
@@ -256,8 +256,8 @@ start with a neutral 100% slice and build the colored slices on top:
 ```json
 {"drawcast":1,"steps":[{"say":"The circle shows the whole team. Sales make up three quarters. Support accounts for one quarter.","do":[
   {"at":"circle","enter":"none","add":{"id":"whole","type":"slice","center":[540,320],"radius":205,"share":100,"color":"gray"}},
-  {"at":"Sales","add":{"id":"sales","type":"slice","after":"whole","share":75,"color":"blue","label":"Sales\n75%"}},
-  {"at":"Support","add":{"id":"support","type":"slice","after":"sales","share":25,"color":"teal","label":"Support\n25%"}}
+  {"at":"Sales","add":{"id":"sales","type":"slice","after":"whole","share":75,"color":"blue","label":"Sales\n75%","fontSize":32}},
+  {"at":"Support","add":{"id":"support","type":"slice","after":"sales","share":25,"color":"teal","label":"Support\n25%","fontSize":32}}
 ]}]}
 ```
 
@@ -370,6 +370,8 @@ needs layout: a fraction, limits on a sum, a root over an expression, a matrix.
   wide; a line is about 20 tall, and 40 to 55 with a fraction or a sum in it. The check measures the
   real thing, so its warnings about a formula are exact.
 - Text is for names, values and short phrases. The narration is in the captions already.
+- The chat draws the board small. Use `fontSize` 28 or more for labels and 40 or more for titles,
+  and when a picture runs out of room, continue in a new scene with `camera` rather than shrinking it.
 
 ## Practice
 
@@ -389,8 +391,9 @@ Answer these before writing a step. The rest of the script follows from them.
 
 ### One picture for the question
 
-Choose the picture by the question the animation answers. Build that one picture up rather than
-replacing it, so the viewer keeps their place.
+Choose the picture by the question each scene answers. Within a scene, build the picture up rather
+than replacing it, so the viewer keeps their place. When the question changes, start a new scene
+(see Composition) instead of adding to a full one.
 
 | Question | Picture | In Drawcast |
 | --- | --- | --- |
@@ -420,9 +423,16 @@ The `structures` topic links sample questions to complete scripts for these patt
 
 ### Composition
 
-A second question gets a second picture beside the first, reached with `camera`. Use `camera` `fit`
-to look closely at a detail instead of shrinking everything. Keep a scene to a handful of elements,
-with large type (`fontSize` 28 to 40) for a title or the key number.
+Plan the video as scenes, like slides: one idea each, usually 3 to 6. A second question gets a
+second picture beside the first: place its elements at `x` + 1400 (or `y` + 800) and move there with
+`{"camera": {"x": 1400, "y": 0, "width": 1280}}` on the word that starts it. Use `camera` `fit` to look
+closely at a detail instead of shrinking everything. Keep a scene to about 6 shapes and 12 words of
+canvas text, centred above the captions, with `fontSize` 28 to 36 for labels, 40 to 48 for a scene
+title and 64 or more for a key number. The chat draws the board about 700 px wide, so the default
+size 20 reads small. Don't copy the last scene with new labels: while the story is about the same
+parts, keep them and change them (`update`, dim with `opacity`, `remove`), and start a new scene for
+a new kind of picture. Spread a scene over the area above the captions, not just its top half. End on
+a takeaway scene.
 
 ### Say it as you draw it
 
@@ -477,9 +487,9 @@ drawn in green, and the old call is dimmed:
       "say": "This change takes welcome emails off the signup request, so signing up no longer waits for the mailer.",
       "do": [
         { "enter": "none", "add": [
-          { "id": "signup", "type": "rectangle", "x": 100, "y": 150, "width": 220, "height": 90, "label": "signup()", "fontFamily": "code", "color": "gray" },
-          { "id": "mailer", "type": "rectangle", "x": 960, "y": 150, "width": 220, "height": 90, "label": "Mailer", "fontFamily": "code", "color": "gray" },
-          { "id": "call", "type": "arrow", "from": "signup", "to": "mailer", "label": "send_welcome()", "fontFamily": "code" }
+          { "id": "signup", "type": "rectangle", "x": 100, "y": 150, "width": 220, "height": 90, "label": "signup()", "fontFamily": "code", "fontSize": 28, "color": "gray" },
+          { "id": "mailer", "type": "rectangle", "x": 960, "y": 150, "width": 220, "height": 90, "label": "Mailer", "fontFamily": "code", "fontSize": 28, "color": "gray" },
+          { "id": "call", "type": "arrow", "from": "signup", "to": "mailer", "label": "send_welcome()", "fontFamily": "code", "fontSize": 24 }
         ] },
         { "at": "waits", "send": "call" }
       ]
@@ -487,10 +497,10 @@ drawn in green, and the old call is dimmed:
     {
       "say": "Now signup puts a job on the email queue and returns. A worker takes the job and calls the mailer.",
       "do": [
-        { "at": "puts a job", "add": { "id": "queue", "type": "rectangle", "x": 420, "y": 360, "width": 220, "height": 90, "label": "email_jobs", "fontFamily": "code", "color": "green" } },
+        { "at": "puts a job", "add": { "id": "queue", "type": "rectangle", "x": 420, "y": 360, "width": 220, "height": 90, "label": "email_jobs", "fontFamily": "code", "fontSize": 28, "color": "green" } },
         { "add": { "id": "enqueue", "type": "arrow", "from": "signup", "to": "queue", "strokeColor": "#2f9e44" } },
         { "at": "returns", "update": { "id": "call", "strokeStyle": "dashed", "opacity": 30 } },
-        { "at": "A worker", "add": { "id": "worker", "type": "rectangle", "x": 740, "y": 360, "width": 220, "height": 90, "label": "EmailWorker", "fontFamily": "code", "color": "green" } },
+        { "at": "A worker", "add": { "id": "worker", "type": "rectangle", "x": 740, "y": 360, "width": 220, "height": 90, "label": "EmailWorker", "fontFamily": "code", "fontSize": 28, "color": "green" } },
         { "add": [
           { "id": "take", "type": "arrow", "from": "queue", "to": "worker", "strokeColor": "#2f9e44" },
           { "id": "deliver", "type": "arrow", "from": "worker", "to": "mailer", "strokeColor": "#2f9e44" }
@@ -502,7 +512,7 @@ drawn in green, and the old call is dimmed:
       "say": "To review: if the mailer is down, the worker retries three times, then raises an alert.",
       "do": [
         { "at": "retries", "pulse": "worker" },
-        { "add": { "id": "risk", "type": "text", "x": 740, "y": 475, "text": "3 retries, then alert", "fontSize": 22, "strokeColor": "#e03131" } }
+        { "add": { "id": "risk", "type": "text", "x": 740, "y": 475, "text": "3 retries, then alert", "fontSize": 26, "strokeColor": "#e03131" } }
       ],
       "pause": 1
     }

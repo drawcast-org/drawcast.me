@@ -12,6 +12,7 @@
   --gold-press: oklch(80% 0.16 84);
   --sand: oklch(80% 0.06 75);
   --quiet: oklch(42% 0.02 282); /* captions on the board */
+  --edge: oklch(90% 0.012 282); /* the hairline around a film, so its edge shows on the white board */
   --m: clamp(16px, 2.4vw, 36px);
   --wordmark: 4.075; /* the width of "drawcast" in Sansita 800, in ems, at the letter spacing below */
   --body: "Onest", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", ui-sans-serif, system-ui, sans-serif;
@@ -45,7 +46,7 @@ h1, h2, h3, p, ol, dl, dd, figure, pre { margin: 0; }
 .top a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
 .top a:hover { text-decoration: underline; text-underline-offset: 0.3em; text-decoration-thickness: 1.5px; }
 .top > a:first-child { margin-right: auto; }
-.top svg { width: 30px; height: 26px; fill: var(--gold); stroke: var(--horn); stroke-width: 1.25; stroke-linejoin: round; overflow: visible; }
+.top svg { width: 28px; height: 28px; border-radius: 7px; }
 .top nav { display: flex; align-items: center; gap: clamp(14px, 2vw, 28px); }
 .top .lang { gap: 0; margin-left: clamp(4px, 1.5vw, 20px); }
 .lang a { padding: 0 10px; color: var(--quiet); }
@@ -68,15 +69,51 @@ h1 { font-weight: 300; font-size: clamp(2rem, 3.9vw, 3.75rem); line-height: 1.02
 .arrow { justify-self: center; align-self: start; width: clamp(96px, 15vw, 220px); height: auto; margin-top: -1.5vw; overflow: visible; }
 .arrow .stroke { stroke-width: 3.2; transition-delay: 350ms; }
 
-/* A film is as wide as the board, or as wide as fits the window's height. Its caption sits under a hairline, like a plate in a book. */
-.film { max-width: max(560px, (100svh - 150px) * 16 / 9 + 2 * var(--m)); padding: 0 var(--m); margin-top: clamp(20px, 3vw, 48px); }
-.stage { position: relative; }
+/* A film is as wide as the board. Its caption sits under a hairline, like a plate in a book. */
+.film { padding: 0 var(--m); margin-top: clamp(20px, 3vw, 48px); }
+.stage { position: relative; border-radius: 12px; overflow: hidden; } /* the same corner as the note at the bottom of the window */
+.stage::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--edge); border-radius: inherit; pointer-events: none; }
+.stage:fullscreen { border-radius: 0; }
+.stage:fullscreen::after { content: none; }
 .film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--board); }
-.play { position: absolute; left: 0; bottom: 16px; display: inline-flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 26px 0 22px; border: 2px solid var(--horn); border-radius: 999px; background: var(--gold); color: var(--horn); font: 600 1.0625rem/1.2 var(--body); cursor: pointer; transition: background-color 120ms, transform 120ms; }
-.play:hover { background: var(--gold-hover); }
-.play:active { background: var(--gold-press); transform: translateY(1px); }
-.play svg { width: 12px; height: 14px; fill: currentColor; }
-.play[hidden] { display: none; }
+
+/* A film's own player. site.js builds it, so without JavaScript a film keeps the browser's controls. */
+.player { user-select: none; -webkit-tap-highlight-color: transparent; }
+.player video { cursor: pointer; }
+.player svg { grid-area: 1 / 1; width: 16px; height: 16px; fill: currentColor; transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1), scale 200ms cubic-bezier(0.23, 1, 0.32, 1), filter 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+.player svg[fill="none"] { fill: none; }
+.player[data-state="playing"] .toggle .i-play, .player[data-state="paused"] .toggle .i-pause,
+.player.muted .i-sound, .player:not(.muted) .i-muted, .player:fullscreen .i-full, .player:not(:fullscreen) .i-exit { opacity: 0; scale: 0.55; filter: blur(3px); }
+.wash { position: absolute; inset: 0; background: oklch(20% 0.028 282 / 0.08); opacity: 0; pointer-events: none; transition: opacity 250ms; }
+.begun[data-state="paused"] .wash { opacity: 1; }
+.ring { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border: 2px solid var(--horn); border-radius: 50%; opacity: 0; pointer-events: none; }
+.big { position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-width: 64px; min-height: 64px; padding: 0 28px 0 24px; border: 2px solid var(--horn); border-radius: 999px; background: var(--gold); color: var(--horn); font: 600 1.0625rem/1.2 var(--body); cursor: pointer; transition: background-color 150ms, scale 150ms, opacity 200ms; }
+.big svg { width: 18px; height: 18px; translate: 1px 0; } /* a triangle looks centred a little right of the middle */
+.big:hover { background: var(--gold-hover); }
+.big:active { background: var(--gold-press); scale: 0.96; }
+.begun .big { padding: 0; }
+.begun .big span { display: none; }
+.player[data-state="playing"] .big { opacity: 0; scale: 0.9; pointer-events: none; }
+
+/* The bar shows while the film is paused, and while it plays only when the pointer moves or a control has focus. */
+.bar { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 6px; border-radius: 999px; background: var(--horn); color: var(--board); opacity: 0; translate: 0 8px; pointer-events: none; transition: opacity 250ms cubic-bezier(0.25, 0.46, 0.45, 0.94), translate 250ms cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+.begun[data-state="paused"] .bar, .begun.awake .bar, .begun:focus-visible .bar, .bar:has(:focus-visible) { opacity: 1; translate: 0; pointer-events: auto; }
+.bar button { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; transition: background-color 150ms, scale 150ms; }
+.bar button:hover { background: oklch(100% 0 0 / 0.14); }
+.bar button:active { scale: 0.92; }
+.bar :focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.time { flex: none; padding: 0 6px; font: 400 0.75rem/1 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.seek { --p: 0%; flex: 1; min-width: 0; height: 32px; margin: 0 8px; background: transparent; cursor: pointer; appearance: none; }
+.seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(var(--gold), var(--gold)) 0 / var(--p) 100% no-repeat, oklch(100% 0 0 / 0.28); }
+.seek::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(var(--gold), var(--gold)) 0 / var(--p) 100% no-repeat, oklch(100% 0 0 / 0.28); }
+.seek::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; border: 0; border-radius: 50%; background: var(--gold); appearance: none; transition: scale 150ms; }
+.seek::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--gold); transition: scale 150ms; }
+.seek:hover::-webkit-slider-thumb { scale: 1.25; }
+.seek:hover::-moz-range-thumb { scale: 1.25; }
+.seek:focus-visible { outline-offset: 2px; border-radius: 4px; }
+.player:fullscreen { display: grid; place-items: center; background: var(--board); }
+.player:fullscreen video { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; }
+.player:fullscreen .bar { left: 50%; right: auto; width: min(760px, calc(100% - 24px)); margin-left: max(-380px, calc(12px - 50%)); }
 .film figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--horn); }
 
 /* Start */
@@ -108,8 +145,8 @@ h1 { font-weight: 300; font-size: clamp(2rem, 3.9vw, 3.75rem); line-height: 1.02
 .parts dt { font-weight: 300; font-size: clamp(1.375rem, 2vw, 1.875rem); line-height: 1.1; letter-spacing: -0.03em; }
 :lang(zh-Hans) .parts dt { letter-spacing: 0; }
 .how .film { margin-top: clamp(40px, 6vw, 96px); }
-.js .how .film video { clip-path: inset(0 100% 0 0); transition: clip-path 900ms cubic-bezier(0.22, 1, 0.36, 1); }
-.js .how .film.seen video { clip-path: inset(0); }
+.js .how .film .stage { clip-path: inset(0 100% 0 0); transition: clip-path 900ms cubic-bezier(0.22, 1, 0.36, 1); }
+.js .how .film.seen .stage { clip-path: inset(-8px); } /* wide enough to keep the focus ring */
 
 /* Why */
 .why { margin-top: clamp(64px, 9vw, 144px); padding: clamp(64px, 9vw, 144px) var(--m); background: var(--gold); }
@@ -187,7 +224,11 @@ h1 { font-weight: 300; font-size: clamp(2rem, 3.9vw, 3.75rem); line-height: 1.02
   .game { padding: 12px 0 0; }
   .parts > div { grid-template-columns: minmax(0, 1fr); }
   .copy { width: 100%; }
-  .play { position: static; min-height: 48px; margin-top: 10px; } /* a phone's film is too small to carry it */
+  .big { gap: 8px; min-width: 44px; min-height: 44px; padding: 0 18px 0 14px; font-size: 0.9375rem; }
+  .big svg { width: 14px; height: 14px; }
+  .ring { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+  .bar { left: 8px; right: 8px; bottom: 8px; height: 40px; padding: 0 4px; }
+  .seek { margin: 0 4px; }
   .steps li { grid-template-columns: 52px minmax(0, 1fr); column-gap: 14px; }
   .num { width: 52px; height: 52px; font-size: 1.5rem; }
   .num svg { width: 60px; height: 60px; }
@@ -196,8 +237,9 @@ h1 { font-weight: 300; font-size: clamp(2rem, 3.9vw, 3.75rem); line-height: 1.02
   html { scroll-behavior: auto; }
   .js .wordmark { animation: none; }
   .js .stroke { stroke-dashoffset: 0; transition: none; }
-  .js .how .film video { clip-path: none; transition: none; }
-  .tile, .copy, .play, .pill, .go, .said { transition: none; }
+  .js .how .film .stage { clip-path: none; transition: none; }
+  .tile, .copy, .pill, .go, .said, .player *, .player ::-webkit-slider-thumb { transition: none; }
   .tile:hover, .tile:focus-visible, .tile[aria-pressed="true"] { scale: 1; }
-  .copy:active, .play:active { transform: none; }
+  .copy:active { transform: none; }
+  .big:active, .bar button:active { scale: 1; }
 }

@@ -10,6 +10,7 @@ import path from "node:path";
 import { createMcpHandler as serveMcp, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { packageRoot } from "../paths.ts";
+import { MAX_LINK, packRequest } from "../player/share.ts";
 import { preparePreview } from "./prepare.ts";
 import { audioLinkProblem, relayLink } from "./relay.ts";
 
@@ -22,6 +23,8 @@ const embeddedVersion = typeof DRAWCAST_VERSION === "undefined" ? undefined : DR
 export interface McpOptions {
   /** Where the player's files (`dist/player`) are served, ending in "/". The chat page loads them from there. */
   playerBase: string;
+  /** Trusted origin for exported links. Defaults to the player origin. */
+  exportOrigin?: string;
   /** The folder with the MCP guide files. Defaults to the repository's docs. */
   docsDir?: string;
   /** Defaults to the version in package.json. */
@@ -55,6 +58,10 @@ const SCRIPT = z.union([
   // a model sometimes sends the script as a JSON string
   z.string(),
 ]).describe('A Drawcast script: {"drawcast": 1, "title": "...", "steps": [{"say": "...", "do": [...]}]}. Read the guide for the format.');
+
+const OUTPUT = z.enum(["player", "link", "both"]).optional().describe(
+  "Omit or use player for a chat player. Use link when the user only wants an MP4 export link, or both when they also want the chat player.",
+);
 
 const NARRATION = z.array(z.looseObject({ step: z.number(), audio: z.string() })).optional().describe(
   'Recorded narration, if the user wants a real voice: [{"step": 1, "audio": "https://..."}], one entry for each step that has "say", ' +
@@ -226,6 +233,8 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
   const origin = new URL(base).origin;
   const page = playerPage(base);
   const relay = options.audioRelay ?? new URL("/audio", origin).href;
+  const exportPage = new URL("/export", options.exportOrigin ?? origin);
+  const exportRelay = options.audioRelay ?? new URL("/audio", exportPage).href;
   const docsDir = options.docsDir ?? path.join(packageRoot, "docs");
   const version = options.version ?? embeddedVersion ?? JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8")).version;
   const docs = new Map<string, Promise<string>>();
@@ -264,34 +273,57 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     }).join("\n\n");
   }
 
-  async function show(input: unknown, narration?: { step: number; audio: string }[], speed?: number) {
+  async function show(input: unknown, narration: { step: number; audio: string }[] | undefined, output: z.infer<typeof OUTPUT> = "player", speed?: number) {
+    const failure = (message: string) => ({
+      ...text(message, true),
+      // Hosts may still mount the statically bound widget for a link-only call.
+      ...(output === "link" && { _meta: { drawcastExport: { message } } }),
+    });
     let script = input;
     if (typeof script === "string") {
       try {
         script = JSON.parse(script);
       } catch (e) {
-        return text(`"script" is not valid JSON: ${(e as Error).message}`, true);
+        return failure(`"script" is not valid JSON: ${(e as Error).message}`);
       }
     }
     const { report, request } = await preparePreview(script);
     const warnings = report.warnings.map((w) => `warning  ${w}`);
     if (!request) {
       const lines = [...report.errors.map((e) => `error    ${e}`), ...warnings];
-      return text(`The script has ${report.errors.length} error(s). Fix them and call show_drawcast again.\n${lines.join("\n")}`, true);
+      return failure(`The script has ${report.errors.length} error(s). Fix them and call show_drawcast again.\n${lines.join("\n")}`);
     }
     const steps = request.script.steps.length;
     let voiced = "";
     if (narration?.length) {
-      const { errors, voice } = narrationLinks(narration, request.script.steps, relay);
-      if (errors.length) return text(`The narration has ${errors.length} error(s). Fix them and call show_drawcast again.\n${errors.map((e) => `error    ${e}`).join("\n")}`, true);
+      const { errors, voice } = narrationLinks(narration, request.script.steps, output === "player" ? relay : exportRelay);
+      if (errors.length) return failure(`The narration has ${errors.length} error(s). Fix them and call show_drawcast again.\n${errors.map((e) => `error    ${e}`).join("\n")}`);
       Object.assign(request, { voice });
       voiced = " The viewer hears the recorded narration when they turn sound on. If a recording can't be fetched (links expire), the browser's voice reads it instead.";
     }
     if (speed !== undefined) Object.assign(request, { speed });
-    return { ...text([`Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).${voiced}`, ...warnings].join("\n")), _meta: { drawcast: request } };
+    const playing = `Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).${voiced}`;
+    const player = { drawcast: request };
+    if (output === "player") return { ...text([playing, ...warnings].join("\n")), _meta: player };
+
+    const url = new URL(exportPage);
+    url.hash = await packRequest(request);
+    const exportUrl = url.href;
+    if (exportUrl.length > MAX_LINK) {
+      const message = "The MP4 export link is too long. Shorten the script or simplify large inline images, then try again.";
+      if (output === "link") return failure(message);
+      return { ...text([playing, message, ...warnings].join("\n")), _meta: player };
+    }
+    const exportText = `Open this MP4 export link to generate the video in your browser:\n${exportUrl}`;
+    const lines = output === "both" ? [playing, exportText, ...warnings] : [exportText, ...warnings];
+    return {
+      ...text(lines.join("\n")),
+      structuredContent: { exportUrl },
+      _meta: output === "both" ? player : { drawcastExport: { exportUrl } },
+    };
   }
 
-  const csp = { connectDomains: [origin], resourceDomains: [origin] };
+  const csp = { connectDomains: [...new Set([origin, new URL(exportRelay).origin])], resourceDomains: [origin] };
 
   /** One server per request: the SDK serves each exchange with a fresh instance. */
   function server(): McpServer {
@@ -323,8 +355,8 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     });
     s.registerTool("show_drawcast", {
       title: "Show a whiteboard animation",
-      description: "Check a Drawcast script and play it in the chat as an animated whiteboard: the diagram is drawn step by step with each step's sentences as captions, and optionally with recorded narration from a text-to-speech tool. Use it to explain how something works. Read the guide first.",
-      inputSchema: z.object({ script: SCRIPT, narration: NARRATION, speed: SPEED }),
+      description: "Check a Drawcast script and play it in the chat as an animated whiteboard: the diagram is drawn step by step with each step's sentences as captions, and optionally with recorded narration from a text-to-speech tool. Use it to explain how something works. When asked for an MP4 export link, use output link for just the link or both for the player and link. Give the user the complete returned exportUrl to generate the MP4 in their browser. Read the guide first.",
+      inputSchema: z.object({ script: SCRIPT, narration: NARRATION, output: OUTPUT, speed: SPEED }),
       annotations: { title: "Show a whiteboard animation", readOnlyHint: true, openWorldHint: false },
       _meta: {
         ui: { resourceUri: APP_URI },
@@ -333,12 +365,12 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
         "openai/toolInvocation/invoking": "Drawing the whiteboard…",
         "openai/toolInvocation/invoked": "Whiteboard ready",
       },
-    }, ({ script, narration, speed }) => show(script, narration, speed));
+    }, ({ script, narration, output, speed }) => show(script, narration, output, speed));
     const appMeta = { ui: { csp, prefersBorder: false } };
     s.registerResource("drawcast-player", APP_URI, { title: "Drawcast player", mimeType: APP_MIME, _meta: appMeta }, () => ({
       contents: [{ uri: APP_URI, mimeType: APP_MIME, text: page, _meta: appMeta }],
     }));
-    const chatgptMeta = { "openai/widgetCSP": { connect_domains: [origin], resource_domains: [origin] }, "openai/widgetPrefersBorder": false };
+    const chatgptMeta = { "openai/widgetCSP": { connect_domains: csp.connectDomains, resource_domains: csp.resourceDomains }, "openai/widgetPrefersBorder": false };
     s.registerResource("drawcast-player-chatgpt", CHATGPT_URI, { title: "Drawcast player (ChatGPT)", mimeType: CHATGPT_MIME, _meta: chatgptMeta }, () => ({
       contents: [{ uri: CHATGPT_URI, mimeType: CHATGPT_MIME, text: page, _meta: chatgptMeta }],
     }));
