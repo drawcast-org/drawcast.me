@@ -147,16 +147,16 @@ Attach arrows to the relevant stages. Use motion to show what passes along the a
       {"at":"type","add":{"id":"title","type":"text","x":80,"y":50,"text":"example.com  ->  ?","fontSize":40}}
     ]},
     {"say":"Your browser only knows a name. To reach the site, it needs a number: an IP address.", "do": [
-      {"at":"browser","add":{"id":"browser","type":"rectangle","x":100,"y":240,"width":220,"height":110,"label":"Browser","backgroundColor":"#a5d8ff"}},
-      {"at":"site","add":{"id":"site","type":"rectangle","x":960,"y":240,"width":220,"height":110,"label":"example.com\n93.184.216.34","backgroundColor":"#b2f2bb"}},
+      {"at":"browser","add":{"id":"browser","type":"rectangle","x":100,"y":240,"width":220,"height":110,"label":"Browser","fontSize":32,"backgroundColor":"#a5d8ff"}},
+      {"at":"site","add":{"id":"site","type":"rectangle","x":930,"y":230,"width":260,"height":130,"label":"example.com\n93.184.216.34","fontSize":26,"backgroundColor":"#b2f2bb"}},
       {"at":"number","point":"site"}
     ]},
     {"say":"So it asks a resolver, which is a bit like a phone book for the internet.", "do": [
-      {"at":"resolver","add":{"id":"resolver","type":"ellipse","x":530,"y":430,"width":220,"height":120,"label":"DNS resolver","backgroundColor":"#ffec99"}},
-      {"at":"phone book","add":{"id":"ask","type":"arrow","from":"browser","to":"resolver","label":"example.com?"}}
+      {"at":"resolver","add":{"id":"resolver","type":"ellipse","x":530,"y":430,"width":220,"height":120,"label":"DNS resolver","fontSize":28,"backgroundColor":"#ffec99"}},
+      {"at":"phone book","add":{"id":"ask","type":"arrow","from":"browser","to":"resolver","label":"example.com?","fontSize":24}}
     ]},
     {"say":"The resolver answers with the address, and only then can the browser connect to the site itself.", "do": [
-      {"at":"answers","add":{"id":"answer","type":"arrow","from":"resolver","to":"browser","via":[[330,520]],"rounded":true,"label":"93.184.216.34","strokeColor":"#e03131"}},
+      {"at":"answers","add":{"id":"answer","type":"arrow","from":"resolver","to":"browser","via":[[330,520]],"rounded":true,"label":"93.184.216.34","fontSize":24,"strokeColor":"#e03131"}},
       {"at":"connect","add":{"id":"connect","type":"arrow","from":"browser","to":"site","strokeWidth":4,"strokeColor":"#2f9e44"}},
       {"update":{"id":"site","backgroundColor":"#69db7c"}}
     ]},
@@ -277,8 +277,8 @@ Keep the same scene in place while its state changes. Use relative anchors for m
   "steps": [
     {"say":"一百万个排好序的数字里，找到其中一个，最多要看几次？","pause":1, "do": [
       {"at":"排好序","add":{"id":"row","type":"rectangle","x":140,"y":250,"width":1000,"height":80,"backgroundColor":"#e9ecef"}},
-      {"add":{"id":"lo","type":"text","x":140,"y":345,"text":"1"}},
-      {"add":{"id":"hi","type":"text","x":1040,"y":345,"text":"1,000,000"}},
+      {"add":{"id":"lo","type":"text","x":140,"y":345,"text":"1","fontSize":28}},
+      {"add":{"id":"hi","type":"text","x":1000,"y":345,"text":"1,000,000","fontSize":28}},
       {"at":"几次","add":{"id":"q","type":"text","x":560,"y":110,"text":"最多几次？","fontSize":36}}
     ]},
     {"say":"答案是二十次。秘诀就是每次都看正中间。", "do": [

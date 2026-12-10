@@ -11,9 +11,9 @@ estimate of how long they take to say.
     {
       "say": "Take a client and a server. Every page load begins with a request from one to the other.",
       "do": [
-        { "at": "client", "add": { "id": "client", "type": "rectangle", "x": 140, "y": 280, "width": 220, "height": 110, "label": "Client" } },
-        { "at": "server", "add": { "id": "server", "type": "rectangle", "x": 900, "y": 280, "width": 220, "height": 110, "label": "Server" } },
-        { "at": "request", "add": { "id": "request", "type": "arrow", "from": "client", "to": "server", "label": "GET /" } }
+        { "at": "client", "add": { "id": "client", "type": "rectangle", "x": 140, "y": 280, "width": 220, "height": 110, "label": "Client", "fontSize": 32 } },
+        { "at": "server", "add": { "id": "server", "type": "rectangle", "x": 900, "y": 280, "width": 220, "height": 110, "label": "Server", "fontSize": 32 } },
+        { "at": "request", "add": { "id": "request", "type": "arrow", "from": "client", "to": "server", "label": "GET /", "fontSize": 28 } }
       ]
     }
   ]
@@ -256,8 +256,8 @@ start with a neutral 100% slice and build the colored slices on top:
 ```json
 {"drawcast":1,"steps":[{"say":"The circle shows the whole team. Sales make up three quarters. Support accounts for one quarter.","do":[
   {"at":"circle","enter":"none","add":{"id":"whole","type":"slice","center":[540,320],"radius":205,"share":100,"color":"gray"}},
-  {"at":"Sales","add":{"id":"sales","type":"slice","after":"whole","share":75,"color":"blue","label":"Sales\n75%"}},
-  {"at":"Support","add":{"id":"support","type":"slice","after":"sales","share":25,"color":"teal","label":"Support\n25%"}}
+  {"at":"Sales","add":{"id":"sales","type":"slice","after":"whole","share":75,"color":"blue","label":"Sales\n75%","fontSize":32}},
+  {"at":"Support","add":{"id":"support","type":"slice","after":"sales","share":25,"color":"teal","label":"Support\n25%","fontSize":32}}
 ]}]}
 ```
 
@@ -487,9 +487,9 @@ drawn in green, and the old call is dimmed:
       "say": "This change takes welcome emails off the signup request, so signing up no longer waits for the mailer.",
       "do": [
         { "enter": "none", "add": [
-          { "id": "signup", "type": "rectangle", "x": 100, "y": 150, "width": 220, "height": 90, "label": "signup()", "fontFamily": "code", "color": "gray" },
-          { "id": "mailer", "type": "rectangle", "x": 960, "y": 150, "width": 220, "height": 90, "label": "Mailer", "fontFamily": "code", "color": "gray" },
-          { "id": "call", "type": "arrow", "from": "signup", "to": "mailer", "label": "send_welcome()", "fontFamily": "code" }
+          { "id": "signup", "type": "rectangle", "x": 100, "y": 150, "width": 220, "height": 90, "label": "signup()", "fontFamily": "code", "fontSize": 28, "color": "gray" },
+          { "id": "mailer", "type": "rectangle", "x": 960, "y": 150, "width": 220, "height": 90, "label": "Mailer", "fontFamily": "code", "fontSize": 28, "color": "gray" },
+          { "id": "call", "type": "arrow", "from": "signup", "to": "mailer", "label": "send_welcome()", "fontFamily": "code", "fontSize": 24 }
         ] },
         { "at": "waits", "send": "call" }
       ]
@@ -497,10 +497,10 @@ drawn in green, and the old call is dimmed:
     {
       "say": "Now signup puts a job on the email queue and returns. A worker takes the job and calls the mailer.",
       "do": [
-        { "at": "puts a job", "add": { "id": "queue", "type": "rectangle", "x": 420, "y": 360, "width": 220, "height": 90, "label": "email_jobs", "fontFamily": "code", "color": "green" } },
+        { "at": "puts a job", "add": { "id": "queue", "type": "rectangle", "x": 420, "y": 360, "width": 220, "height": 90, "label": "email_jobs", "fontFamily": "code", "fontSize": 28, "color": "green" } },
         { "add": { "id": "enqueue", "type": "arrow", "from": "signup", "to": "queue", "strokeColor": "#2f9e44" } },
         { "at": "returns", "update": { "id": "call", "strokeStyle": "dashed", "opacity": 30 } },
-        { "at": "A worker", "add": { "id": "worker", "type": "rectangle", "x": 740, "y": 360, "width": 220, "height": 90, "label": "EmailWorker", "fontFamily": "code", "color": "green" } },
+        { "at": "A worker", "add": { "id": "worker", "type": "rectangle", "x": 740, "y": 360, "width": 220, "height": 90, "label": "EmailWorker", "fontFamily": "code", "fontSize": 28, "color": "green" } },
         { "add": [
           { "id": "take", "type": "arrow", "from": "queue", "to": "worker", "strokeColor": "#2f9e44" },
           { "id": "deliver", "type": "arrow", "from": "worker", "to": "mailer", "strokeColor": "#2f9e44" }
@@ -512,7 +512,7 @@ drawn in green, and the old call is dimmed:
       "say": "To review: if the mailer is down, the worker retries three times, then raises an alert.",
       "do": [
         { "at": "retries", "pulse": "worker" },
-        { "add": { "id": "risk", "type": "text", "x": 740, "y": 475, "text": "3 retries, then alert", "fontSize": 22, "strokeColor": "#e03131" } }
+        { "add": { "id": "risk", "type": "text", "x": 740, "y": 475, "text": "3 retries, then alert", "fontSize": 26, "strokeColor": "#e03131" } }
       ],
       "pause": 1
     }
