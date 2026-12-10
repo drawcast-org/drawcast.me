@@ -370,6 +370,8 @@ needs layout: a fraction, limits on a sum, a root over an expression, a matrix.
   wide; a line is about 20 tall, and 40 to 55 with a fraction or a sum in it. The check measures the
   real thing, so its warnings about a formula are exact.
 - Text is for names, values and short phrases. The narration is in the captions already.
+- The chat draws the board small. Use `fontSize` 28 or more for labels and 40 or more for titles,
+  and when a picture runs out of room, continue in a new scene with `camera` rather than shrinking it.
 
 ## Practice
 
@@ -389,8 +391,9 @@ Answer these before writing a step. The rest of the script follows from them.
 
 ### One picture for the question
 
-Choose the picture by the question the animation answers. Build that one picture up rather than
-replacing it, so the viewer keeps their place.
+Choose the picture by the question each scene answers. Within a scene, build the picture up rather
+than replacing it, so the viewer keeps their place. When the question changes, start a new scene
+(see Composition) instead of adding to a full one.
 
 | Question | Picture | In Drawcast |
 | --- | --- | --- |
@@ -420,9 +423,16 @@ The `structures` topic links sample questions to complete scripts for these patt
 
 ### Composition
 
-A second question gets a second picture beside the first, reached with `camera`. Use `camera` `fit`
-to look closely at a detail instead of shrinking everything. Keep a scene to a handful of elements,
-with large type (`fontSize` 28 to 40) for a title or the key number.
+Plan the video as scenes, like slides: one idea each, usually 3 to 6. A second question gets a
+second picture beside the first: place its elements at `x` + 1400 (or `y` + 800) and move there with
+`{"camera": {"x": 1400, "y": 0, "width": 1280}}` on the word that starts it. Use `camera` `fit` to look
+closely at a detail instead of shrinking everything. Keep a scene to about 6 shapes and 12 words of
+canvas text, centred above the captions, with `fontSize` 28 to 36 for labels, 40 to 48 for a scene
+title and 64 or more for a key number. The chat draws the board about 700 px wide, so the default
+size 20 reads small. Don't copy the last scene with new labels: while the story is about the same
+parts, keep them and change them (`update`, dim with `opacity`, `remove`), and start a new scene for
+a new kind of picture. Spread a scene over the area above the captions, not just its top half. End on
+a takeaway scene.
 
 ### Say it as you draw it
 

@@ -10,22 +10,62 @@
 - Draw each thing as it is said. Tie each sentence to a visible change, with its `at` cue on the word that names it.
 - Signal one thing at a time: `point` for this one, `pulse` for this changed, `send` for this travels.
 - Cut what this viewer does not need. Canvas text is for names and values, and the captions carry the sentences.
-- End on the whole picture and restate the point.
+
+**Scenes, like slides.** The chat shows the whiteboard small, often 700 px wide, so one crowded picture is unreadable. Plan the video as a sequence of scenes before writing steps:
+
+- One idea per scene, usually 3 to 6 scenes. Each scene answers one question and is built up over one to three steps.
+- A scene holds at most about 6 shapes and 12 words of canvas text. When the next idea would add more, start a new scene instead of squeezing it in.
+- Don't copy the last scene with new labels. While the story is about the same parts, keep them on screen and change them: `update` a label or colour, dim (`opacity`) or `remove` what is done, add the one new thing. Start a new scene for a new kind of picture: a chart after a diagram, a close-up of one part, the takeaway.
+- Start a new scene beside the last one and move the view there: put its elements at `x` + 1400 (or `y` + 800) and add `{"camera": {"x": 1400, "y": 0, "width": 1280}}` on the word that starts it. Nothing needs to be removed, and the viewer sees a clean board. To come back to an earlier picture, move the camera back.
+- Make it large and calm: `fontSize` 28 to 36 for labels, 40 to 48 for a scene's title, 64 or more for a key number. Arrow labels need `fontSize` 24 or more too, and a shape must be wide enough for its label on one line. Use few, large shapes (about 240 by 120 or larger, at least 60 apart) and spread the group over the whole area above the captions, from about y 80 to y 600, not just its top half. Give each kind of thing one `color` and keep it.
+- Draw the idea, not only its name. Show what happens to things: a message turning into noise, a bar shrinking, a key handed over. Where a familiar object makes it concrete (a lock, a key, a document, a person), draw it as a small inline SVG `image` (see `elements`) rather than a box with its name.
+- End on a takeaway scene: the answer in a few large words, or the whole picture with the key element highlighted.
 
 The `practice` topic applies these rules to concepts, code changes, architectures, algorithms, derivations and data.
+
+Three kinds of scene: a diagram that changes as the story goes, a chart, the takeaway.
 
 ```json
 {
   "drawcast": 1,
+  "title": "Why a cache makes pages fast",
   "steps": [
-    {"say": "A sender prepares a message for the receiver.", "do": [
-      {"at": "sender", "add": {"id": "a", "type": "rectangle", "x": 170, "y": 255, "width": 220, "height": 100, "label": "Sender", "color": "blue"}},
-      {"at": "receiver", "add": {"id": "b", "type": "rectangle", "x": 890, "y": 255, "width": 220, "height": 100, "label": "Receiver", "color": "teal"}}
+    {"say": "Without a cache, every page load asks the database.", "do": [
+      {"at": "without", "add": {"id": "title", "type": "text", "x": 640, "y": 90, "text": "Every page asks the database", "textAlign": "center", "fontSize": 44}},
+      {"at": "page load", "add": {"id": "app", "type": "rectangle", "x": 140, "y": 250, "width": 280, "height": 150, "label": "App", "color": "blue", "fontSize": 36}},
+      {"at": "database", "add": {"id": "db", "type": "rectangle", "x": 860, "y": 250, "width": 280, "height": 150, "label": "Database", "color": "gray", "fontSize": 36}},
+      {"add": {"id": "slow", "type": "arrow", "from": "app", "to": "db", "label": "200 ms", "fontSize": 28}}
     ]},
-    {"say": "The link carries the message across.", "do": [
-      {"at": "link", "add": {"id": "link", "type": "arrow", "from": "a", "to": "b"}},
-      {"at": "across", "send": "link"}
-    ]}
+    {"say": "That round trip takes two hundred milliseconds, every time.", "do": [
+      {"at": "round trip", "send": "slow"},
+      {"at": "every time", "send": "slow"}
+    ]},
+    {"say": "A cache keeps recent answers in memory, right beside the app.", "do": [
+      {"at": "cache", "duration": 0.4, "update": [{"id": "title", "text": "Ask the cache first"}, {"id": "slow", "opacity": 25}]},
+      {"at": "memory", "add": {"id": "cache", "type": "rectangle", "x": 660, "y": 440, "width": 280, "height": 130, "label": "Cache", "color": "green", "fontSize": 36}},
+      {"add": {"id": "fast", "type": "arrow", "from": "app", "to": "cache", "label": "5 ms", "fontSize": 28, "color": "green"}}
+    ]},
+    {"say": "Now most answers come back in five milliseconds.", "do": [
+      {"at": "come back", "send": {"along": "fast", "color": "green"}},
+      {"at": "five", "pulse": "cache"}
+    ]},
+    {"say": "Side by side, the difference is hard to miss.", "do": [
+      {"at": "side by side", "camera": {"x": 1400, "y": 0, "width": 1280}},
+      {"add": [
+        {"id": "base", "type": "line", "points": [[1640, 500], [2440, 500]], "roughness": 0},
+        {"id": "n1", "type": "text", "x": 1840, "y": 520, "text": "No cache", "textAlign": "center", "fontSize": 32},
+        {"id": "n2", "type": "text", "x": 2240, "y": 520, "text": "Cache", "textAlign": "center", "fontSize": 32}
+      ], "enter": "none"},
+      {"at": "difference", "add": {"id": "bar1", "type": "rectangle", "x": 1760, "y": 100, "width": 160, "height": 400, "color": "gray", "rounded": false}},
+      {"add": {"id": "v1", "type": "text", "x": 1980, "y": 270, "text": "200 ms", "fontSize": 36}},
+      {"add": {"id": "bar2", "type": "rectangle", "x": 2160, "y": 490, "width": 160, "height": 10, "color": "green", "rounded": false}},
+      {"add": {"id": "v2", "type": "text", "x": 2240, "y": 430, "text": "5 ms", "textAlign": "center", "fontSize": 36, "color": "green"}}
+    ]},
+    {"say": "So the same page loads about forty times faster.", "do": [
+      {"at": "same page", "camera": {"x": 2800, "y": 0, "width": 1280}},
+      {"at": "forty", "add": {"id": "big", "type": "text", "x": 3440, "y": 200, "text": "40× faster", "textAlign": "center", "fontSize": 96, "color": "green"}},
+      {"add": {"id": "sub", "type": "text", "x": 3440, "y": 370, "text": "keep hot answers close", "textAlign": "center", "fontSize": 40}}
+    ], "pause": 1}
   ]
 }
 ```
