@@ -1,5 +1,5 @@
 /**
- * How the chat player hands a script to the page that saves it as a video (src/player/export.ts). The player's
+ * How the chat player hands a script to the watch or export page. The player's
  * request travels in the fragment of the link (after `#`), which browsers never send to a server, so the script
  * goes from the chat to the new tab without passing through drawcast.me.
  */
@@ -10,6 +10,9 @@ export type LiveRequest = PrepareRequest & { voice?: (string | null)[]; speed?: 
 
 /** Where the page that saves a video is served, relative to the player's own folder (`/player/`). */
 export const EXPORT_PAGE = "../export";
+
+/** Where a shared whiteboard can be played outside the chat. */
+export const WATCH_PAGE = "../watch";
 
 /** Browsers take links of about 2 MB; a script with large inline images can be longer than that. */
 export const MAX_LINK = 1_900_000;

@@ -12,6 +12,7 @@ import { drawHeading, headingBackground, scriptHeading } from "./heading.ts";
 import { CAPTION_FONT, type PlayerApi } from "./main.ts";
 import { estimateNarration, fitStep } from "./timing.ts";
 import { unpackRequest, videoFileName, type LiveRequest } from "./share.ts";
+import { bindShareButton } from "./share-button.ts";
 import { fetchRecordings, layTrack } from "./voice.ts";
 import type { StepAudio } from "../shared/types.ts";
 
@@ -267,6 +268,8 @@ async function main() {
   }
   const title = scriptHeading(request.script);
   if (title) $("title").textContent = title;
+  bindShareButton(document, () => location.href)(request);
+  $("share").hidden = false;
   const controller = new AbortController();
   let active = true;
   let objectUrl: string | undefined;
