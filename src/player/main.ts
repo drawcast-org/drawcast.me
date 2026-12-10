@@ -257,6 +257,37 @@ function drawCaption(g: CanvasRenderingContext2D, text: string) {
   g.restore();
 }
 
+/** What the end of every played or saved video says, for how long: the last seconds, or a third of a short video. */
+const MADE_BY = "Video made by drawcast.me";
+const MADE_BY_SECONDS = 3;
+
+function madeByShown(t: number): boolean {
+  const end = line.schedule.duration;
+  return end > 0 && t >= end - Math.min(MADE_BY_SECONDS, end / 3);
+}
+
+/** The credit in a corner: the bottom right, or the top right when a caption is drawn along the bottom. */
+function drawMadeBy(g: CanvasRenderingContext2D, top: boolean) {
+  const { width: W, height: H } = g.canvas;
+  const size = Math.round(H / 34);
+  const margin = Math.round(H / 30);
+  g.save();
+  g.font = `700 ${size}px ${CAPTION_FONT}`;
+  g.textBaseline = "middle";
+  const padX = size * 0.85;
+  const boxW = g.measureText(MADE_BY).width + padX * 2;
+  const boxH = Math.round(size * 1.9);
+  const x = W - margin - boxW;
+  const y = top ? margin : H - margin - boxH;
+  g.fillStyle = "rgba(20, 20, 24, 0.8)";
+  g.beginPath();
+  g.roundRect(x, y, boxW, boxH, boxH / 2);
+  g.fill();
+  g.fillStyle = "#ffffff";
+  g.fillText(MADE_BY, x + padX, y + boxH / 2);
+  g.restore();
+}
+
 /**
  * Paints the frame at time `t` on a surface. False when the surface shows that very picture already.
  * `bare` leaves the pointer and the caption out, which is how a cover shows the canvas. With `upTo`, only
@@ -273,7 +304,9 @@ async function paint(s: Surface, t: number, bare = false, upTo?: number, caption
     f.view.w === before.view.w && f.view.h === before.view.h &&
     f.elements.length === before.elements.length &&
     f.elements.every((el, i) => el === before.elements[i] || JSON.stringify(el) === JSON.stringify(before.elements[i]));
-  const overlay = JSON.stringify([f.pointers, f.caption]);
+  // the credit is on the end of what is played or saved, never on a still of one step
+  const madeBy = !bare && upTo === undefined && madeByShown(t);
+  const overlay = JSON.stringify([f.pointers, f.caption, madeBy]);
   if (unchanged && overlay === s.frameKey) return false;
   if (!unchanged) {
     // nothing is remembered until the new board is there, in case drawing it fails
@@ -284,6 +317,7 @@ async function paint(s: Surface, t: number, bare = false, upTo?: number, caption
   g.drawImage(s.board!, 0, 0);
   for (const p of f.pointers) drawPointer(g, p, f.view);
   if (f.caption) drawCaption(g, f.caption);
+  if (madeBy) drawMadeBy(g, !!f.caption);
   s.scene = { elements: f.elements, view: f.view };
   s.frameKey = overlay;
   return true;
