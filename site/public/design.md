@@ -9,7 +9,7 @@ The home page is a precise, quiet page around loose, hand-drawn films. The films
 
 It has six parts, in this order:
 
-1. **The top.** The logo's stripes link to the page in the current language. Then Game, GitHub and Privacy, and the language switch: English at `/`, Chinese at `/zh`. Under them, the word `drawcast` runs from one edge of the window to the other. Then the heading, three sentences, the button and the address, with an arrow drawn from the wordmark down to the first film.
+1. **The top.** The logo links to the page in the current language. Then Game, GitHub and Privacy, and the language switch: English at `/`, Chinese at `/zh`. Under them, the word `drawcast` runs from one edge of the window to the other. Then the heading, three sentences, the button and the address, with an arrow drawn from the wordmark down to the first film.
 2. **Start**, on sand. Three numbered steps: copy the address, add it as a connector, ask for a drawing.
 3. **How**, at `#how`. One step of a real script, the three parts (the model writes, Drawcast checks, your browser draws), and the second film.
 4. **Why**, on gold. One sentence, the reason, and the one number from the research.
@@ -46,10 +46,10 @@ At `/game`, visitors rank videos that different AI models made about the same to
 | Horn | `oklch(20% 0.028 282)` | Text, outlines, and the chosen video and language |
 | Pale lavender | `oklch(93% 0.012 292)` | The other video or language when the pointer is over it |
 | Fur | `oklch(97% 0.009 292)` | Text on horn |
-| Gold | `oklch(86% 0.165 88)` | The main buttons, the stripes in the logo, the Why part, the wordmark at the end, the marked word in the script, focus on horn, and progress, playing and the winner in the game |
+| Gold | `oklch(86% 0.165 88)` | The main buttons, the Why part, the wordmark at the end, the marked word in the script, focus on horn, and progress, playing and the winner in the game |
 | Sand | `oklch(80% 0.06 75)` | The Start part of the home page |
 
-The logo is three gold stripes with a thin horn outline, next to `drawcast` in Sansita 800. On the home page the stripes stand alone at the top, since the wordmark is right below them. The stripes come from the markings on the maker's character. On the home page, statements are Onest 300, text is Onest 400, and captions, the address and the script use the device's monospace font. The game and the other pages use Onest 600. Chinese uses the device's own font. Buttons on the home page are pills with a 2px outline. On the other pages corners are 12px and outlines are 2px. The favicon is a gold V on azure, from the same markings. Never draw the character.
+The logo is the Ribbon, the same mark as the Drawcast app: one white stroke with a yellow pen tip on an azure tile, next to `drawcast` in Sansita 800. On the home page the mark stands alone at the top, since the wordmark is right below it. On the home page, statements are Onest 300, text is Onest 400, and captions, the address and the script use the device's monospace font. The game and the other pages use Onest 600. Chinese uses the device's own font. Buttons on the home page are pills with a 2px outline. On the other pages corners are 12px and outlines are 2px. The favicon is the same Ribbon tile. Never draw the character.
 
 ## Behaviour
 
