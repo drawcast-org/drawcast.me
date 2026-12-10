@@ -2,10 +2,13 @@
  * The player as an app inside a chat (MCP Apps, or ChatGPT's Apps SDK). The MCP server checks the script and
  * sends what `prepare` needs in the tool result's `_meta.drawcast`; this page plays it on a canvas with the
  * narration as captions. When the result brings recordings (`voice`, one link per step, from a text-to-speech tool
- * by way of the relay in src/mcp/relay.ts), each step lasts as long as its recording and sound on plays them
- * through a pitch-preserving `<audio>` element so playback speed changes keep voices natural and frame-locked.
- * Otherwise each sentence is timed by estimate; with sound on, the browser's own speech synthesis reads each
- * sentence as it starts, and the picture waits at a sentence's end until the voice has finished it.
+ * by way of the relay in src/mcp/relay.ts), each step lasts as long as its recording and plays it through a
+ * pitch-preserving `<audio>` element, so playback speed changes keep voices natural and frame-locked.
+ * Otherwise each sentence is timed by estimate, the browser's own speech synthesis reads each sentence as it
+ * starts, and the picture waits at a sentence's end until the voice has finished it.
+ * The sound is always on: there is no mute. A video never starts muted. Where the browser lets the frame make sound
+ * before anyone has clicked it, the video starts by itself; where it does not, as in most chats, the video waits on
+ * its first frame behind one "Play, with sound" button.
  * The download button opens drawcast.me/export in a new tab with the script in the link, and that page saves it as
  * an MP4 (src/player/export.ts): a chat's frame is not allowed to save files itself.
  */
@@ -46,7 +49,6 @@ root.innerHTML = `
     <span class="dc-time">0:00 / 0:00</span>
     <button class="dc-speed" type="button" data-speed="1" aria-label="Playback speed: 1×" title="Playback speed ([ and ])">1×</button>
     <button class="dc-transcript-toggle" type="button" aria-expanded="false" aria-controls="dc-transcript" aria-label="Show transcript" title="Transcript (T)"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h7"/></svg></button>
-    <button class="dc-sound" type="button" aria-label="Turn sound on" title="Read the narration aloud (M)">🔇</button>
     <button class="dc-download" type="button" aria-label="Download as a video" title="Save as an MP4 video, made in a new tab">⬇</button>
   </div>
   <p class="dc-note" role="status" hidden></p>
@@ -86,7 +88,6 @@ const seek = root.querySelector<HTMLInputElement>(".dc-seek")!;
 const time = root.querySelector<HTMLSpanElement>(".dc-time")!;
 const speedButton = root.querySelector<HTMLButtonElement>(".dc-speed")!;
 const transcriptToggle = root.querySelector<HTMLButtonElement>(".dc-transcript-toggle")!;
-const soundButton = root.querySelector<HTMLButtonElement>(".dc-sound")!;
 const downloadButton = root.querySelector<HTMLButtonElement>(".dc-download")!;
 const note = root.querySelector<HTMLParagraphElement>(".dc-note")!;
 const transcriptPanel = root.querySelector<HTMLElement>(".dc-transcript")!;
@@ -95,6 +96,12 @@ const transcriptCount = root.querySelector<HTMLSpanElement>(".dc-transcript-coun
 const transcriptFollow = root.querySelector<HTMLButtonElement>(".dc-transcript-follow")!;
 const transcriptList = root.querySelector<HTMLDivElement>(".dc-transcript-list")!;
 const transcriptEmpty = root.querySelector<HTMLParagraphElement>(".dc-transcript-empty")!;
+/** Over the first frame, while the browser will not let the video start with sound by itself. */
+const startButton = document.createElement("button");
+startButton.className = "dc-start";
+startButton.type = "button";
+startButton.textContent = "▶ Play, with sound";
+startButton.hidden = true;
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -175,7 +182,6 @@ async function paintAt(t: number) {
 const synth: SpeechSynthesis | null = "speechSynthesis" in window ? window.speechSynthesis : null;
 let lines: CaptionCue[] = [];
 let lang = "en-US";
-let soundOn = false;
 /**
  * The line whose utterance was started last, until it ends. The utterance is kept here too: Chrome can collect
  * one nothing refers to, and then never reports its end.
@@ -239,7 +245,7 @@ function speak(index: number) {
  * its end (some stop after about 15 seconds without saying so) is given up on, so the picture never stalls.
  */
 function voiceTime(t: number, now: number): number {
-  if (!soundOn || !synth || !speaking || speaking.ended) return t;
+  if (!synth || !speaking || speaking.ended) return t;
   const line = lines[speaking.index];
   // Just short of the end: the next sentence starts where this one ends, and its caption and drawing must not
   // begin, nor the voice be asked for it, until this one has been said.
@@ -334,7 +340,7 @@ function startRecorded() {
     } catch {
       // Metadata not yet loaded; retry once loadedmetadata fires.
       audio.addEventListener("loadedmetadata", () => {
-        if (recorded?.audio === audio && soundOn && clockAnchor !== null) {
+        if (recorded?.audio === audio && clockAnchor !== null) {
           audio.currentTime = Math.min(position, track.duration);
         }
       }, { once: true });
@@ -353,35 +359,10 @@ function startRecorded() {
 /** Sound follows the playhead: whichever voice this script has starts again from it, or stops. */
 function restartVoice(rewind: boolean) {
   if (recorded) {
-    if (soundOn && clockAnchor !== null) startRecorded();
+    if (clockAnchor !== null) startRecorded();
     else stopRecorded();
-  } else if (soundOn) resync(rewind);
+  } else resync(rewind);
 }
-
-function setSound(on: boolean) {
-  soundOn = on && (!!recorded || !!synth);
-  soundButton.textContent = soundOn ? "🔊" : "🔇";
-  soundButton.setAttribute("aria-label", soundOn ? "Turn sound off" : "Turn sound on");
-  if (!soundOn) {
-    stopRecorded();
-    return stopSpeech();
-  }
-  if (!recorded) resync(true);
-  if (clockAnchor === null) setPlaying(true);
-  else {
-    clockAnchor = { wall: performance.now(), at: position };
-    restartVoice(true);
-  }
-}
-
-soundButton.addEventListener("click", () => setSound(!soundOn));
-
-function updateSoundButton() {
-  soundButton.hidden = !lines.length || (!recorded && !pickVoice());
-  if (soundButton.hidden && soundOn) setSound(false);
-}
-
-synth?.addEventListener("voiceschanged", updateSoundButton);
 
 function syncSpeedButton() {
   const label = formatSpeed(playbackSpeed);
@@ -408,7 +389,7 @@ function setSpeed(next: number) {
     recorded.audio.playbackRate = playbackSpeed;
   } else if (recordedSource) {
     recordedSource.playbackRate.value = playbackSpeed;
-  } else if (soundOn && clockAnchor !== null && speaking && !speaking.ended) {
+  } else if (clockAnchor !== null && speaking && !speaking.ended) {
     resync(true);
     clockAnchor = { wall: performance.now(), at: position };
   }
@@ -700,10 +681,21 @@ transcriptFollow.addEventListener("click", () => {
 
 // ---- transport ----
 
+/**
+ * Whether the browser lets this frame make sound now. Until someone has clicked it, a chat's frame mostly may not:
+ * the page's AudioContext then waits suspended, and Chrome refuses speech synthesis by the same rule.
+ */
+function soundAllowed(): boolean {
+  if ((navigator as { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive) return true;
+  if (typeof AudioContext === "undefined") return true;
+  return (audioContext ??= new AudioContext()).state === "running";
+}
+
 function setPlaying(playing: boolean) {
   if (playing && !ready) return;
+  if (playing) startButton.hidden = true;
   if (playing && position >= duration) position = 0;
-  if (soundOn && !recorded) {
+  if (!recorded) {
     if (playing) resync(true);
     else stopSpeech();
   }
@@ -739,7 +731,7 @@ function tick(now: number) {
   if (clockAnchor === null) return;
   let raw: number;
   const media = recorded?.audio;
-  if (media && soundOn && !media.paused && !media.ended && media.readyState >= 2) {
+  if (media && !media.paused && !media.ended && media.readyState >= 2) {
     raw = Math.max(0, Math.min(duration, media.currentTime));
     clockAnchor = { wall: now, at: raw };
   } else {
@@ -749,7 +741,7 @@ function tick(now: number) {
   const t = voiceTime(raw, now);
   if (t < raw) clockAnchor = { wall: now, at: t };
   position = t;
-  if (soundOn && !recorded) {
+  if (!recorded) {
     // After a jump (a background tab pauses frames) several lines are due: say none of the passed ones.
     let due = -1;
     while (nextLine < lines.length && lines[nextLine].t0 <= position) due = nextLine++;
@@ -758,11 +750,12 @@ function tick(now: number) {
   showPosition();
   updateTranscriptActive(position, true);
   if (!painting) void paintAt(position);
-  if (position >= duration && !(soundOn && speaking && !speaking.ended)) setPlaying(false);
+  if (position >= duration && !(speaking && !speaking.ended)) setPlaying(false);
   else requestAnimationFrame(tick);
 }
 
 playButton.addEventListener("click", () => setPlaying(clockAnchor === null));
+startButton.addEventListener("click", () => setPlaying(true));
 seek.addEventListener("input", () => {
   seekTo((Number(seek.value) / 1000) * duration);
 });
@@ -824,10 +817,6 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "]") {
     e.preventDefault();
     setSpeed(stepPlaybackSpeed(playbackSpeed, 1));
-  } else if (lower === "m") {
-    if (soundButton.hidden) return;
-    e.preventDefault();
-    setSound(!soundOn);
   } else if (lower === "t") {
     if (transcriptToggle.hidden) return;
     e.preventDefault();
@@ -887,6 +876,7 @@ async function play(request: LiveRequest) {
   if (key === loaded) return;
   loaded = key;
   setPlaying(false);
+  startButton.hidden = true;
   ready = false;
   current = request;
   showNote("");
@@ -918,7 +908,6 @@ async function play(request: LiveRequest) {
     lines = captionCues(narration, schedule.stepStarts);
     captionStrip.hidden = !captions || lines.length === 0;
     lang = /[\u3400-\u9fff]/.test(lines.map((l) => l.text).join("")) ? "zh-CN" : "en-US";
-    updateSoundButton();
     transcriptSteps = buildTranscript(request.script, narration, schedule);
     transcriptToggle.hidden = transcriptSteps.length === 0;
     transcriptFilter.value = "";
@@ -929,16 +918,18 @@ async function play(request: LiveRequest) {
     canvas.className = "dc-canvas";
     // The drawing keeps the canvas aspect ratio, and the captions use a separate row.
     stage.style.aspectRatio = `${request.output.width} / ${request.output.height}`;
-    stage.replaceChildren(canvas);
+    stage.replaceChildren(canvas, startButton);
     controls.hidden = false;
     position = 0;
     showPosition();
     measureCaptions();
     ready = true;
     await paintAt(0);
+    // Never muted: with sound, or not until a click gives the frame leave to make sound.
     if (loaded === key) {
       updateTranscriptActive(0, false);
-      setPlaying(true);
+      if (soundAllowed()) setPlaying(true);
+      else startButton.hidden = false;
     }
   } catch (e) {
     if (loaded !== key) return;

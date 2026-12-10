@@ -131,13 +131,16 @@ function playerPage(base: string): string {
   .dc-controls { display: flex; align-items: center; gap: 8px; padding: 8px 2px 2px; }
   .dc-controls[hidden] { display: none; }
   .dc-play { width: 34px; height: 30px; flex: none; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
-  .dc-sound, .dc-download, .dc-transcript-toggle { width: 32px; height: 30px; flex: none; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; }
+  .dc-download, .dc-transcript-toggle { width: 32px; height: 30px; flex: none; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; }
   .dc-transcript-toggle { display: grid; place-items: center; padding: 0; color: #1e1e1e; }
   .dc-transcript-toggle svg { width: 16px; height: 16px; }
   .dc-speed { min-width: 42px; height: 30px; flex: none; padding: 0 6px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font: 600 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #1e1e1e; }
   .dc-speed:not([data-speed="1"]) { color: #1971c2; border-color: rgba(25,113,194,.5); }
   .dc-transcript-toggle[aria-expanded="true"] { background: #e7f5ff; border-color: rgba(25,113,194,.5); color: #1971c2; }
-  .dc-sound[hidden], .dc-transcript-toggle[hidden] { display: none; }
+  .dc-transcript-toggle[hidden] { display: none; }
+  .dc-start { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; padding: .7em 1.4em; border: 0; border-radius: 999px; background: #1971c2; color: #fff; font: 600 clamp(14px, 2.4cqw, 20px) system-ui, sans-serif; cursor: pointer; box-shadow: 0 4px 18px rgba(0,0,0,.25); }
+  .dc-start:hover { background: #1864ab; }
+  .dc-start[hidden] { display: none; }
   .dc-download:disabled { cursor: progress; opacity: .6; }
   .dc-controls button:focus-visible, .dc-seek:focus-visible, .dc-transcript button:focus-visible { outline: 2px solid #1971c2; outline-offset: 2px; }
   .dc-note { margin: 6px 2px 0; color: #c92a2a; font-size: 13px; }
@@ -184,7 +187,7 @@ function playerPage(base: string): string {
   .dc-match { background: #ffec99; color: #1e1e1e; border-radius: 2px; }
   @media (max-width: 420px) {
     .dc-controls { gap: 4px; }
-    .dc-play, .dc-sound, .dc-download, .dc-transcript-toggle { width: 28px; font-size: 13px; }
+    .dc-play, .dc-download, .dc-transcript-toggle { width: 28px; font-size: 13px; }
     .dc-speed { min-width: 36px; padding: 0 4px; font-size: 11.5px; }
     .dc-time { min-width: 66px; font-size: 12px; }
   }
@@ -193,7 +196,7 @@ function playerPage(base: string): string {
   }
   @media (prefers-color-scheme: dark) {
     body { color: #ddd; }
-    .dc-play, .dc-sound, .dc-download, .dc-speed, .dc-transcript-toggle { background: #2a2a2a; color: #eee; border-color: rgba(255,255,255,.2); }
+    .dc-play, .dc-download, .dc-speed, .dc-transcript-toggle { background: #2a2a2a; color: #eee; border-color: rgba(255,255,255,.2); }
     .dc-speed:not([data-speed="1"]) { color: #74c0fc; border-color: rgba(116,192,252,.5); }
     .dc-transcript-toggle[aria-expanded="true"] { background: #1b2d40; border-color: rgba(116,192,252,.5); color: #74c0fc; }
     .dc-controls button:focus-visible, .dc-seek:focus-visible, .dc-transcript button:focus-visible, .dc-transcript-filter:focus-visible, .dc-transcript-list:focus-visible { outline-color: #4dabf7; }
@@ -299,7 +302,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       const { errors, voice } = narrationLinks(narration, request.script.steps, output === "player" ? relay : exportRelay);
       if (errors.length) return failure(`The narration has ${errors.length} error(s). Fix them and call show_drawcast again.\n${errors.map((e) => `error    ${e}`).join("\n")}`);
       Object.assign(request, { voice });
-      voiced = " The viewer hears the recorded narration when they turn sound on. If a recording can't be fetched (links expire), the browser's voice reads it instead.";
+      voiced = " The viewer hears the recorded narration: the player has no mute. If a recording can't be fetched (links expire), the browser's voice reads it instead.";
     }
     if (speed !== undefined) Object.assign(request, { speed });
     const playing = `Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).${voiced}`;

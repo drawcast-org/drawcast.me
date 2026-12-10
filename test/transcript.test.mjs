@@ -329,17 +329,29 @@ test("the chat player's speed control, interactive transcript, and shortcuts", a
       await page.keyboard.press("]");
       await page.keyboard.press("]");
       assert.equal(await page.$eval(".dc-speed", (el) => el.textContent), "2×");
-      // Pause, seek to 0, turn sound on at 2× -> SpeechSynthesisUtterance gets rate = 2
+      // Pause, seek to 0, play again at 2× -> the voice (always on) gets SpeechSynthesisUtterance rate = 2
       await page.keyboard.press("k");
       assert.equal(await page.$eval(".dc-play", (el) => el.getAttribute("aria-label")), "Play");
       await page.focus(".dc-seek");
       await page.keyboard.press("Home");
-      await page.evaluate(() => document.activeElement?.blur?.());
-      await page.keyboard.press("m");
+      await page.evaluate(() => {
+        document.activeElement?.blur?.();
+        window.__utterances.length = 0;
+      });
+      await page.keyboard.press("k");
       await page.waitForFunction(() => window.__utterances.length > 0);
       assert.equal(await page.evaluate(() => window.__utterances.at(-1).rate), 2);
-      // Mute and measure 2× clock speed vs 0.75×
-      await page.keyboard.press("m");
+      // The player has no mute: let the stub voice finish each line at once, so the clock never waits on it,
+      // and measure 2× clock speed vs 0.75×
+      await page.evaluate(() => {
+        const synth = window.speechSynthesis;
+        const speak = synth.speak.bind(synth);
+        synth.speak = (u) => {
+          speak(u);
+          u.onend?.();
+        };
+        window.__utterances.at(-1).onend?.();
+      });
       const measureAdvance = async () => {
         const t0 = await page.evaluate(() => window.__lastShownTime ?? 0);
         await new Promise((r) => setTimeout(r, 260));
