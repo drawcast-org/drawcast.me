@@ -90,7 +90,21 @@ test("the export page saves a whiteboard as an MP4 with its recorded voice", asy
     ],
   };
   const request = { script, images: {}, math: {}, output: { width: 1280, height: 720 }, voice: [`${origin}/voice.wav`, `${origin}/voice.wav`] };
+  await browser.defaultBrowserContext().overridePermissions(origin, ["clipboard-read", "clipboard-sanitized-write"]);
   await page.goto(`${origin}/export#${await packRequest(request)}`);
+  await page.waitForSelector(".dc-share:not([hidden]):enabled", { timeout: 5000 });
+  await page.click(".dc-share");
+  await page.waitForFunction(() => document.querySelector(".dc-share-status")?.textContent.startsWith("Copied"), { timeout: 5000 });
+  const watch = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+  assert.equal(watch.origin + watch.pathname, `${origin}/watch`);
+  assert.deepEqual(await unpackRequest(watch.hash.slice(1)), { script, images: {}, math: {}, output: request.output });
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new DOMException("Blocked", "NotAllowedError"); };
+  });
+  await page.click(".dc-share");
+  await page.waitForSelector('.dc-share:enabled[title="Could not copy link"]');
+  assert.equal(await page.$eval(".dc-share-feedback", (el) => el.hidden), true);
+  assert.equal(await page.$(".dc-share-feedback a, .dc-share-feedback input"), null);
   await page.waitForFunction(() => {
     const done = document.getElementById("done");
     return !!done && !done.hidden;
