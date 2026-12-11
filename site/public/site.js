@@ -142,7 +142,9 @@ for (const film of films) {
     else film.pause();
   };
 
-  // The bar wakes on a pointer move and sleeps two seconds after the last one, or when the pointer leaves.
+  // The bar wakes on a mouse move and sleeps two seconds after the last one, or when the mouse leaves. A finger wakes
+  // it each time it lifts. A finger also leaves each time it lifts, just before its click, so only a mouse leaving
+  // puts the bar to sleep.
   let sleep;
   const wake = () => {
     stage.classList.add("awake");
@@ -150,18 +152,22 @@ for (const film of films) {
     sleep = setTimeout(() => stage.classList.remove("awake"), 2000);
   };
   stage.addEventListener("pointermove", (event) => { if (event.pointerType === "mouse") wake(); });
-  stage.addEventListener("pointerleave", () => { clearTimeout(sleep); stage.classList.remove("awake"); });
+  stage.addEventListener("pointerup", (event) => { if (event.pointerType !== "mouse") wake(); });
+  stage.addEventListener("pointerleave", (event) => {
+    if (event.pointerType !== "mouse") return;
+    clearTimeout(sleep);
+    stage.classList.remove("awake");
+  });
 
-  // A tap on a playing film first brings the bar back. A click, or a tap while the bar shows, plays or pauses.
+  // A click or a tap on the film plays or pauses it. A double-click goes full screen, but two quick taps only pause
+  // and play again: a phone would otherwise jump to full screen whenever a tap seemed slow to answer.
   let touch = false;
   film.addEventListener("pointerdown", (event) => { touch = event.pointerType !== "mouse"; });
   film.addEventListener("click", () => {
     stage.focus({ preventScroll: true });
-    if (touch && !film.paused && !stage.classList.contains("awake")) return wake();
-    if (touch) wake();
     flip();
   });
-  film.addEventListener("dblclick", () => full.click());
+  film.addEventListener("dblclick", () => { if (!touch) full.click(); });
   big.addEventListener("click", () => {
     if (document.activeElement === big) stage.focus({ preventScroll: true });
     flip();
@@ -191,7 +197,7 @@ for (const film of films) {
   film.addEventListener("loadedmetadata", () => { seek.max = film.duration; show(); });
   film.addEventListener("seeked", show);
 
-  seek.addEventListener("input", () => { film.currentTime = Number(seek.value); show(); });
+  seek.addEventListener("input", () => { film.currentTime = Number(seek.value); show(); wake(); });
 
   sound.addEventListener("click", () => { film.muted = !film.muted; });
   film.addEventListener("volumechange", () => {

@@ -78,7 +78,7 @@ h1 { font-weight: 300; font-size: clamp(2rem, 3.9vw, 3.75rem); line-height: 1.02
 .film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--board); }
 
 /* A film's own player. site.js builds it, so without JavaScript a film keeps the browser's controls. */
-.player { user-select: none; -webkit-tap-highlight-color: transparent; }
+.player { user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /* two quick taps are two presses, never a zoom */
 .player video { cursor: pointer; }
 .player svg { grid-area: 1 / 1; width: 16px; height: 16px; fill: currentColor; transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1), scale 200ms cubic-bezier(0.23, 1, 0.32, 1), filter 200ms cubic-bezier(0.23, 1, 0.32, 1); }
 .player svg[fill="none"] { fill: none; }
