@@ -1,6 +1,5 @@
 {
   "name": "drawcast.me",
-  "version": "2.0.0",
   "private": true,
   "description": "The Drawcast MCP server and the drawcast.me website: an animated whiteboard that plays in the chat.",
   "license": "MIT",

@@ -4,7 +4,6 @@
  * request names its version, and the older `initialize` handshake. It needs no browser: the page in the chat
  * does the drawing, loading the player from `playerBase`.
  */
-import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { createMcpHandler as serveMcp, McpServer } from "@modelcontextprotocol/server";
@@ -14,7 +13,7 @@ import { MAX_LINK, packRequest } from "../player/share.ts";
 import { preparePreview } from "./prepare.ts";
 import { audioLinkProblem, relayLink } from "./relay.ts";
 
-/** Set by the site build (scripts/build-site.mjs), which has no docs folder or package.json beside the function. */
+/** Set by the site build (scripts/build-site.mjs), which has no docs folder or repository beside the function. */
 declare const DRAWCAST_DOCS: Record<string, string> | undefined;
 declare const DRAWCAST_VERSION: string | undefined;
 const embeddedDocs = typeof DRAWCAST_DOCS === "undefined" ? undefined : DRAWCAST_DOCS;
@@ -27,7 +26,7 @@ export interface McpOptions {
   exportOrigin?: string;
   /** The folder with the MCP guide files. Defaults to the repository's docs. */
   docsDir?: string;
-  /** Defaults to the version in package.json. */
+  /** Defaults to the commit the site was built from, such as "2026-12-10-c5545fc", or "dev" when run from source. */
   version?: string;
   /** Where the player fetches recorded narration (relay.ts). Defaults to /audio on the player's origin. */
   audioRelay?: string;
@@ -49,7 +48,20 @@ const PATTERN_TOPICS = ["structures", "timeline", "illustration", "flow", "compa
 export const TOPICS = ["practice", "script", "pie", "plots", "math", "elements", "actions", "layout", ...PATTERN_TOPICS, "full"] as const;
 const INSTRUCTIONS = "Drawcast draws an animated whiteboard in the chat to explain how something works. Call read_drawcast_guide before writing a script, then show_drawcast.";
 
-const SCRIPT = z.union([
+/**
+ * An input that clients see described by `schema`, while any value reaches the tool. Zod answers a value that fits
+ * no branch of a union with a bare "Invalid input", so the tool checks these inputs and says what is wrong.
+ */
+function checkedByTool(schema: z.ZodType) {
+  const { $schema, ...described } = z.toJSONSchema(schema, { io: "input" });
+  return z.unknown().refine((value) => value !== undefined, "required, but missing from the call").meta(described);
+}
+
+const TOPIC_LIST = checkedByTool(z.union([z.array(z.enum(TOPICS)), z.string()]).describe(
+  "Guide topics. Leave out for the quick start. Use structures to browse worked diagram patterns or timeline for chronological layouts.",
+)).optional();
+
+const SCRIPT = checkedByTool(z.union([
   z.looseObject({
     drawcast: z.literal(1),
     title: z.string().optional().describe("Short topic heading shown at the top of the chat whiteboard."),
@@ -57,7 +69,7 @@ const SCRIPT = z.union([
   }),
   // a model sometimes sends the script as a JSON string
   z.string(),
-]).describe('A Drawcast script: {"drawcast": 1, "title": "...", "steps": [{"say": "...", "do": [...]}]}. Read the guide for the format.');
+]).describe('A Drawcast script: {"drawcast": 1, "title": "...", "steps": [{"say": "...", "do": [...]}]}. Read the guide for the format.'));
 
 const OUTPUT = z.enum(["player", "link", "both"]).optional().describe(
   "Omit or use player for a chat player. Use link when the user only wants an MP4 export link, or both when they also want the chat player.",
@@ -239,7 +251,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
   const exportPage = new URL("/export", options.exportOrigin ?? origin);
   const exportRelay = options.audioRelay ?? new URL("/audio", exportPage).href;
   const docsDir = options.docsDir ?? path.join(packageRoot, "docs");
-  const version = options.version ?? embeddedVersion ?? JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8")).version;
+  const version = options.version ?? embeddedVersion ?? "dev";
   const docs = new Map<string, Promise<string>>();
   const doc = (name: string) => {
     if (!docs.has(name)) {
@@ -249,15 +261,17 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     return docs.get(name)!;
   };
 
-  async function guide(topics: string | string[] | undefined): Promise<string> {
+  async function guide(topics: unknown): Promise<string> {
     // a model sometimes sends one topic as a string, or several in one comma-separated string
-    const list = (typeof topics === "string" ? topics.split(/[\s,]+/).filter(Boolean) : topics ?? []).map((t) => t.toLowerCase());
+    const given = typeof topics === "string" ? topics.split(/[\s,]+/).filter(Boolean) : [topics ?? []].flat();
+    const list = given.map((t) => String(t).toLowerCase());
     for (const topic of list) {
       if (!(TOPICS as readonly string[]).includes(topic)) throw new Error(`Unknown guide topic "${topic}". Choose from ${TOPICS.join(", ")}.`);
     }
     if (!list.length) {
       const quick = await doc("guide.md");
-      const practice = quick.indexOf("**Practice.**");
+      // the paragraph, not the mention of it in the note above
+      const practice = quick.search(/^\*\*Practice\.\*\*/m);
       return `${(await doc("mcp.md")).trimEnd()}\n\n${practice >= 0 ? quick.slice(practice) : quick}`;
     }
     if (list.includes("full")) {
@@ -321,7 +335,8 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     const lines = output === "both" ? [playing, exportText, ...warnings] : [exportText, ...warnings];
     return {
       ...text(lines.join("\n")),
-      structuredContent: { exportUrl },
+      // some hosts, Claude Code among them, show the model only this and not the text
+      structuredContent: { exportUrl, ...(report.warnings.length && { warnings: report.warnings }) },
       _meta: output === "both" ? player : { drawcastExport: { exportUrl } },
     };
   }
@@ -345,9 +360,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     s.registerTool("read_drawcast_guide", {
       title: "Read the Drawcast guide",
       description: "How to write a Drawcast whiteboard script. Call it with no topics before writing the first script in a conversation, and with topics for more detail.",
-      inputSchema: z.object({
-        topics: z.union([z.array(z.enum(TOPICS)), z.string()]).optional().describe("Guide topics. Leave out for the quick start. Use structures to browse worked diagram patterns or timeline for chronological layouts."),
-      }),
+      inputSchema: z.object({ topics: TOPIC_LIST }),
       annotations: { title: "Read the Drawcast guide", readOnlyHint: true, openWorldHint: false },
     }, async ({ topics }) => {
       try {

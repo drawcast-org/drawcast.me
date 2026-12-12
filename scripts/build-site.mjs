@@ -1,5 +1,6 @@
 // Builds what drawcast.me serves beyond its static pages, after `npm run build`: the player at /player/ and the
 // MCP server behind /mcp (site/api/mcp.js imports the bundle written to site/api/_lib). Run by Vercel.
+import { execFileSync } from "node:child_process";
 import { cp, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +8,16 @@ import { build } from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const site = path.join(root, "site");
-const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+
+/** The version the MCP server reports: the commit it is built from, as date and short hash (2026-12-10-c5545fc). */
+function commit() {
+  try {
+    return execFileSync("git", ["log", "-1", "--abbrev=7", "--format=%cs-%h"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    // no repository here, as when Vercel's CLI uploads the files
+    return process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || "unknown";
+  }
+}
 
 const player = path.join(site, "public", "player");
 await rm(player, { recursive: true, force: true });
@@ -37,7 +47,7 @@ await build({
   platform: "node",
   format: "esm",
   target: "node22.12",
-  define: { DRAWCAST_DOCS: JSON.stringify(docs), DRAWCAST_VERSION: JSON.stringify(version) },
+  define: { DRAWCAST_DOCS: JSON.stringify(docs), DRAWCAST_VERSION: JSON.stringify(commit()) },
   plugins: [oneMathFont],
   logLevel: "warning",
 });
