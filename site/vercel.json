@@ -88,6 +88,10 @@
     {
       "source": "/export",
       "destination": "/export.html"
+    },
+    {
+      "source": "/watch",
+      "destination": "/watch.html"
     }
   ]
 }

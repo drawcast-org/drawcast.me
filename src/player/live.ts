@@ -6,9 +6,9 @@
  * pitch-preserving `<audio>` element, so playback speed changes keep voices natural and frame-locked.
  * Otherwise each sentence is timed by estimate, the browser's own speech synthesis reads each sentence as it
  * starts, and the picture waits at a sentence's end until the voice has finished it.
- * The sound is always on: there is no mute. A video never starts muted. Where the browser lets the frame make sound
+ * In chat, sound is always on. Where the browser lets the frame make sound
  * before anyone has clicked it, the video starts by itself; where it does not, as in most chats, the video waits on
- * its first frame behind one "Play, with sound" button.
+ * its first frame behind one "Play, with sound" button. Shared whiteboards start paused and muted.
  * The download button opens drawcast.me/export in a new tab with the script in the link, and that page saves it as
  * an MP4 (src/player/export.ts): a chat's frame is not allowed to save files itself.
  */
@@ -17,6 +17,7 @@ import { captionCues, captionPages, type CaptionCue, type CaptionPage } from "./
 import { estimateNarration, fitStep } from "./timing.ts";
 import { drawHeading, headingBackground, scriptHeading } from "./heading.ts";
 import { EXPORT_PAGE, MAX_LINK, packRequest, type LiveRequest } from "./share.ts";
+import { bindShareButton } from "./share-button.ts";
 import {
   activeTranscriptPosition,
   adjacentStepTime,
@@ -40,16 +41,18 @@ const PROTOCOL_VERSION = "2026-01-26";
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
 
 const root = document.getElementById("drawcast") ?? document.body;
+const standalone = root.hasAttribute("data-watch");
 root.innerHTML = `
   <p class="dc-status dc-export" hidden></p>
-  <div class="dc-stage"><p class="dc-status">Waiting for the script…</p></div>
+  <div class="dc-stage"><p class="dc-status">${standalone ? "Reading the whiteboard…" : "Waiting for the script…"}</p></div>
   <div class="dc-controls" hidden>
     <button class="dc-play" type="button" aria-label="Pause">❚❚</button>
     <input class="dc-seek" type="range" min="0" max="1000" value="0" aria-label="Position">
     <span class="dc-time">0:00 / 0:00</span>
-    <button class="dc-speed" type="button" data-speed="1" aria-label="Playback speed: 1×" title="Playback speed ([ and ])">1×</button>
+    ${standalone ? `<button class="dc-sound" type="button" aria-label="Turn sound on" title="Read the narration aloud" hidden>🔇</button>` : `<button class="dc-speed" type="button" data-speed="1" aria-label="Playback speed: 1×" title="Playback speed ([ and ])">1×</button>
     <button class="dc-transcript-toggle" type="button" aria-expanded="false" aria-controls="dc-transcript" aria-label="Show transcript" title="Transcript (T)"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h7"/></svg></button>
     <button class="dc-download" type="button" aria-label="Download as a video" title="Save as an MP4 video, made in a new tab">⬇</button>
+    <button class="dc-share" type="button" aria-label="Share" title="Share" disabled></button>`}
   </div>
   <p class="dc-note" role="status" hidden></p>
   <section id="dc-transcript" class="dc-transcript" aria-label="Interactive transcript" hidden>
@@ -61,7 +64,10 @@ root.innerHTML = `
     <div class="dc-transcript-list" role="region" aria-label="Transcript steps" tabindex="0"></div>
     <p class="dc-transcript-empty" hidden>No matching lines.</p>
     <p class="dc-transcript-keys"><kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> 5 s · <kbd>↑</kbd><kbd>↓</kbd> step · <kbd>[</kbd><kbd>]</kbd> speed · <kbd>T</kbd> transcript · <kbd>/</kbd> search</p>
-  </section>`;
+  </section>
+  ${standalone ? "" : `<div class="dc-share-feedback" hidden>
+    <p class="dc-share-status" role="status"></p>
+  </div>`}`;
 const exportStatus = root.querySelector<HTMLParagraphElement>(".dc-export")!;
 const stage = root.querySelector<HTMLDivElement>(".dc-stage")!;
 const board = document.createElement("div");
@@ -88,7 +94,10 @@ const seek = root.querySelector<HTMLInputElement>(".dc-seek")!;
 const time = root.querySelector<HTMLSpanElement>(".dc-time")!;
 const speedButton = root.querySelector<HTMLButtonElement>(".dc-speed")!;
 const transcriptToggle = root.querySelector<HTMLButtonElement>(".dc-transcript-toggle")!;
-const downloadButton = root.querySelector<HTMLButtonElement>(".dc-download")!;
+const soundButton = root.querySelector<HTMLButtonElement>(".dc-sound");
+const downloadButton = root.querySelector<HTMLButtonElement>(".dc-download");
+const playerBase = () => (window as unknown as { EXCALIDRAW_ASSET_PATH?: string }).EXCALIDRAW_ASSET_PATH ?? location.href;
+const setShareRequest = standalone ? null : bindShareButton(root, playerBase);
 const note = root.querySelector<HTMLParagraphElement>(".dc-note")!;
 const transcriptPanel = root.querySelector<HTMLElement>(".dc-transcript")!;
 const transcriptFilter = root.querySelector<HTMLInputElement>(".dc-transcript-filter")!;
@@ -166,6 +175,7 @@ async function paintAt(t: number) {
   } catch (e) {
     wanted = null;
     setPlaying(false);
+    if (standalone) showWatchError("The whiteboard could not be drawn.");
     console.error("drawcast: could not draw the frame at", t, e);
   } finally {
     painting = false;
@@ -180,6 +190,7 @@ async function paintAt(t: number) {
 // ---- voice ----
 
 const synth: SpeechSynthesis | null = "speechSynthesis" in window ? window.speechSynthesis : null;
+let soundEnabled = !standalone;
 let lines: CaptionCue[] = [];
 let lang = "en-US";
 /**
@@ -361,10 +372,11 @@ function restartVoice(rewind: boolean) {
   if (recorded) {
     if (clockAnchor !== null) startRecorded();
     else stopRecorded();
-  } else resync(rewind);
+  } else if (soundEnabled) resync(rewind);
 }
 
 function syncSpeedButton() {
+  if (standalone) return;
   const label = formatSpeed(playbackSpeed);
   speedButton.textContent = label;
   speedButton.dataset.speed = String(playbackSpeed);
@@ -395,7 +407,7 @@ function setSpeed(next: number) {
   }
 }
 
-speedButton.addEventListener("click", () => setSpeed(nextPlaybackSpeed(playbackSpeed)));
+speedButton?.addEventListener("click", () => setSpeed(nextPlaybackSpeed(playbackSpeed)));
 
 // ---- interactive transcript rail ----
 
@@ -620,6 +632,7 @@ function updateTranscriptActive(t: number, allowScroll = true) {
 }
 
 function setTranscriptOpen(open: boolean) {
+  if (standalone) return;
   transcriptOpen = open && transcriptSteps.length > 0;
   transcriptPanel.hidden = !transcriptOpen;
   transcriptToggle.setAttribute("aria-expanded", String(transcriptOpen));
@@ -632,7 +645,7 @@ function setTranscriptOpen(open: boolean) {
   reportSize();
 }
 
-transcriptToggle.addEventListener("click", () => setTranscriptOpen(!transcriptOpen));
+transcriptToggle?.addEventListener("click", () => setTranscriptOpen(!transcriptOpen));
 
 transcriptFilter.addEventListener("input", () => renderTranscript());
 transcriptFilter.addEventListener("keydown", (e) => {
@@ -696,7 +709,7 @@ function setPlaying(playing: boolean) {
   if (playing) startButton.hidden = true;
   if (playing && position >= duration) position = 0;
   if (!recorded) {
-    if (playing) resync(true);
+    if (playing && soundEnabled) resync(true);
     else stopSpeech();
   }
   clockAnchor = playing ? { wall: performance.now(), at: position } : null;
@@ -741,7 +754,7 @@ function tick(now: number) {
   const t = voiceTime(raw, now);
   if (t < raw) clockAnchor = { wall: now, at: t };
   position = t;
-  if (!recorded) {
+  if (!recorded && soundEnabled) {
     // After a jump (a background tab pauses frames) several lines are due: say none of the passed ones.
     let due = -1;
     while (nextLine < lines.length && lines[nextLine].t0 <= position) due = nextLine++;
@@ -756,6 +769,23 @@ function tick(now: number) {
 
 playButton.addEventListener("click", () => setPlaying(clockAnchor === null));
 startButton.addEventListener("click", () => setPlaying(true));
+function updateSoundButton() {
+  if (soundButton) soundButton.hidden = !lines.length || !pickVoice();
+}
+if (soundButton) {
+  synth?.addEventListener("voiceschanged", updateSoundButton);
+  soundButton.addEventListener("click", () => {
+    soundEnabled = !soundEnabled;
+    soundButton.textContent = soundEnabled ? "🔊" : "🔇";
+    soundButton.setAttribute("aria-label", soundEnabled ? "Turn sound off" : "Turn sound on");
+    if (!soundEnabled) stopSpeech();
+    else if (clockAnchor === null) setPlaying(true);
+    else {
+      resync(true);
+      clockAnchor = { wall: performance.now(), at: position };
+    }
+  });
+}
 seek.addEventListener("input", () => {
   seekTo((Number(seek.value) / 1000) * duration);
 });
@@ -806,7 +836,7 @@ document.addEventListener("keydown", (e) => {
     }
   }
 
-  if (!ready) return;
+  if (!ready || standalone) return;
   const lower = e.key.toLowerCase();
   if (lower === "k") {
     e.preventDefault();
@@ -869,7 +899,7 @@ function refreshCaptionLayout() {
 new ResizeObserver(refreshCaptionLayout).observe(board);
 document.fonts.addEventListener("loadingdone", refreshCaptionLayout);
 
-async function play(request: LiveRequest) {
+export async function play(request: LiveRequest) {
   exportStatus.hidden = true;
   board.hidden = false;
   const key = JSON.stringify(request);
@@ -879,19 +909,20 @@ async function play(request: LiveRequest) {
   startButton.hidden = true;
   ready = false;
   current = request;
+  setShareRequest?.(null);
   showNote("");
   disposeRecorded();
   if (typeof request.speed === "number") playbackSpeed = normalizeSpeed(request.speed);
   syncSpeedButton();
   status.textContent = request.voice?.some(Boolean) ? "Loading the voice…" : "Drawing…";
-  const title = scriptHeading(request.script);
   try {
+    const title = scriptHeading(request.script);
     const [voice] = await Promise.all([recordings(request), drawcast.prepare(request, title)]);
     if (loaded !== key) return;
     heading = title;
     headingFill = headingBackground(request.script.canvas?.background);
     board.style.setProperty("--dc-canvas-background", headingFill);
-    boardTitle.hidden = !heading;
+    boardTitle.hidden = standalone || !heading;
     boardTitle.setAttribute("aria-label", heading);
     paintHeading();
     const narration: (StepAudio | null)[] = voice
@@ -908,12 +939,15 @@ async function play(request: LiveRequest) {
     lines = captionCues(narration, schedule.stepStarts);
     captionStrip.hidden = !captions || lines.length === 0;
     lang = /[\u3400-\u9fff]/.test(lines.map((l) => l.text).join("")) ? "zh-CN" : "en-US";
-    transcriptSteps = buildTranscript(request.script, narration, schedule);
-    transcriptToggle.hidden = transcriptSteps.length === 0;
-    transcriptFilter.value = "";
-    autoFollow = true;
-    renderTranscript();
-    setTranscriptOpen(transcriptOpen && transcriptSteps.length > 0);
+    if (standalone) updateSoundButton();
+    else {
+      transcriptSteps = buildTranscript(request.script, narration, schedule);
+      transcriptToggle.hidden = transcriptSteps.length === 0;
+      transcriptFilter.value = "";
+      autoFollow = true;
+      renderTranscript();
+      setTranscriptOpen(transcriptOpen && transcriptSteps.length > 0);
+    }
     const canvas = drawcast.canvas();
     canvas.className = "dc-canvas";
     // The drawing keeps the canvas aspect ratio, and the captions use a separate row.
@@ -925,19 +959,36 @@ async function play(request: LiveRequest) {
     measureCaptions();
     ready = true;
     await paintAt(0);
-    // Never muted: with sound, or not until a click gives the frame leave to make sound.
-    if (loaded === key) {
-      updateTranscriptActive(0, false);
-      if (soundAllowed()) setPlaying(true);
-      else startButton.hidden = false;
+    if (loaded === key && ready) {
+      setShareRequest?.(request);
+      if (!standalone) {
+        updateTranscriptActive(0, false);
+        // In chat, start with sound when the host allows it, or wait for a click.
+        if (soundAllowed()) setPlaying(true);
+        else startButton.hidden = false;
+      }
     }
   } catch (e) {
     if (loaded !== key) return;
     loaded = null;
-    stage.replaceChildren(status);
-    status.textContent = `Could not draw this script: ${(e as Error)?.message ?? e}`;
+    if (standalone) showWatchError("This Drawcast link is invalid or the whiteboard could not be opened.");
+    else {
+      stage.replaceChildren(status);
+      status.textContent = `Could not draw this script: ${(e as Error)?.message ?? e}`;
+    }
   }
   reportSize();
+}
+
+export function showWatchError(message: string) {
+  ready = false;
+  setPlaying(false);
+  controls.hidden = true;
+  boardTitle.hidden = true;
+  captionStrip.hidden = true;
+  stage.replaceChildren(status);
+  status.setAttribute("role", "status");
+  status.textContent = message;
 }
 
 type ExportResult = { exportUrl: string } | { message: string };
@@ -958,6 +1009,7 @@ function showResult(metadata: DrawcastMetadata | null | undefined) {
   loaded = null;
   ready = false;
   current = null;
+  setShareRequest?.(null);
   board.hidden = true;
   controls.hidden = true;
   showNote("");
@@ -992,7 +1044,6 @@ const openai = () => (window as unknown as { openai?: OpenAiGlobals }).openai;
 function fromOpenAi() {
   showResult(openai()?.toolResponseMetadata);
 }
-window.addEventListener("openai:set_globals", fromOpenAi);
 
 // ---- MCP Apps (JSON-RPC over postMessage with the host) ----
 
@@ -1016,7 +1067,7 @@ function request(method: string, params: object): Promise<Answer> {
   return new Promise((resolve) => pending.set(id, resolve));
 }
 
-window.addEventListener("message", (event) => {
+function receive(event: MessageEvent) {
   if (event.source !== window.parent) return;
   const m = event.data as { jsonrpc?: string; id?: number; method?: string; params?: unknown; result?: unknown; error?: Answer["error"] };
   if (m?.jsonrpc !== "2.0") return;
@@ -1032,19 +1083,18 @@ window.addEventListener("message", (event) => {
   }
   // requests from the host get an empty answer: teardown needs no cleanup, and a ping only wants a reply
   if (m.id !== undefined && m.method) send({ id: m.id, result: {} });
-});
+}
 
-// ---- download ----
+// ---- download and share ----
 
 function showNote(text: string) {
   note.textContent = text;
   note.hidden = !text;
 }
 
-/** The page that saves `request` as a video, with the script in the link's fragment. */
-async function exportLink(request: LiveRequest): Promise<string> {
-  const base = (window as unknown as { EXCALIDRAW_ASSET_PATH?: string }).EXCALIDRAW_ASSET_PATH ?? location.href;
-  const url = new URL(EXPORT_PAGE, base);
+/** The page that receives the script in its fragment, on the configured player origin. */
+async function boardLink(page: string, request: LiveRequest): Promise<string> {
+  const url = new URL(page, playerBase());
   url.hash = await packRequest(request);
   return url.href;
 }
@@ -1070,12 +1120,12 @@ async function openTab(url: string): Promise<string | null> {
   return window.open(url, "_blank", "noopener") ? null : "the browser blocked the new tab";
 }
 
-downloadButton.addEventListener("click", async () => {
+downloadButton?.addEventListener("click", async () => {
   if (!current || downloadButton.disabled) return;
   downloadButton.disabled = true;
   showNote("");
   try {
-    const url = await exportLink(current);
+    const url = await boardLink(EXPORT_PAGE, current);
     if (url.length > MAX_LINK) throw new Error("this script is too large to send to a new tab");
     const problem = await openTab(url);
     if (problem) throw new Error(problem);
@@ -1088,21 +1138,25 @@ downloadButton.addEventListener("click", async () => {
 
 let lastHeight = 0;
 function reportSize() {
+  if (standalone) return;
   const height = Math.ceil(document.documentElement.getBoundingClientRect().height);
   if (height === lastHeight) return;
   lastHeight = height;
   send({ method: "ui/notifications/size-changed", params: { height } });
 }
-new ResizeObserver(reportSize).observe(document.documentElement);
-
-if (openai()) fromOpenAi();
-else {
-  void request("ui/initialize", {
-    protocolVersion: PROTOCOL_VERSION,
-    appInfo: { name: "drawcast", version: "1" },
-    appCapabilities: {},
-  }).then(({ result }) => {
-    hostCapabilities = (result as { hostCapabilities?: typeof hostCapabilities } | undefined)?.hostCapabilities ?? {};
-    send({ method: "ui/notifications/initialized", params: {} });
-  });
+if (!standalone) {
+  new ResizeObserver(reportSize).observe(document.documentElement);
+  window.addEventListener("openai:set_globals", fromOpenAi);
+  window.addEventListener("message", receive);
+  if (openai()) fromOpenAi();
+  else {
+    void request("ui/initialize", {
+      protocolVersion: PROTOCOL_VERSION,
+      appInfo: { name: "drawcast", version: "1" },
+      appCapabilities: {},
+    }).then(({ result }) => {
+      hostCapabilities = (result as { hostCapabilities?: typeof hostCapabilities } | undefined)?.hostCapabilities ?? {};
+      send({ method: "ui/notifications/initialized", params: {} });
+    });
+  }
 }

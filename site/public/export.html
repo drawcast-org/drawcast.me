@@ -22,7 +22,13 @@
   <a class="github" href="/privacy">Privacy</a>
 </header>
 <main>
-  <h1 id="title">Save as a video</h1>
+  <div class="export-title">
+    <h1 id="title">Save as a video</h1>
+    <button id="share" class="dc-share secondary" type="button" aria-label="Share" title="Share" hidden></button>
+  </div>
+  <div class="dc-share-feedback" hidden>
+    <p class="dc-share-status" role="status"></p>
+  </div>
   <p id="status" role="status">Reading the whiteboard…</p>
   <div class="progress-slot"><progress id="progress" max="1" value="0" aria-label="How much of the video is drawn"></progress></div>
   <div class="export-feedback">
