@@ -1,0 +1,12 @@
+{
+  "name": "drawcast",
+  "displayName": "Drawcast",
+  "description": "Hand-drawn animated whiteboard explainer powered by drawcast.me with pitch-preserving speed control (0.75x-2x), clickable transcript/keyword navigation, optional OpenAI-compatible local TTS, and MP4 export.",
+  "version": "0.2.0",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Draw an animated Drawcast whiteboard explaining how DNS resolution works",
+    "Visualize the difference between REST, GraphQL, and gRPC on a Drawcast whiteboard at 1.25x speed",
+    "Open the Drawcast side pane and play the sample demo whiteboard"
+  ]
+}

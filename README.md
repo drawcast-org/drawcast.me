@@ -79,7 +79,9 @@ out, camera moves, a laser pointer, and signals that travel along arrows.
 ## Learn more
 
 The model's quick start is [docs/mcp.md](docs/mcp.md) followed by [docs/guide.md](docs/guide.md), and
-the whole script format is in [docs/format.md](docs/format.md). The connector's privacy policy is at
+the whole script format is in [docs/format.md](docs/format.md). For the Antigravity plugin (side-pane
+whiteboard, playback speed, interactive transcript, and optional OpenAI-compatible local TTS), see
+[docs/antigravity.md](docs/antigravity.md). The connector's privacy policy is at
 [drawcast.me/privacy](https://drawcast.me/privacy). To work on Drawcast itself, see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
