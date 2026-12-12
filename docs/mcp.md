@@ -15,7 +15,8 @@ want the chat player. Omit `output` or use `"player"` for ordinary chat playback
 
 For example, call `show_drawcast({"script":{"drawcast":1,"title":"A square","steps":[{"do":[{"add":{"id":"square","type":"rectangle","x":120,"y":120,"width":140,"height":140}}]}]},"output":"link"})`.
 Give the user the full returned `exportUrl` as a clickable link. Opening it generates the MP4 in
-their browser. If the link is too long, shorten the script or simplify large inline images and retry.
+their browser. If the result also lists `warnings`, fix them and call again before you give out the link.
+If the link is too long, shorten the script or simplify large inline images and retry.
 
 Write each step's `say` as it should sound. Captions use the original wording, timed by an estimate
 of how long it takes to say or by the recording. They appear in a reserved strip below the drawing.

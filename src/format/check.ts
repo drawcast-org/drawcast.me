@@ -255,7 +255,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
     }
   };
 
-  if (!isObject(input)) return { errors: ["The file must hold a JSON object."], warnings };
+  if (!isObject(input)) return { errors: [`script: must be a JSON object: {"drawcast": 1, "title": "...", "steps": [...]}.`], warnings };
   const script = input as Partial<Script> & Record<string, unknown>;
   unknownKeys("script", script, ["drawcast", "title", "canvas", "captions", "cover", "steps"]);
   if (script.drawcast !== 1) fail("script", `"drawcast" must be 1, the version of the format (got ${quote(script.drawcast)}).`);

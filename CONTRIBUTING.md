@@ -34,6 +34,7 @@ directory and `main` as its production branch. It serves `site/public`, and its 
 - `/player/`: the player page, copied from `dist/player`. Chat apps load it in the MCP App.
 - `/mcp`: the MCP server for ChatGPT and Claude connectors. `site/api/mcp.js` is a Vercel Function
   that imports the server bundled from `src/mcp` into `site/api/_lib`, with the docs inside it.
+  The version it reports to clients is the commit it was built from, such as `2026-12-10-c5545fc`.
 
 The build reads files outside `site`, so the project needs "Include files outside the root directory
 in the Build Step", which Vercel enables by default.

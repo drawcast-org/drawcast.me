@@ -71,11 +71,13 @@ test("the guide tool gives the chat quick start and named topics", async () => {
   const quick = (await rpc("tools/call", { name: "read_drawcast_guide", arguments: {} })).result.content[0].text;
   assert.match(quick, /^# Drawcast in a chat/);
   assert.match(quick, /"output":"link"/);
-  assert.match(quick, /\*\*Practice\.\*\*/);
+  // the paragraph only, without the rest of the note in guide.md that names it
+  assert.equal(quick.match(/\*\*Practice\.\*\*/g).length, 1);
   const pie = (await rpc("tools/call", { name: "read_drawcast_guide", arguments: { topics: ["pie"] } })).result.content[0].text;
   assert.match(pie, /^## Pie/);
   const wrong = (await rpc("tools/call", { name: "read_drawcast_guide", arguments: { topics: ["narration"] } })).result;
   assert.equal(wrong.isError, true);
+  assert.match(wrong.content[0].text, /Unknown guide topic "narration"\. Choose from practice, /);
 });
 
 test("the guide speaks only of the chat, never of the command-line tool", async () => {
@@ -211,6 +213,42 @@ test("a script with errors is returned for fixing, and files are refused", async
   const file = await rpc("tools/call", { name: "show_drawcast", arguments: { script: { drawcast: 1, steps: [{ say: "Hi.", do: [{ add: { id: "pic", type: "image", src: "/etc/hosts.png", x: 0, y: 0 } }] }] } } });
   assert.equal(file.result.isError, true);
   assert.match(file.result.content[0].text, /inline/);
+});
+
+test("a malformed script is told what is wrong, whether it comes as an object or as a string", async () => {
+  const steps = example("dns").steps;
+  for (const [script, problem] of [
+    [{ drawcast: 1 }, /"steps" must be a list/],
+    [{ steps }, /"drawcast" must be 1/],
+    [{ drawcast: 1, title: 7, steps }, /"title" must be text/],
+    [{ drawcast: 1, steps: ["Draw a box"] }, /step 1: a step must be an object/],
+    [[], /script: must be a JSON object/],
+  ]) {
+    for (const sent of [script, JSON.stringify(script)]) {
+      const result = await show({ script: sent });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, problem);
+    }
+  }
+  assert.match((await show({})).content[0].text, /script: required, but missing/);
+  // clients still see what a script looks like
+  const { result: { tools } } = await rpc("tools/list");
+  const { properties, required } = tools.find((t) => t.name === "show_drawcast").inputSchema;
+  assert.deepEqual(required, ["script"]);
+  assert.deepEqual(properties.script.anyOf.map((s) => s.type), ["object", "string"]);
+  assert.deepEqual(properties.script.anyOf[0].required, ["drawcast", "steps"]);
+});
+
+test("an export link carries the layout warnings where hosts that skip the text still show them", async () => {
+  const box = (id, x) => ({ id, type: "rectangle", label: id, x, y: 120, width: 300, height: 200, fontSize: 32 });
+  const script = (x) => ({ drawcast: 1, steps: [{ do: [{ add: [box("a", 100), box("b", x)] }] }] });
+  for (const output of ["link", "both"]) {
+    const overlapping = await show({ script: script(250), output });
+    assert.match(overlapping.structuredContent.warnings[0], /step 1, action 1.*overlaps "a"/);
+    assert.ok(overlapping.content[0].text.includes(overlapping.structuredContent.warnings[0]));
+    const clear = await show({ script: script(800), output });
+    assert.deepEqual(Object.keys(clear.structuredContent), ["exportUrl"]);
+  }
 });
 
 test("chat checks readability after the whole add or update action", async () => {
