@@ -43,6 +43,10 @@ interface Live {
   fontFamily?: ElementSpec["fontFamily"];
   /** added with a label, which `update` may then change */
   labelled?: boolean;
+  /** the font size of that label */
+  labelSize?: number;
+  /** an image without both width and height: where it is drawn, from its SVG's proportions, for composition only */
+  extent?: Box;
   anchored?: boolean;
   opacity?: number;
   /** A line or pen stroke, in canvas coordinates, for moves along its path. */
@@ -313,6 +317,60 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
   const floor = canvas.height * (captions ? 0.86 : 1);
   const minGap = 24 * canvas.width / DEFAULT_CANVAS.width;
 
+  // In a chat the whiteboard is often shown about 700 px wide. Where the camera looks, and what is in that
+  // view when each scene ends, tells whether the text can be read there and whether the picture fills it.
+  let view: Box = { x: 0, y: 0, w: canvas.width, h: canvas.height };
+  /** the step whose changes the current scene ends on; null when nothing changed since the last check */
+  let sceneEnd: string | null = null;
+  const extentOf = (el: Live): Box | null => {
+    if (el.box) {
+      const slice = sliceAt(el.box, el);
+      return slice ? sliceBounds(slice) : rotatedBox(el.box, el.type, el.angle);
+    }
+    if (el.extent) return el.extent;
+    const points = el.points?.length ? el.points : el.arrow ? course(el.arrow) : null;
+    if (!points?.length) return null;
+    const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+  };
+  const checkScene = () => {
+    if (!readability || !sceneEnd) return;
+    const where = `${sceneEnd} (the view as this scene ends)`;
+    sceneEnd = null;
+    const room = { ...view, h: view.h * (captions ? 0.86 : 1) };
+    const seen: { id: string; el: Live; box: Box }[] = [];
+    for (const [id, el] of live) {
+      if ((el.opacity ?? 100) <= 15) continue;
+      const box = extentOf(el);
+      if (box && overlaps({ ...box, w: Math.max(box.w, 1), h: Math.max(box.h, 1) }, room)) seen.push({ id, el, box });
+    }
+    // sizes as they come out on a 1280-wide frame
+    const scale = DEFAULT_CANVAS.width / view.w;
+    const small = seen.filter(({ el }) => {
+      const size = el.type === "text" || el.type === "math" ? el.fontSize ?? 20 : el.labelSize;
+      return size !== undefined && size * scale < 24;
+    });
+    if (small.length) {
+      const names = small.slice(0, 5).map(({ id }) => quote(id)).join(", ") + (small.length > 5 ? ` and ${small.length - 5} more` : "");
+      warn(where, `the text of ${names} comes out under 24 px on a 1280 px frame, and the chat often shows the whiteboard about 700 px wide, where it is too small to read. Use fontSize 28 to 36 for labels and names, and 24 or more on arrows${scale < 1 ? `, or show a smaller area: this view is ${Math.round(view.w)} units wide` : ""}.`);
+    }
+    // a picture of three or more drawn things huddled in a corner of an empty frame
+    const drawn = seen.filter(({ el }) => el.type !== "text" && el.type !== "math");
+    if (drawn.length >= 3) {
+      const clip = seen.map(({ box }) => ({
+        x0: Math.max(box.x, room.x), y0: Math.max(box.y, room.y),
+        x1: Math.min(box.x + box.w, room.x + room.w), y1: Math.min(box.y + box.h, room.y + room.h),
+      }));
+      const x0 = Math.min(...clip.map((b) => b.x0)), y0 = Math.min(...clip.map((b) => b.y0));
+      const x1 = Math.max(...clip.map((b) => b.x1)), y1 = Math.max(...clip.map((b) => b.y1));
+      // a row across the frame, or a column down it, uses it; a cluster that spans neither does not
+      if ((x1 - x0) / room.w < 0.55 && (y1 - y0) / room.h < 0.55) {
+        const r = (n: number) => Math.round(n);
+        warn(where, `the picture spans only x ${r(x0)} to ${r(x1)} and y ${r(y0)} to ${r(y1)} of a view ${r(room.w)} by ${r(room.h)}, so in the chat it comes out small with the rest of the frame empty. Make the shapes larger and spread them over x ${r(room.x + room.w * 0.08)} to ${r(room.x + room.w * 0.92)} and y ${r(room.y + room.h * 0.12)} to ${r(room.y + room.h * 0.95)}, or end the scene on a "camera" that fits them.`);
+      }
+    }
+  };
+
   const checkReadability = (where: string, changed: Set<string>, moved: boolean) => {
     const checked = new Set<string>();
     for (const id of changed) {
@@ -337,6 +395,28 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
         const gap = peerGap(a, b);
         if (gap < minGap) {
           warn(where, `${quote(id)} and ${quote(otherId)} are only ${Math.floor(gap)} units apart. Leave about ${Math.round(40 * canvas.width / DEFAULT_CANVAS.width)} units between separate elements.`);
+        }
+      }
+    }
+    // a line, curve or pen stroke drawn through words: the name sits on a pipe, a wave runs through its label
+    const stroked = (el: Live) => (el.type === "line" || el.type === "freedraw") && !!el.points?.length && el.opacity !== 0;
+    const written = (el: Live) => el.type === "text" && !!el.box && el.opacity !== 0 && !el.angle;
+    const reported = new Set<string>();
+    for (const id of changed) {
+      const el = live.get(id);
+      if (!el || !(stroked(el) || written(el))) continue;
+      for (const [otherId, other] of live) {
+        if (otherId === id) continue;
+        const [textId, text, lineId, line] = written(el) && stroked(other) ? [id, el, otherId, other] : stroked(el) && written(other) ? [otherId, other, id, el] : [];
+        if (!text || !line || reported.has(`${textId} ${lineId}`)) continue;
+        const box = text.box!;
+        const inner = { x: box.x + 2, y: box.y + 2, w: box.w - 4, h: box.h - 4 };
+        const points = line.points!;
+        let through = 0;
+        for (let i = 1; i < points.length; i++) if (!points[i].move) through += insideLength(points[i - 1], points[i], inner);
+        if (through > 8) {
+          reported.add(`${textId} ${lineId}`);
+          warn(where, `the ${line.type} ${quote(lineId)} runs through the text ${quote(textId)}, which is hard to read with a stroke across it. Move the text beside the ${line.type === "freedraw" ? "stroke" : "line"}, with a gap of about 20.`);
         }
       }
     }
@@ -423,7 +503,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
       return !missing.length;
     };
     let box: Box | null = null;
-    let anchor: Pick<Live, "align" | "fontSize" | "fontFamily" | "points" | "axes" | "slice"> = {};
+    let anchor: Pick<Live, "align" | "fontSize" | "fontFamily" | "points" | "axes" | "slice" | "extent"> = {};
     plainText(where, "label", el.label);
 
     if (el.on !== undefined) {
@@ -529,6 +609,14 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
       if (!need(["x", "y"])) return;
       // Without intrinsic proportions, overlap checks need both dimensions.
       if (isNumber(el.width) && isNumber(el.height)) box = { x: el.x!, y: el.y!, w: el.width, h: el.height };
+      else if (typeof el.svg === "string") {
+        const vb = /viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(el.svg);
+        const [vw, vh] = vb ? [Number(vb[1]), Number(vb[2])] : [0, 0];
+        if (vw > 0 && vh > 0) {
+          const w = isNumber(el.width) ? el.width : isNumber(el.height) ? (el.height * vw) / vh : vw;
+          anchor.extent = { x: el.x!, y: el.y!, w, h: (w * vh) / vw };
+        }
+      }
     } else if (type === "arrow") {
       const ok = [checkRef(where, "from", el.from, true), checkRef(where, "to", el.to, true)];
       if (ok.every(Boolean) && typeof el.from === "string" && el.from === el.to) fail(where, "an arrow cannot start and end on the same element.");
@@ -536,7 +624,8 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
       else if (ok.every(Boolean)) {
         const end = (r: unknown) => (typeof r === "string" ? r : anyPoint(where, "an end", r) ?? [0, 0]);
         const arrow = { from: end(el.from), to: end(el.to), via: pathPoints(where, "via", el.via ?? []), rounded: el.rounded === true };
-        place(where, id, type, null, { labelled: typeof el.label === "string" && !!el.label, arrow });
+        const labelled = typeof el.label === "string" && !!el.label;
+        place(where, id, type, null, { labelled, labelSize: labelled ? (isNumber(el.fontSize) ? el.fontSize : 16) : undefined, arrow });
         crossings(where, id);
         // a label sits on the middle of the arrow: on a short one it covers the shaft and the head
         const path = course(arrow);
@@ -585,6 +674,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
       ...anchor,
       angle: isNumber(el.angle) ? el.angle : 0,
       labelled: typeof el.label === "string" && !!el.label,
+      labelSize: typeof el.label === "string" && el.label ? (isNumber(el.fontSize) ? el.fontSize : 20) : undefined,
       anchored: el.on !== undefined,
       opacity: isNumber(el.opacity) ? el.opacity : undefined,
     }, isAxisRef(el.on) ? el.on[0] : undefined);
@@ -792,6 +882,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
         offset = Math.max(offset, raw.at);
       } else if (raw.at !== undefined) fail(where, `"at" must be a phrase from "say" or a number of seconds.`);
 
+      if (raw.add !== undefined || raw.update !== undefined || raw.remove !== undefined) sceneEnd = at;
       if (raw.add !== undefined) {
         if (Array.isArray(raw.add) && !raw.add.length) fail(where, `"add" needs at least one element.`);
         const elements = Array.isArray(raw.add) ? raw.add : [raw.add];
@@ -827,16 +918,38 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
         }
       } else if (raw.camera !== undefined) {
         const c = raw.camera;
-        if (c === "reset") return;
+        const aspect = canvas.width / canvas.height;
+        // a move to another part of the board ends the scene in view; a closer or wider look at it does not
+        const before = view;
+        const moveTo = (next: Box) => {
+          const ox = Math.min(before.x + before.w, next.x + next.w) - Math.max(before.x, next.x);
+          const oy = Math.min(before.y + before.h, next.y + next.h) - Math.max(before.y, next.y);
+          const shared = ox > 0 && oy > 0 ? (ox * oy) / Math.min(before.w * before.h, next.w * next.h) : 0;
+          if (shared < 0.5) checkScene();
+          view = next;
+        };
+        if (c === "reset") return void moveTo({ x: 0, y: 0, w: canvas.width, h: canvas.height });
         if (!isObject(c)) return fail(where, `"camera" must be "reset", { x, y, width } or { fit }.`);
         if (c.fit !== undefined) {
           unknownKeys(where, c, ["fit", "padding"]);
           if (c.padding !== undefined && !(isNumber(c.padding) && c.padding >= 0)) fail(where, `"padding" must be a nonnegative number.`);
           if (c.fit !== "all" && !(Array.isArray(c.fit) && c.fit.length)) return fail(where, `"fit" must be "all" or a list of element ids.`);
           if (Array.isArray(c.fit)) for (const target of c.fit) checkRef(where, "fit", typeof target === "string" ? target : undefined);
+          // the same view the player fits: the boxes, padded, above the captions
+          const ids = c.fit === "all" ? [...live.keys()] : (c.fit as unknown[]).filter((t): t is string => typeof t === "string");
+          const boxes = ids.map((id) => live.get(id)).flatMap((el) => (el ? [extentOf(el)] : [])).filter((b): b is Box => !!b);
+          if (boxes.length) {
+            const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
+            const b = { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+            const pad = isNumber(c.padding) ? c.padding : 80;
+            const clear = captions ? 0.86 : 1;
+            const w = Math.max(1, b.w + pad * 2, ((b.h + pad * 2) * aspect) / clear);
+            moveTo({ x: b.x + b.w / 2 - w / 2, y: b.y + b.h / 2 - (w / aspect * clear) / 2, w, h: w / aspect });
+          }
         } else {
           unknownKeys(where, c, ["x", "y", "width"]);
           if (!(isNumber(c.x) && isNumber(c.y) && isNumber(c.width) && c.width > 0)) fail(where, `"camera" needs numeric x, y and a positive width (the height follows from the canvas).`);
+          else moveTo({ x: c.x, y: c.y, w: c.width, h: c.width / aspect });
         }
       } else if (raw.send !== undefined) {
         const s = raw.send;
@@ -861,6 +974,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
     });
   });
 
+  checkScene();
   if (!used.size) warnings.push("script: nothing is ever drawn.");
   return { errors, warnings };
 }

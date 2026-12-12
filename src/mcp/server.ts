@@ -10,6 +10,7 @@ import path from "node:path";
 import { createMcpHandler as serveMcp, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { packageRoot } from "../paths.ts";
+import { MAX_LINK, packRequest } from "../player/share.ts";
 import { preparePreview } from "./prepare.ts";
 import { audioLinkProblem, relayLink } from "./relay.ts";
 
@@ -22,6 +23,8 @@ const embeddedVersion = typeof DRAWCAST_VERSION === "undefined" ? undefined : DR
 export interface McpOptions {
   /** Where the player's files (`dist/player`) are served, ending in "/". The chat page loads them from there. */
   playerBase: string;
+  /** Trusted origin for exported links. Defaults to the player origin. */
+  exportOrigin?: string;
   /** The folder with the MCP guide files. Defaults to the repository's docs. */
   docsDir?: string;
   /** Defaults to the version in package.json. */
@@ -56,9 +59,17 @@ const SCRIPT = z.union([
   z.string(),
 ]).describe('A Drawcast script: {"drawcast": 1, "title": "...", "steps": [{"say": "...", "do": [...]}]}. Read the guide for the format.');
 
+const OUTPUT = z.enum(["player", "link", "both"]).optional().describe(
+  "Omit or use player for a chat player. Use link when the user only wants an MP4 export link, or both when they also want the chat player.",
+);
+
 const NARRATION = z.array(z.looseObject({ step: z.number(), audio: z.string() })).optional().describe(
   'Recorded narration, if the user wants a real voice: [{"step": 1, "audio": "https://..."}], one entry for each step that has "say", ' +
   'with the link a text-to-speech tool returned for exactly that step\'s "say" text. Leave out to use the browser\'s voice.',
+);
+
+const SPEED = z.number().min(0.25).max(4).optional().describe(
+  "Optional initial playback speed multiplier (0.25 to 4, default 1).",
 );
 
 /** Problems with `narration` for `steps`, or the relay address of each step's recording (null for a silent step). */
@@ -117,21 +128,99 @@ function playerPage(base: string): string {
   }
   .dc-caption[hidden] { display: none; }
   .dc-status { margin: 0; padding: 16px; color: #666; text-align: center; }
-  .dc-controls { display: flex; align-items: center; gap: 10px; padding: 8px 2px 2px; }
+  .dc-controls { display: flex; align-items: center; gap: 8px; padding: 8px 2px 2px; }
   .dc-controls[hidden] { display: none; }
-  .dc-play { width: 34px; height: 30px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
-  .dc-sound, .dc-download { width: 34px; height: 30px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; }
-  .dc-sound[hidden] { display: none; }
+  .dc-play { width: 34px; height: 30px; flex: none; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
+  .dc-download, .dc-transcript-toggle { width: 32px; height: 30px; flex: none; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; }
+  .dc-transcript-toggle { display: grid; place-items: center; padding: 0; color: #1e1e1e; }
+  .dc-transcript-toggle svg { width: 16px; height: 16px; }
+  .dc-speed { min-width: 42px; height: 30px; flex: none; padding: 0 6px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; cursor: pointer; font: 600 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #1e1e1e; }
+  .dc-speed:not([data-speed="1"]) { color: #1971c2; border-color: rgba(25,113,194,.5); }
+  .dc-transcript-toggle[aria-expanded="true"] { background: #e7f5ff; border-color: rgba(25,113,194,.5); color: #1971c2; }
+  .dc-transcript-toggle[hidden] { display: none; }
+  .dc-start { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; padding: .7em 1.4em; border: 0; border-radius: 999px; background: #1971c2; color: #fff; font: 600 clamp(14px, 2.4cqw, 20px) system-ui, sans-serif; cursor: pointer; box-shadow: 0 4px 18px rgba(0,0,0,.25); }
+  .dc-start:hover { background: #1864ab; }
+  .dc-start[hidden] { display: none; }
   .dc-download:disabled { cursor: progress; opacity: .6; }
+  .dc-controls button:focus-visible, .dc-seek:focus-visible, .dc-transcript button:focus-visible { outline: 2px solid #1971c2; outline-offset: 2px; }
   .dc-note { margin: 6px 2px 0; color: #c92a2a; font-size: 13px; }
   .dc-note[hidden] { display: none; }
-  .dc-seek { flex: 1; accent-color: #1971c2; }
-  .dc-time { font-variant-numeric: tabular-nums; color: #555; min-width: 84px; text-align: right; }
+  .dc-seek { flex: 1; min-width: 40px; accent-color: #1971c2; }
+  .dc-time { font-variant-numeric: tabular-nums; color: #555; min-width: 78px; text-align: right; flex: none; font-size: 13px; }
+  .dc-transcript { margin-top: 8px; border: 1px solid rgba(0,0,0,.1); border-radius: 10px; background: #fff; overflow: hidden; }
+  .dc-transcript[hidden] { display: none; }
+  .dc-transcript-head { display: flex; align-items: center; gap: 8px; padding: 6px; border-bottom: 1px solid rgba(0,0,0,.08); }
+  .dc-transcript-filter { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid rgba(0,0,0,.15); border-radius: 6px; background: #fff; color: inherit; font: inherit; font-size: 13px; }
+  .dc-transcript-filter::placeholder { color: #868e96; }
+  .dc-transcript-filter:focus-visible { outline: 2px solid #1971c2; outline-offset: -1px; border-color: transparent; }
+  .dc-transcript-count { flex: none; font-size: 12px; color: #666; font-variant-numeric: tabular-nums; }
+  .dc-transcript-count[hidden] { display: none; }
+  .dc-transcript-follow { flex: none; height: 30px; padding: 0 10px; border: 1px solid rgba(25,113,194,.5); border-radius: 6px; background: #fff; color: #1971c2; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .dc-transcript-follow[hidden] { display: none; }
+  .dc-transcript-list { max-height: 240px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 6px 6px; position: relative; }
+  .dc-transcript-list[hidden] { display: none; }
+  .dc-transcript-list:focus-visible { outline: 2px solid #1971c2; outline-offset: -2px; }
+  .dc-transcript-empty { margin: 0; padding: 18px 12px; text-align: center; color: #666; font-size: 13px; }
+  .dc-transcript-empty[hidden] { display: none; }
+  .dc-transcript-keys { margin: 0; padding: 6px 10px; border-top: 1px solid rgba(0,0,0,.08); color: #868e96; font-size: 11.5px; line-height: 1.8; }
+  .dc-transcript-keys kbd { display: inline-block; min-width: 1.3em; margin: 0 1px; padding: 0 3px; border: 1px solid rgba(0,0,0,.12); border-radius: 4px; color: #495057; font: inherit; font-size: 11px; line-height: 1.45; text-align: center; }
+  @media (hover: none) { .dc-transcript-keys { display: none; } }
+  .dc-step-item + .dc-step-item { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(0,0,0,.06); }
+  .dc-step-head { display: flex; align-items: baseline; gap: 8px; max-width: 100%; padding: 4px 8px 2px; border: 0; border-radius: 6px; background: transparent; color: #868e96; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+  .dc-step-head:hover { color: #1e1e1e; }
+  .dc-step-item.is-active .dc-step-head { color: #1971c2; }
+  .dc-step-badge { flex: none; font-weight: 600; }
+  .dc-step-time { flex: none; font-variant-numeric: tabular-nums; }
+  .dc-step-silent { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; }
+  .dc-cue { display: grid; grid-template-columns: 2.9em minmax(0, 1fr); column-gap: 6px; padding: 3px 8px 3px 0; border-radius: 6px; color: #1e1e1e; font-size: 14px; line-height: 1.55; cursor: pointer; transition: background-color .15s ease, color .15s ease; }
+  .dc-cue:hover { background: rgba(0,0,0,.035); }
+  .dc-cue.is-past { color: #868e96; }
+  .dc-cue.is-active { background: rgba(25,113,194,.08); box-shadow: inset 2px 0 0 #1971c2; color: #1e1e1e; }
+  .dc-cue-time { padding: 0 0 0 8px; border: 0; background: none; color: #868e96; font: inherit; font-size: 12px; line-height: calc(14px * 1.55); font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; align-self: start; }
+  .dc-cue.is-active .dc-cue-time { color: #1971c2; }
+  .dc-cue-text { min-width: 0; overflow-wrap: anywhere; }
+  .dc-word { border-radius: 3px; }
+  .dc-word.is-current { background: #fff3bf; box-shadow: 0 0 0 2px #fff3bf; }
+  .dc-anchor { padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: inherit; text-decoration: underline dotted rgba(25,113,194,.65); text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
+  .dc-anchor:hover { color: #1971c2; text-decoration-style: solid; }
+  .dc-anchor:focus-visible { outline-offset: 1px; border-radius: 3px; }
+  .dc-match { background: #ffec99; color: #1e1e1e; border-radius: 2px; }
+  @media (max-width: 420px) {
+    .dc-controls { gap: 4px; }
+    .dc-play, .dc-download, .dc-transcript-toggle { width: 28px; font-size: 13px; }
+    .dc-speed { min-width: 36px; padding: 0 4px; font-size: 11.5px; }
+    .dc-time { min-width: 66px; font-size: 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dc-cue { transition: none; }
+  }
   @media (prefers-color-scheme: dark) {
     body { color: #ddd; }
-    .dc-play, .dc-sound, .dc-download { background: #2a2a2a; color: #eee; border-color: rgba(255,255,255,.2); }
+    .dc-play, .dc-download, .dc-speed, .dc-transcript-toggle { background: #2a2a2a; color: #eee; border-color: rgba(255,255,255,.2); }
+    .dc-speed:not([data-speed="1"]) { color: #74c0fc; border-color: rgba(116,192,252,.5); }
+    .dc-transcript-toggle[aria-expanded="true"] { background: #1b2d40; border-color: rgba(116,192,252,.5); color: #74c0fc; }
+    .dc-controls button:focus-visible, .dc-seek:focus-visible, .dc-transcript button:focus-visible, .dc-transcript-filter:focus-visible, .dc-transcript-list:focus-visible { outline-color: #4dabf7; }
     .dc-note { color: #ff8787; }
     .dc-time { color: #aaa; }
+    .dc-transcript { background: #1f1f21; border-color: rgba(255,255,255,.14); }
+    .dc-transcript-head { border-bottom-color: rgba(255,255,255,.1); }
+    .dc-transcript-filter { background: #2a2a2a; border-color: rgba(255,255,255,.2); color: #eee; }
+    .dc-transcript-count, .dc-transcript-empty { color: #aaa; }
+    .dc-transcript-follow { background: #2a2a2a; border-color: rgba(116,192,252,.5); color: #74c0fc; }
+    .dc-transcript-keys { border-top-color: rgba(255,255,255,.1); color: #8a8f98; }
+    .dc-transcript-keys kbd { border-color: rgba(255,255,255,.2); color: #ccc; }
+    .dc-step-item + .dc-step-item { border-top-color: rgba(255,255,255,.08); }
+    .dc-step-head { color: #8a8f98; }
+    .dc-step-head:hover { color: #eee; }
+    .dc-step-item.is-active .dc-step-head, .dc-cue.is-active .dc-cue-time { color: #74c0fc; }
+    .dc-cue { color: #e6e6e6; }
+    .dc-cue:hover { background: rgba(255,255,255,.05); }
+    .dc-cue.is-past, .dc-cue-time { color: #8a8f98; }
+    .dc-cue.is-active { background: rgba(77,171,247,.12); box-shadow: inset 2px 0 0 #4dabf7; color: #f1f1f1; }
+    .dc-word.is-current { background: rgba(255,212,59,.3); box-shadow: 0 0 0 2px rgba(255,212,59,.3); }
+    .dc-anchor { text-decoration-color: rgba(116,192,252,.7); }
+    .dc-anchor:hover { color: #74c0fc; }
+    .dc-match { background: #7c5c00; color: #fff; }
   }
 </style>
 <script>window.EXCALIDRAW_ASSET_PATH = ${quoted};</script>
@@ -147,6 +236,8 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
   const origin = new URL(base).origin;
   const page = playerPage(base);
   const relay = options.audioRelay ?? new URL("/audio", origin).href;
+  const exportPage = new URL("/export", options.exportOrigin ?? origin);
+  const exportRelay = options.audioRelay ?? new URL("/audio", exportPage).href;
   const docsDir = options.docsDir ?? path.join(packageRoot, "docs");
   const version = options.version ?? embeddedVersion ?? JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8")).version;
   const docs = new Map<string, Promise<string>>();
@@ -185,33 +276,57 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     }).join("\n\n");
   }
 
-  async function show(input: unknown, narration?: { step: number; audio: string }[]) {
+  async function show(input: unknown, narration: { step: number; audio: string }[] | undefined, output: z.infer<typeof OUTPUT> = "player", speed?: number) {
+    const failure = (message: string) => ({
+      ...text(message, true),
+      // Hosts may still mount the statically bound widget for a link-only call.
+      ...(output === "link" && { _meta: { drawcastExport: { message } } }),
+    });
     let script = input;
     if (typeof script === "string") {
       try {
         script = JSON.parse(script);
       } catch (e) {
-        return text(`"script" is not valid JSON: ${(e as Error).message}`, true);
+        return failure(`"script" is not valid JSON: ${(e as Error).message}`);
       }
     }
     const { report, request } = await preparePreview(script);
     const warnings = report.warnings.map((w) => `warning  ${w}`);
     if (!request) {
       const lines = [...report.errors.map((e) => `error    ${e}`), ...warnings];
-      return text(`The script has ${report.errors.length} error(s). Fix them and call show_drawcast again.\n${lines.join("\n")}`, true);
+      return failure(`The script has ${report.errors.length} error(s). Fix them and call show_drawcast again.\n${lines.join("\n")}`);
     }
     const steps = request.script.steps.length;
     let voiced = "";
     if (narration?.length) {
-      const { errors, voice } = narrationLinks(narration, request.script.steps, relay);
-      if (errors.length) return text(`The narration has ${errors.length} error(s). Fix them and call show_drawcast again.\n${errors.map((e) => `error    ${e}`).join("\n")}`, true);
+      const { errors, voice } = narrationLinks(narration, request.script.steps, output === "player" ? relay : exportRelay);
+      if (errors.length) return failure(`The narration has ${errors.length} error(s). Fix them and call show_drawcast again.\n${errors.map((e) => `error    ${e}`).join("\n")}`);
       Object.assign(request, { voice });
-      voiced = " The viewer hears the recorded narration when they turn sound on. If a recording can't be fetched (links expire), the browser's voice reads it instead.";
+      voiced = " The viewer hears the recorded narration: the player has no mute. If a recording can't be fetched (links expire), the browser's voice reads it instead.";
     }
-    return { ...text([`Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).${voiced}`, ...warnings].join("\n")), _meta: { drawcast: request } };
+    if (speed !== undefined) Object.assign(request, { speed });
+    const playing = `Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).${voiced}`;
+    const player = { drawcast: request };
+    if (output === "player") return { ...text([playing, ...warnings].join("\n")), _meta: player };
+
+    const url = new URL(exportPage);
+    url.hash = await packRequest(request);
+    const exportUrl = url.href;
+    if (exportUrl.length > MAX_LINK) {
+      const message = "The MP4 export link is too long. Shorten the script or simplify large inline images, then try again.";
+      if (output === "link") return failure(message);
+      return { ...text([playing, message, ...warnings].join("\n")), _meta: player };
+    }
+    const exportText = `Open this MP4 export link to generate the video in your browser:\n${exportUrl}`;
+    const lines = output === "both" ? [playing, exportText, ...warnings] : [exportText, ...warnings];
+    return {
+      ...text(lines.join("\n")),
+      structuredContent: { exportUrl },
+      _meta: output === "both" ? player : { drawcastExport: { exportUrl } },
+    };
   }
 
-  const csp = { connectDomains: [origin], resourceDomains: [origin] };
+  const csp = { connectDomains: [...new Set([origin, new URL(exportRelay).origin])], resourceDomains: [origin] };
 
   /** One server per request: the SDK serves each exchange with a fresh instance. */
   function server(): McpServer {
@@ -243,8 +358,8 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     });
     s.registerTool("show_drawcast", {
       title: "Show a whiteboard animation",
-      description: "Check a Drawcast script and play it in the chat as an animated whiteboard: the diagram is drawn step by step with each step's sentences as captions, and optionally with recorded narration from a text-to-speech tool. Use it to explain how something works. Read the guide first.",
-      inputSchema: z.object({ script: SCRIPT, narration: NARRATION }),
+      description: "Check a Drawcast script and play it in the chat as an animated whiteboard: the diagram is drawn step by step with each step's sentences as captions, and optionally with recorded narration from a text-to-speech tool. Use it to explain how something works. When asked for an MP4 export link, use output link for just the link or both for the player and link. Give the user the complete returned exportUrl to generate the MP4 in their browser. Read the guide first.",
+      inputSchema: z.object({ script: SCRIPT, narration: NARRATION, output: OUTPUT, speed: SPEED }),
       annotations: { title: "Show a whiteboard animation", readOnlyHint: true, openWorldHint: false },
       _meta: {
         ui: { resourceUri: APP_URI },
@@ -253,12 +368,12 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
         "openai/toolInvocation/invoking": "Drawing the whiteboard…",
         "openai/toolInvocation/invoked": "Whiteboard ready",
       },
-    }, ({ script, narration }) => show(script, narration));
+    }, ({ script, narration, output, speed }) => show(script, narration, output, speed));
     const appMeta = { ui: { csp, prefersBorder: false } };
     s.registerResource("drawcast-player", APP_URI, { title: "Drawcast player", mimeType: APP_MIME, _meta: appMeta }, () => ({
       contents: [{ uri: APP_URI, mimeType: APP_MIME, text: page, _meta: appMeta }],
     }));
-    const chatgptMeta = { "openai/widgetCSP": { connect_domains: [origin], resource_domains: [origin] }, "openai/widgetPrefersBorder": false };
+    const chatgptMeta = { "openai/widgetCSP": { connect_domains: csp.connectDomains, resource_domains: csp.resourceDomains }, "openai/widgetPrefersBorder": false };
     s.registerResource("drawcast-player-chatgpt", CHATGPT_URI, { title: "Drawcast player (ChatGPT)", mimeType: CHATGPT_MIME, _meta: chatgptMeta }, () => ({
       contents: [{ uri: CHATGPT_URI, mimeType: CHATGPT_MIME, text: page, _meta: chatgptMeta }],
     }));

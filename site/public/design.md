@@ -9,7 +9,7 @@ The home page is a precise, quiet page around loose, hand-drawn films. The films
 
 It has six parts, in this order:
 
-1. **The top.** The logo's stripes link to the page in the current language. Then Game, GitHub and Privacy, and the language switch: English at `/`, Chinese at `/zh`. Under them, the word `drawcast` runs from one edge of the window to the other. Then the heading, three sentences, the button and the address, with an arrow drawn from the wordmark down to the first film.
+1. **The top.** The logo links to the page in the current language. Then Game, GitHub and Privacy, and the language switch: English at `/`, Chinese at `/zh`. Under them, the word `drawcast` runs from one edge of the window to the other. Then the heading, three sentences, the button and the address, with an arrow drawn from the wordmark down to the first film.
 2. **Start**, on sand. Three numbered steps: copy the address, add it as a connector, ask for a drawing.
 3. **How**, at `#how`. One step of a real script, the three parts (the model writes, Drawcast checks, your browser draws), and the second film.
 4. **Why**, on gold. One sentence, the reason, and the one number from the research.
@@ -20,9 +20,9 @@ Do not add a part for something the films already say. If something new seems ne
 
 ## The board
 
-- The page is the same white as the films, so a film and the page are one whiteboard. A film has no frame, shadow, tint or rounded corners. The small posters in Thirteen ways have a 1px horn outline, since they sit side by side.
+- The page is the same white as the films, so a film and the page are one whiteboard. A film has a 1px light hairline (`--edge`) so its edge shows on the board, and 12px rounded corners like the note at the bottom of the window. It has no shadow or tint. The small posters in Thirteen ways have a 1px horn outline, since they sit side by side.
 - White, sand, gold and horn take turns down the page. Two coloured parts never touch.
-- A film is as wide as the page, or as wide as fits the window's height. Its caption sits under a hairline: **Fig.** and a number, the film's name, and its length.
+- A film is as wide as the page. Its caption sits under a hairline: **Fig.** and a number, the film's name, and its length.
 - The wordmark is Sansita 800, sized from the window's width so it always fits exactly. If its letter spacing changes, measure its width again and set `--wordmark` in `home.css`. Never stretch it.
 - The three strokes are the arrow, the rings around the step numbers, and the underline in Why. Each draws itself once, when it is first seen. Do not add wobbly borders or other hand-drawn decoration: the films are the drawing.
 - Text is real text in both languages. Statements are Onest 300 and large. Only the script is smaller than 15px.
@@ -46,14 +46,14 @@ At `/game`, visitors rank videos that different AI models made about the same to
 | Horn | `oklch(20% 0.028 282)` | Text, outlines, and the chosen video and language |
 | Pale lavender | `oklch(93% 0.012 292)` | The other video or language when the pointer is over it |
 | Fur | `oklch(97% 0.009 292)` | Text on horn |
-| Gold | `oklch(86% 0.165 88)` | The main buttons, the stripes in the logo, the Why part, the wordmark at the end, the marked word in the script, focus on horn, and progress, playing and the winner in the game |
+| Gold | `oklch(86% 0.165 88)` | The main buttons, the Why part, the wordmark at the end, the marked word in the script, focus on horn, and progress, playing and the winner in the game |
 | Sand | `oklch(80% 0.06 75)` | The Start part of the home page |
 
-The logo is three gold stripes with a thin horn outline, next to `drawcast` in Sansita 800. On the home page the stripes stand alone at the top, since the wordmark is right below them. The stripes come from the markings on the maker's character. On the home page, statements are Onest 300, text is Onest 400, and captions, the address and the script use the device's monospace font. The game and the other pages use Onest 600. Chinese uses the device's own font. Buttons on the home page are pills with a 2px outline. On the other pages corners are 12px and outlines are 2px. The favicon is a gold V on azure, from the same markings. Never draw the character.
+The logo is the Ribbon, the same mark as the Drawcast app: one white stroke with a yellow pen tip on an azure tile, next to `drawcast` in Sansita 800. On the home page the mark stands alone at the top, since the wordmark is right below it. On the home page, statements are Onest 300, text is Onest 400, and captions, the address and the script use the device's monospace font. The game and the other pages use Onest 600. Chinese uses the device's own font. Buttons on the home page are pills with a 2px outline. On the other pages corners are 12px and outlines are 2px. The favicon is the same Ribbon tile. Never draw the character.
 
 ## Behaviour
 
-- A film never starts by itself and never starts muted. It shows its drawing with a **Play, with sound** button in its lower left corner. Pressing it starts the film with sound and brings in the browser's controls. Only one film plays at a time. Without JavaScript, the films have the browser's controls from the start.
+- A film never starts by itself and never starts muted. It shows its drawing with one gold **Play, with sound** button in its middle. Once started, a press anywhere on the film plays or pauses it, and a ring flashes from the middle. A slim horn bar at the bottom holds play and pause, a seek track in gold, the time, sound, and full screen. The bar stays while the film is paused. While it plays, the bar shows only when the pointer moves or a control has focus, so it never covers the captions drawn into the film. On a touch screen, a tap on the film plays or pauses it too, and the bar stays for two seconds after each tap. A double-click goes full screen, but two quick taps only pause and play again. The film itself takes keyboard focus. Space, K or Enter plays and pauses. The left and right arrows go back and forward 5 seconds, J and L 10 seconds. Home or 0 goes to the start, End to the end, and 1 to 9 to that tenth of the film. The up and down arrows change the volume, M mutes, F goes full screen. Only one film plays at a time. Without JavaScript, the films have the browser's controls from the start.
 - The button says **Copy the connector URL**, and the address itself is a second button in Start and at the end. Each copies only `https://drawcast.me/mcp`. After copying, the control says **Copied** for four seconds without changing width, and a note at the bottom of the window says what to do next. If the browser blocks copying, the note shows the address and the address on the page is selected, so the visitor can copy it. It never claims to have copied when it has not.
 - The posters in Thirteen ways preview their films without sound: while the pointer is over one, or switched on and off with a press or the keyboard. One plays at a time, and a film only loads when it is previewed. They never name or hint at a model.
 - The languages are real links, so they work without JavaScript. Without JavaScript, the copy button is hidden and the address stays on the page.

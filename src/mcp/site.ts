@@ -5,6 +5,9 @@
 import { relayAudio } from "./relay.ts";
 import { createMcpHandler } from "./server.ts";
 
+// The link contains the prepared board, so send it to the public export page regardless of forwarded headers.
+const EXPORT_ORIGIN = "https://drawcast.me";
+
 const handlers = new Map<string, (request: Request) => Promise<Response>>();
 const HOST = /^[a-z0-9.-]+(:\d{1,5})?$/i;
 
@@ -25,7 +28,7 @@ export function handle(request: Request): Promise<Response> {
   if (!handler) {
     // a deployment is reached under a few names (production, preview URLs); forget the oldest beyond that
     if (handlers.size >= 16) handlers.delete(handlers.keys().next().value!);
-    handler = createMcpHandler({ playerBase: `${origin}/player/` });
+    handler = createMcpHandler({ playerBase: `${origin}/player/`, exportOrigin: EXPORT_ORIGIN });
     handlers.set(origin, handler);
   }
   return handler(request);
