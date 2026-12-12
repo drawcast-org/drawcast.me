@@ -49,7 +49,8 @@ test("the home page's film player", async (t) => {
       }
     });
     await page.goto(`${ORIGIN}/`, { waitUntil: "load" });
-    await page.$eval("#video", (film) => film.scrollIntoView({ block: "center" }));
+    // the page scrolls smoothly, and a tap sent before it arrives would miss the film
+    await page.$eval("#video", (film) => film.scrollIntoView({ block: "center", behavior: "instant" }));
     return { page, errors };
   }
 
