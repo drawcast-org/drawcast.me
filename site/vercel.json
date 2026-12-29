@@ -95,6 +95,10 @@
       "destination": "/privacy.html"
     },
     {
+      "source": "/voice",
+      "destination": "/voice.html"
+    },
+    {
       "source": "/export",
       "destination": "/export.html"
     }

@@ -908,6 +908,7 @@ async function play(request: LiveRequest) {
   current = request;
   showNote("");
   disposeRecorded();
+  delete root.dataset.voice;
   voicing.abort();
   const { signal } = (voicing = new AbortController());
   if (typeof request.speed === "number") playbackSpeed = normalizeSpeed(request.speed);
@@ -934,6 +935,8 @@ async function play(request: LiveRequest) {
       const track = layTrack(voice.context, voice.clips, schedule.stepStarts, duration);
       recorded = buildRecordedTrack(voice.context, track);
     }
+    // which voice reads this one, for the page at drawcast.me/voice and the tests
+    root.dataset.voice = voice?.steps ? "own" : voice ? "recorded" : "browser";
     lines = captionCues(narration, schedule.stepStarts);
     captionStrip.hidden = !captions || lines.length === 0;
     lang = /[\u3400-\u9fff]/.test(lines.map((l) => l.text).join("")) ? "zh-CN" : "en-US";

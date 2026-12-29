@@ -29,10 +29,19 @@ test("the player's own voice reads Chinese, and leaves words it would spell to t
 /** Serves the built site; `missing` paths answer 404. */
 async function serve(t, missing = () => false) {
   const asked = [];
+  let handle;
   const server = createServer(async (req, res) => {
     const { pathname } = new URL(req.url, "http://localhost");
     asked.push(pathname);
-    const file = path.join(site, pathname === "/export" ? "export.html" : path.normalize(pathname));
+    if (pathname === "/mcp") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const origin = `http://${req.headers.host}`;
+      handle ??= createMcpHandler({ playerBase: `${origin}/player/` });
+      const response = await handle(new Request(`${origin}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: Buffer.concat(chunks) }));
+      return res.writeHead(response.status, { "content-type": response.headers.get("content-type") }).end(await response.text());
+    }
+    const file = path.join(site, ["/export", "/voice"].includes(pathname) ? `${pathname}.html` : path.normalize(pathname));
     const headers = { "access-control-allow-origin": "*" };
     if (missing(pathname) || !file.startsWith(site)) return res.writeHead(404, headers).end();
     try {
@@ -149,6 +158,25 @@ test("without the voice's files, or for a script that is not for it, the browser
   assert.deepEqual(await read("缓存很快。", (name) => name.endsWith(".wasm")).then((asked) => asked.length > 1), true, "it was tried");
   assert.deepEqual(await read("用 React 写页面。"), [], "nothing is fetched for a script the voice would spell");
   assert.deepEqual(await read("A cache is fast."), [], "nor for one in English");
+});
+
+test("the page to try the voice plays what is typed, and says which voice reads it", async (t) => {
+  if (!needed(t)) return;
+  const { origin } = await serve(t);
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(`${origin}/voice`);
+  const read = async (text, expected) => {
+    await page.$eval("#text", (area, text) => { if (text) area.value = text; }, text);
+    await page.click("#go");
+    await page.waitForFunction((expected) => document.getElementById("which").textContent.includes(expected), { timeout: 30_000 }, expected);
+    assert.ok(await page.$eval("#player", (frame) => frame.clientHeight) > 150, "the whiteboard has room");
+  };
+  await read("", "正在用新的中文语音");
+  await page.click("#sample");
+  await read("", "正在用新的中文语音");
+  await read("第一行。\n第二行有一点长，要在卡片上换行才放得下，不能跑到外面去。", "正在用新的中文语音");
 });
 
 test("a saved video of a Chinese whiteboard has the voice in it", async (t) => {
