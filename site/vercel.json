@@ -16,7 +16,7 @@
       "headers": [
         {
           "key": "Vary",
-          "value": "Accept"
+          "value": "Accept, User-Agent"
         },
         {
           "key": "Link",
@@ -51,6 +51,17 @@
     {
       "source": "/audio",
       "destination": "/api/audio"
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(?:Googlebot|Google Favicon|Google-InspectionTool|GoogleOther|bingbot).*"
+        }
+      ],
+      "destination": "/home.html"
     },
     {
       "source": "/",
