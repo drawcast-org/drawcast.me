@@ -4,7 +4,7 @@
  * narration as captions. When the result brings recordings (`voice`, one link per step, from a text-to-speech tool
  * by way of the relay in src/mcp/relay.ts), each step lasts as long as its recording and plays it through a
  * pitch-preserving `<audio>` element, so playback speed changes keep voices natural and frame-locked.
- * A Chinese script without them is said by the player's own voice (speech.ts), which plays in the same way.
+ * A Chinese or English script without them is said by the player's own voices (speech.ts), which play in the same way.
  * Otherwise each sentence is timed by estimate, the browser's own speech synthesis reads each sentence as it
  * starts, and the picture waits at a sentence's end until the voice has finished it.
  * The sound is always on: there is no mute. A video never starts muted. Where the browser lets the frame make sound
@@ -30,7 +30,7 @@ import {
   type TranscriptCue,
   type TranscriptStep,
 } from "./transcript.ts";
-import { isChinese, speakScript } from "./speech.ts";
+import { speakScript, spokenLanguage } from "./speech.ts";
 import { encodeWav, fetchRecordings, layTrack } from "./voice.ts";
 import type { StepAudio } from "../shared/types.ts";
 import type { PlayerApi } from "./main.ts";
@@ -843,7 +843,7 @@ interface Voiced {
 }
 
 /**
- * The recordings for `request`, else the player's own voice for a Chinese script, or null to time the script by
+ * The recordings for `request`, else the player's own voice where it has one for the language, or null to time the script by
  * estimate and leave it to the browser's voice.
  */
 async function recordings(request: LiveRequest, signal: AbortSignal): Promise<Voiced | null> {
@@ -857,7 +857,7 @@ async function recordings(request: LiveRequest, signal: AbortSignal): Promise<Vo
       console.warn("drawcast: playing without the recordings, since one could not be loaded:", e);
     }
   }
-  if (signal.aborted || !isChinese(request.script.steps.map((step) => step.say ?? "").join(""))) return null;
+  if (signal.aborted || !spokenLanguage(request.script)) return null;
   const spoken = await speakScript(request.script, context(), {
     base: assetBase(), hurry: true, signal,
     progress: (done) => {
@@ -936,7 +936,7 @@ async function play(request: LiveRequest) {
       recorded = buildRecordedTrack(voice.context, track);
     }
     // which voice reads this one, for the page at drawcast.me/voice and the tests
-    root.dataset.voice = voice?.steps ? "own" : voice ? "recorded" : "browser";
+    root.dataset.voice = voice?.steps ? `own-${spokenLanguage(request.script)}` : voice ? "recorded" : "browser";
     lines = captionCues(narration, schedule.stepStarts);
     captionStrip.hidden = !captions || lines.length === 0;
     lang = /[\u3400-\u9fff]/.test(lines.map((l) => l.text).join("")) ? "zh-CN" : "en-US";

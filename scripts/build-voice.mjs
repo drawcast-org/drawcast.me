@@ -1,4 +1,4 @@
-// Makes voice/, the Chinese voice that runs in the viewer's browser: mili-tts (https://github.com/kevinzhow/mili-tts,
+// Makes voice/mili, the Chinese voice that runs in the viewer's browser: mili-tts (https://github.com/kevinzhow/mili-tts,
 // Apache-2.0), compiled to WebAssembly from a pinned commit, with its models from Hugging Face checked by SHA-256.
 // The result is committed, so a normal build needs none of this. Run it only to take a newer version:
 //
@@ -22,7 +22,7 @@ const MODELS = [
 ];
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const out = path.join(root, "voice");
+const out = path.join(root, "voice/mili");
 const cargoHome = process.env.CARGO_HOME ?? path.join(homedir(), ".cargo");
 const run = (command, args, options = {}) => execFileSync(command, args, { stdio: "inherit", ...options });
 

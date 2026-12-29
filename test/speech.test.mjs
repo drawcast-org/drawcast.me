@@ -8,22 +8,37 @@ import { ALL_FORMATS, BufferSource, Input } from "mediabunny";
 import { findBrowser, launchBrowser } from "./browser.ts";
 import { createMcpHandler } from "../src/mcp/server.ts";
 import { packRequest } from "../src/player/share.ts";
-import { isChinese, spelledWords, suits } from "../src/player/speech.ts";
+import { plainEnglish } from "../src/player/english.ts";
+import { pieces, spokenLanguage } from "../src/player/speech.ts";
 
 const site = path.join(import.meta.dirname, "..", "site", "public");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".json": "application/json", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
 const says = (...lines) => ({ drawcast: 1, steps: lines.map((say) => ({ say })) });
 
-test("the player's own voice reads Chinese, and leaves words it would spell to the browser's voice", () => {
-  assert.equal(isChinese("缓存 cache"), true);
-  assert.equal(isChinese("A cache"), false);
-  assert.equal(isChinese("東京へ行く"), false, "Japanese shares the characters");
-  assert.deepEqual(spelledWords("把 API 请求发给 DNS，用 Python 和 iPhone"), [], "capitals are spelled anyway, and some words have a reading");
-  assert.deepEqual(spelledWords("用 React 写 cache"), ["React", "cache"]);
-  assert.equal(suits(says("延迟从 200ms 降到 15 ms。"), true), true, "units are read with their number");
-  assert.equal(suits(says("用 React 写页面。"), true), false);
-  assert.equal(suits(says("用 React 写页面。"), false), true, "spelled words are better than silence");
-  assert.equal(suits(says("A cache."), false), false);
+test("the player's own voices read Chinese and English, and no other language", () => {
+  assert.equal(spokenLanguage(says("缓存 cache", "A cache.")), "chinese");
+  assert.equal(spokenLanguage(says("A cache keeps the answer close.")), "english");
+  assert.equal(spokenLanguage(says("東京へ行く")), null, "Japanese shares the characters");
+  assert.equal(spokenLanguage(says("Où est la bibliothèque ?")), null);
+  assert.equal(spokenLanguage(says("Привет")), null);
+  assert.equal(spokenLanguage({ drawcast: 1, steps: [{}] }), null);
+});
+
+test("in a Chinese sentence, the English voice says the words the Chinese one would spell", () => {
+  const read = (sentence) => pieces(sentence).map(({ language, text }) => `${language[0]}:${text}`);
+  assert.deepEqual(read("把 API 请求发给 DNS，用 Python 只要 200 ms。"), ["c:把 API 请求发给 DNS，用 Python 只要 200 ms。"], "capitals, units and words it has a reading for stay");
+  assert.deepEqual(read("用 React 写页面，再加一层 cache。"), ["c:用 ", "e:React,", "c: 写页面，再加一层 ", "e:cache"]);
+  assert.deepEqual(read("Drawcast"), ["e:Drawcast"]);
+  assert.deepEqual(read("这叫 load balancing，很常见。"), ["c:这叫 ", "e:load balancing,", "c:，很常见。"], "words side by side are said in one go");
+});
+
+test("English is written out where the voice has no reading for it", () => {
+  assert.equal(plainEnglish("It takes 15 ms."), "It takes 15 milliseconds.");
+  assert.equal(plainEnglish("1 GB or 2.5 GB"), "1 gigabyte or 2.5 gigabytes");
+  assert.equal(plainEnglish("E = mc²"), "E equals MC squared");
+  assert.equal(plainEnglish("useState calls npm"), "use State calls NPM");
+  assert.equal(plainEnglish("1,250 of 21,250"), "1 thousand 250 of 21,250");
+  assert.equal(plainEnglish("Dr. Smith vs. the 3H team"), "Dr. Smith vs. the 3H team");
 });
 
 /** Serves the built site; `missing` paths answer 404. */
@@ -90,7 +105,7 @@ async function chat(t, browser, origin, script, { synthesis = true } = {}) {
     window.utterances = [];
     if (synthesis) {
       Object.defineProperty(window, "speechSynthesis", { configurable: true, value: {
-        getVoices: () => ["zh-CN", "en-US"].map((lang) => ({ lang, localService: true, name: "Test voice", default: true })),
+        getVoices: () => ["zh-CN", "en-US", "fr-FR"].map((lang) => ({ lang, localService: true, name: "Test voice", default: true })),
         addEventListener() {}, cancel() {}, speak(u) { window.utterances.push(u.text); setTimeout(() => u.onend?.(), 50); },
       } });
       window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
@@ -138,13 +153,23 @@ test("in a chat, a Chinese whiteboard is read by the player's own voice", async 
     assert.deepEqual(utterances, [], "the browser's voice does not speak as well");
   });
 
-  await t.test("it speaks where the page has no speech synthesis, even words it has to spell", async () => {
+  await t.test("it speaks where the page has no speech synthesis, with English words in it", async () => {
     const frame = await chat(t, browser, origin, { drawcast: 1, steps: ["用 React 写页面。"].map(box) }, { synthesis: false });
     await frame.waitForFunction(() => window.track?.currentTime > 0.3, { timeout: 20_000 });
   });
+
+  await t.test("an English one is read too, and fetches nothing of the Chinese voice", async () => {
+    const { origin, asked } = await serve(t);
+    const frame = await chat(t, browser, origin, { drawcast: 1, steps: ["A cache keeps the answer close."].map(box) }, { synthesis: false });
+    await frame.waitForFunction(() => window.track?.currentTime > 0.3, { timeout: 20_000 });
+    const length = await frame.evaluate(() => window.track.duration);
+    assert.ok(length > 2 && length < 7, `${length} s`);
+    assert.ok(asked.some((name) => name.includes("/voice/darian-")));
+    assert.ok(!asked.some((name) => /\/voice\/(mili|yomi|suqing)-/.test(name)));
+  });
 });
 
-test("without the voice's files, or for a script that is not for it, the browser's voice reads", async (t) => {
+test("without the voice's files, or for a language it does not have, the browser's voice reads", async (t) => {
   if (!needed(t)) return;
   const browser = await launchBrowser();
   t.after(() => browser.close());
@@ -156,8 +181,8 @@ test("without the voice's files, or for a script that is not for it, the browser
     return asked.filter((name) => name.includes("/voice"));
   };
   assert.deepEqual(await read("缓存很快。", (name) => name.endsWith(".wasm")).then((asked) => asked.length > 1), true, "it was tried");
-  assert.deepEqual(await read("用 React 写页面。"), [], "nothing is fetched for a script the voice would spell");
-  assert.deepEqual(await read("A cache is fast."), [], "nor for one in English");
+  assert.deepEqual(await read("A cache is fast.", (name) => name.endsWith(".wasm")).then((asked) => asked.length > 1), true, "also in English");
+  assert.deepEqual(await read("Où est la bibliothèque ?"), [], "nothing is fetched for French");
 });
 
 test("the page to try the voice plays what is typed, and says which voice reads it", async (t) => {
@@ -176,10 +201,11 @@ test("the page to try the voice plays what is typed, and says which voice reads 
   await read("", "正在用新的中文语音");
   await page.click("#sample");
   await read("", "正在用新的中文语音");
+  await read("A cache keeps the answer close.", "正在用新的英文语音");
   await read("第一行。\n第二行有一点长，要在卡片上换行才放得下，不能跑到外面去。", "正在用新的中文语音");
 });
 
-test("a saved video of a Chinese whiteboard has the voice in it", async (t) => {
+test("a saved video has the voices in it", async (t) => {
   if (!needed(t)) return;
   const { origin } = await serve(t);
   const browser = await launchBrowser();
@@ -189,7 +215,7 @@ test("a saved video of a Chinese whiteboard has the voice in it", async (t) => {
   await page.goto(`${origin}/export`);
   const encodes = await page.evaluate(async () => typeof VideoEncoder !== "undefined" && (await VideoEncoder.isConfigSupported({ codec: "avc1.640028", width: 1920, height: 1080 })).supported);
   if (!encodes) return t.skip("this browser has no H.264 encoder");
-  const script = { drawcast: 1, title: "缓存", steps: [box("缓存很快。", 0)] };
+  const script = { drawcast: 1, title: "缓存", steps: [box("缓存很快。", 0), box("用 React 写。", 1)] };
   await page.goto(`${origin}/export#${await packRequest({ script, images: {}, math: {}, output: { width: 1280, height: 720 } })}`);
   await page.waitForFunction(() => document.getElementById("done")?.hidden === false || /Could not/.test(document.getElementById("status")?.textContent ?? ""), { timeout: 120_000 });
   const result = await page.evaluate(async () => {

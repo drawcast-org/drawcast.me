@@ -4,7 +4,7 @@
  * files. Everything happens on this device: the drawing page paints each frame with its caption, the browser's own
  * H.264 encoder takes it from the canvas, and Mediabunny puts the frames and any recorded narration in an MP4.
  *
- * A Chinese whiteboard without recordings is said again by the player's own voice (speech.ts). Narration the browser's
+ * A Chinese or English whiteboard without recordings is said again by the player's own voices (speech.ts). Narration the browser's
  * voice read aloud cannot be recorded, so then the video has captions and no sound.
  */
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, canEncodeVideo, getFirstEncodableAudioCodec } from "mediabunny";
