@@ -4,7 +4,8 @@
  * files. Everything happens on this device: the drawing page paints each frame with its caption, the browser's own
  * H.264 encoder takes it from the canvas, and Mediabunny puts the frames and any recorded narration in an MP4.
  *
- * Narration the browser read aloud cannot be recorded, so without recordings the video has captions and no sound.
+ * A Chinese or English whiteboard without recordings is said again by the player's own voices (speech.ts). Narration the browser's
+ * voice read aloud cannot be recorded, so then the video has captions and no sound.
  */
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, canEncodeVideo, getFirstEncodableAudioCodec } from "mediabunny";
 import { captionCues, captionPages } from "./captions.ts";
@@ -12,6 +13,7 @@ import { drawHeading, headingBackground, scriptHeading } from "./heading.ts";
 import { CAPTION_FONT, type PlayerApi } from "./main.ts";
 import { estimateNarration, fitStep } from "./timing.ts";
 import { unpackRequest, videoFileName, type LiveRequest } from "./share.ts";
+import { speakScript } from "./speech.ts";
 import { fetchRecordings, layTrack } from "./voice.ts";
 import type { StepAudio } from "../shared/types.ts";
 
@@ -64,10 +66,18 @@ function withCancellation<T>(operation: Promise<T>, signal: AbortSignal): Promis
   });
 }
 
-async function recordedTrack(request: LiveRequest, signal: AbortSignal): Promise<{ clips: (AudioBuffer | null)[]; context: OfflineAudioContext } | string> {
+async function recordedTrack(request: LiveRequest, signal: AbortSignal): Promise<{ clips: (AudioBuffer | null)[]; steps?: (StepAudio | null)[]; context: OfflineAudioContext } | string> {
   checkCancelled(signal);
-  if (!request.voice?.some(Boolean)) return "The chat read this whiteboard aloud with your browser's voice, which can't be recorded, so the video has captions and no sound.";
   const context = new OfflineAudioContext(1, 1, SAMPLE_RATE);
+  const ownVoice = async () => {
+    const base = (window as unknown as { EXCALIDRAW_ASSET_PATH?: string }).EXCALIDRAW_ASSET_PATH ?? location.href;
+    const spoken = await speakScript(request.script, context, { base, hurry: false, signal });
+    checkCancelled(signal);
+    return spoken && { context, ...spoken };
+  };
+  if (!request.voice?.some(Boolean)) {
+    return await ownVoice() ?? "The chat read this whiteboard aloud with your browser's voice, which can't be recorded, so the video has captions and no sound.";
+  }
   try {
     const clips = await fetchRecordings(request.voice, context, signal);
     checkCancelled(signal);
@@ -75,7 +85,7 @@ async function recordedTrack(request: LiveRequest, signal: AbortSignal): Promise
   } catch (e) {
     if (signal.aborted) throw e;
     console.warn("drawcast: saving without the recorded voice:", e);
-    return "The recorded voice could not be loaded (its links expire after a few hours), so the video has captions and no sound.";
+    return await ownVoice() ?? "The recorded voice could not be loaded (its links expire after a few hours), so the video has captions and no sound.";
   }
 }
 
@@ -116,7 +126,7 @@ async function render(request: LiveRequest, signal: AbortSignal): Promise<{ blob
   }
 
   // timed exactly as the chat player times it
-  const narration: (StepAudio | null)[] = recorded
+  const narration: (StepAudio | null)[] = recorded?.steps ? recorded.steps : recorded
     ? request.script.steps.map((step, i) => (recorded.clips[i] ? fitStep(step.say ?? "", recorded.clips[i]!.duration) : null))
     : estimateNarration(request.script).steps;
   const schedule = drawcast.load(narration.map((step) => step && (captions ? step : { ...step, captions: [] })));

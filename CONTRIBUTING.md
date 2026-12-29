@@ -74,4 +74,9 @@ but it stops new production deployments from going live until you undo the rollb
    `live.js` from drawcast.me/player/.
 3. **Play.** The page in the chat draws each frame on a canvas with Excalidraw. Each sentence is timed
    by estimate and shown as a caption. With sound on, the browser's speech synthesis reads each
-   sentence, and the picture waits at a sentence's end until the voice has finished it.
+   sentence, and the picture waits at a sentence's end until the voice has finished it. A Chinese or
+   English script is instead read by the player's own voices (`voice/`, `src/player/speech.ts`): a worker
+   makes the sound of every sentence first, and the steps last as long as their sound, as with recorded
+   narration. English words in a Chinese sentence are said by the English voice. The files are 1 MB for
+   English and 10 MB for Chinese, fetched only when they are needed.
+   Claude's frame allows it: its policy has `'unsafe-eval'`, which WebAssembly needs, and blob workers.

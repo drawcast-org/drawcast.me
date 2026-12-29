@@ -4,6 +4,7 @@
  * narration as captions. When the result brings recordings (`voice`, one link per step, from a text-to-speech tool
  * by way of the relay in src/mcp/relay.ts), each step lasts as long as its recording and plays it through a
  * pitch-preserving `<audio>` element, so playback speed changes keep voices natural and frame-locked.
+ * A Chinese or English script without them is said by the player's own voices (speech.ts), which play in the same way.
  * Otherwise each sentence is timed by estimate, the browser's own speech synthesis reads each sentence as it
  * starts, and the picture waits at a sentence's end until the voice has finished it.
  * The sound is always on: there is no mute. A video never starts muted. Where the browser lets the frame make sound
@@ -29,6 +30,7 @@ import {
   type TranscriptCue,
   type TranscriptStep,
 } from "./transcript.ts";
+import { speakScript, spokenLanguage } from "./speech.ts";
 import { encodeWav, fetchRecordings, layTrack } from "./voice.ts";
 import type { StepAudio } from "../shared/types.ts";
 import type { PlayerApi } from "./main.ts";
@@ -830,18 +832,43 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-/** The recordings for `request`, or null to time the script by estimate (none sent, or one could not be had). */
-async function recordings(request: LiveRequest): Promise<{ context: AudioContext; clips: (AudioBuffer | null)[] } | null> {
-  if (!request.voice?.some(Boolean) || typeof AudioContext === "undefined") return null;
-  // one for the page: browsers allow only a few, and a chat may replace the script many times
-  const context = (audioContext ??= new AudioContext());
-  try {
-    return { context, clips: await fetchRecordings(request.voice, context) };
-  } catch (e) {
-    console.warn("drawcast: playing with the browser's voice, since a recording could not be loaded:", e);
-    return null;
-  }
+/** Where the player's own files are: its fonts, its voice and, beside its folder, the export page. */
+const assetBase = () => (window as unknown as { EXCALIDRAW_ASSET_PATH?: string }).EXCALIDRAW_ASSET_PATH ?? location.href;
+
+/** The sound of each step, and when its words are said where that is known. */
+interface Voiced {
+  context: AudioContext;
+  clips: (AudioBuffer | null)[];
+  steps?: (StepAudio | null)[];
 }
+
+/**
+ * The recordings for `request`, else the player's own voice where it has one for the language, or null to time the script by
+ * estimate and leave it to the browser's voice.
+ */
+async function recordings(request: LiveRequest, signal: AbortSignal): Promise<Voiced | null> {
+  if (typeof AudioContext === "undefined") return null;
+  // one for the page: browsers allow only a few, and a chat may replace the script many times
+  const context = () => (audioContext ??= new AudioContext());
+  if (request.voice?.some(Boolean)) {
+    try {
+      return { context: context(), clips: await fetchRecordings(request.voice, context(), signal) };
+    } catch (e) {
+      console.warn("drawcast: playing without the recordings, since one could not be loaded:", e);
+    }
+  }
+  if (signal.aborted || !spokenLanguage(request.script)) return null;
+  const spoken = await speakScript(request.script, context(), {
+    base: assetBase(), hurry: true, signal,
+    progress: (done) => {
+      if (!signal.aborted) status.textContent = done < 1 ? `Loading the voice… ${Math.floor(done * 100)}%` : "Reading it aloud…";
+    },
+  });
+  return spoken && { context: context(), ...spoken };
+}
+
+/** Stops getting the voice for a script that another one has replaced. */
+let voicing = new AbortController();
 
 let heading = "";
 let headingFill = headingBackground();
@@ -881,12 +908,15 @@ async function play(request: LiveRequest) {
   current = request;
   showNote("");
   disposeRecorded();
+  delete root.dataset.voice;
+  voicing.abort();
+  const { signal } = (voicing = new AbortController());
   if (typeof request.speed === "number") playbackSpeed = normalizeSpeed(request.speed);
   syncSpeedButton();
   status.textContent = request.voice?.some(Boolean) ? "Loading the voice…" : "Drawing…";
   const title = scriptHeading(request.script);
   try {
-    const [voice] = await Promise.all([recordings(request), drawcast.prepare(request, title)]);
+    const [voice] = await Promise.all([recordings(request, signal), drawcast.prepare(request, title)]);
     if (loaded !== key) return;
     heading = title;
     headingFill = headingBackground(request.script.canvas?.background);
@@ -894,7 +924,7 @@ async function play(request: LiveRequest) {
     boardTitle.hidden = !heading;
     boardTitle.setAttribute("aria-label", heading);
     paintHeading();
-    const narration: (StepAudio | null)[] = voice
+    const narration: (StepAudio | null)[] = voice?.steps ? voice.steps : voice
       ? request.script.steps.map((step, i) => (voice.clips[i] ? fitStep(step.say ?? "", voice.clips[i]!.duration) : null))
       : estimateNarration(request.script).steps;
     const captions = request.script.captions !== false;
@@ -905,6 +935,8 @@ async function play(request: LiveRequest) {
       const track = layTrack(voice.context, voice.clips, schedule.stepStarts, duration);
       recorded = buildRecordedTrack(voice.context, track);
     }
+    // which voice reads this one, for the page at drawcast.me/voice and the tests
+    root.dataset.voice = voice?.steps ? `own-${spokenLanguage(request.script)}` : voice ? "recorded" : "browser";
     lines = captionCues(narration, schedule.stepStarts);
     captionStrip.hidden = !captions || lines.length === 0;
     lang = /[\u3400-\u9fff]/.test(lines.map((l) => l.text).join("")) ? "zh-CN" : "en-US";
@@ -954,6 +986,7 @@ function showResult(metadata: DrawcastMetadata | null | undefined) {
   }
   const result = metadata?.drawcastExport;
   if (!result) return;
+  voicing.abort();
   setPlaying(false);
   loaded = null;
   ready = false;
@@ -1043,8 +1076,7 @@ function showNote(text: string) {
 
 /** The page that saves `request` as a video, with the script in the link's fragment. */
 async function exportLink(request: LiveRequest): Promise<string> {
-  const base = (window as unknown as { EXCALIDRAW_ASSET_PATH?: string }).EXCALIDRAW_ASSET_PATH ?? location.href;
-  const url = new URL(EXPORT_PAGE, base);
+  const url = new URL(EXPORT_PAGE, assetBase());
   url.hash = await packRequest(request);
   return url.href;
 }

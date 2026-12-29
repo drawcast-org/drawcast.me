@@ -58,7 +58,8 @@ A step is one thing said and what happens on the canvas meanwhile.
 
 Steps play one after another. A spoken step lasts as long as its words take to say, by estimate; if
 its actions take longer, the next step waits for them. With sound on, the browser's voice reads each
-sentence, and the picture waits at the end of a sentence until the voice has finished it.
+sentence, and the picture waits at the end of a sentence until the voice has finished it. A Chinese or
+English script is read by the player's own voices, and its steps last as long as that takes.
 
 ## Actions
 

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>试听语音 | Drawcast</title>
+<meta name="description" content="写一段中文或英文，听 Drawcast 的白板把它读出来。语音在你的设备上合成。">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="preload" href="/fonts/sansita-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<style>
+  .try main { justify-items: stretch; }
+  .try form { display: grid; gap: 12px; margin: 1.25rem 0; }
+  .try textarea { width: 100%; min-height: 8.5rem; padding: 12px 14px; border: 2px solid var(--horn); border-radius: 12px; background: var(--board); color: inherit; font: 400 1.0625rem/1.6 var(--body); resize: vertical; }
+  .try .row { display: flex; flex-wrap: wrap; gap: 12px; }
+  .try .row button { min-width: 0; width: auto; }
+  .try .row button.plain { background: var(--board); }
+  .try .row button.plain:hover { background: var(--horn-2); }
+  .try button:disabled { cursor: wait; opacity: .65; }
+  .try iframe { display: block; width: 100%; height: 0; margin-bottom: 1rem; border: 0; }
+  .try .which { min-height: 1.65em; margin: 0.75rem 0; font-weight: 600; }
+</style>
+</head>
+<body class="privacy try">
+<header>
+  <a class="logo" href="/zh" aria-label="Drawcast 首页">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#2f6bff"/><path d="M10 45C25 45 40 35 40 22 40 12 30 12 30 22 30 37 44 45 52 39" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round"/><circle cx="53" cy="38" r="4.2" fill="#ffd43b"/></svg>
+    drawcast
+  </a>
+  <a class="github" href="/privacy">隐私</a>
+</header>
+<main>
+  <h1>试听语音</h1>
+  <form id="form">
+    <label for="text">中文、英文，或者混着写。一行是白板的一步，最多八行。</label>
+    <textarea id="text" maxlength="600" spellcheck="false"></textarea>
+    <div class="row">
+      <button id="go">读出来</button>
+      <button id="sample" class="plain" type="button">换一段示例</button>
+    </div>
+  </form>
+  <p class="which" id="which" role="status"></p>
+  <iframe id="player" title="白板" allow="autoplay"></iframe>
+  <p>第一次要下载语音：英文约 1 MB，中文约 10 MB。声音在你的设备上合成。文字会先发给 drawcast.me 检查白板脚本，不会保存。中文里的英文词由英文的声音来读。</p>
+  <p>语音来自 <a href="https://github.com/kevinzhow/mili-tts">mili-tts</a>（中文，Apache-2.0）和 <a href="https://github.com/AustinAWay/Darian-Voice">Darian</a>（英文，MIT）。</p>
+</main>
+<script type="module">
+// The same way a chat does it: the tool on /mcp checks the script, and its page plays the result.
+const $ = (id) => document.getElementById(id);
+const box = (id, x, label, color) => ({ id, type: "rectangle", x, y: 270, width: 240, height: 140, label, color, fontSize: 36 });
+const SAMPLES = [
+  { title: "缓存为什么快", steps: [
+    { say: "你打开一个网页，应用要去数据库里找数据。", do: [{ at: "应用", add: box("app", 100, "应用", "blue") }, { at: "数据库", add: box("db", 940, "数据库", "teal") }] },
+    { say: "这条路很远，来回一趟要 200 毫秒。", do: [{ add: { id: "far", type: "arrow", from: "app", to: "db" } }, { at: "来回", send: "far" }] },
+    { say: "于是我们在中间放一个缓存，把重要的结果先存下来。", do: [{ remove: "far" }, { at: "缓存", add: box("cache", 520, "缓存", "yellow") }] },
+    { say: "下一次再问同样的问题，走到缓存就能拿到答案，只要 15 毫秒。", do: [{ at: "走到缓存", add: { id: "near", type: "arrow", from: "app", to: "cache" } }, { at: "拿到答案", send: "near" }] },
+  ] },
+  { title: "多音字", lines: ["一行人去中国银行，行长出来迎接。", "他重新检查了一遍，这件事很重要。", "吉他弹得真好，掌声响了很久。"] },
+  { title: "Why caches are fast", lines: ["You open a page, and the app asks the database for data.", "That trip is slow. It takes about 200 ms.", "So we keep the answer in a cache, and the next request takes 15 ms."] },
+  { title: "中英混合", lines: ["用 React 写页面，再加一层 cache。", "Kubernetes 会重启这个 pod，然后把请求发给新的 server。"] },
+  { title: "数字和缩写", lines: ["2026 年 12 月 29 日，气温零下 3.5 度。", "把 API 请求发给 DNS，成功率是 99.9%。", "这台电脑有 32GB 内存，跑 Python 很快。"] },
+];
+const COLORS = ["blue", "teal", "yellow", "red", "purple", "green", "orange", "gray"];
+const linesOf = (sample) => sample.lines ?? sample.steps.map((step) => step.say);
+let current = 0;
+
+/** Typed lines become cards, one for each step, with the line on it. */
+function cards(lines) {
+  return lines.map((say, i) => {
+    const words = [...say].slice(0, 48).join("").match(/.{1,16}/gu).join("\n");
+    return { say, do: [...(i ? [{ remove: `c${i - 1}` }] : []), { add: { id: `c${i}`, type: "rectangle", x: 240, y: 220, width: 800, height: 260, label: words, color: COLORS[i % COLORS.length], fontSize: 40 } }] };
+  });
+}
+
+function script() {
+  const lines = $("text").value.split("\n").map((line) => line.trim()).filter(Boolean).slice(0, 8);
+  const sample = SAMPLES[current], same = linesOf(sample).join("\n") === lines.join("\n");
+  return { drawcast: 1, ...(same && { title: sample.title }), steps: same && sample.steps ? sample.steps : cards(lines) };
+}
+
+async function call(method, params) {
+  const response = await fetch("/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  if (!response.ok) throw new Error(`服务器回答 ${response.status}`);
+  const body = await response.text();
+  const answer = JSON.parse(body.startsWith("{") ? body : body.split("\n").find((line) => line.startsWith("data: ")).slice(6));
+  if (answer.error) throw new Error(answer.error.message);
+  return answer.result;
+}
+
+let result = null;
+const player = $("player");
+addEventListener("message", ({ data, source }) => {
+  if (source !== player.contentWindow || data?.jsonrpc !== "2.0") return;
+  const send = (message) => source.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  if (data.method === "ui/initialize") send({ id: data.id, result: { protocolVersion: "2026-01-26", hostCapabilities: {} } });
+  if (data.method === "ui/notifications/initialized") send({ method: "ui/notifications/tool-result", params: { _meta: result } });
+  if (data.method === "ui/notifications/size-changed") player.style.height = `${data.params.height}px`;
+});
+
+const VOICES = {
+  "own-chinese": "正在用新的中文语音 mili-tts 朗读，其中的英文词由 Darian 读。",
+  "own-english": "正在用新的英文语音 Darian 朗读。",
+  browser: "这一段没有用新语音，交给了浏览器自带的语音。你的设备没有这种语言的语音时，就没有声音。",
+};
+let watch;
+$("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!$("text").value.trim()) return $("text").focus();
+  clearInterval(watch);
+  $("go").disabled = true;
+  $("which").textContent = "正在准备……";
+  try {
+    const [page, checked] = await Promise.all([
+      call("resources/read", { uri: "ui://drawcast/player-chatgpt.html" }),
+      call("tools/call", { name: "show_drawcast", arguments: { script: script() } }),
+    ]);
+    if (!checked._meta?.drawcast) throw new Error(checked.content?.[0]?.text ?? "脚本没有通过检查");
+    result = checked._meta;
+    player.srcdoc = page.contents[0].text;
+    watch = setInterval(() => {
+      const voice = player.contentDocument?.getElementById("drawcast")?.dataset.voice;
+      if (!voice) return;
+      clearInterval(watch);
+      $("which").textContent = VOICES[voice] ?? "";
+    }, 200);
+  } catch (e) {
+    $("which").textContent = `没有读出来：${e.message}`;
+  } finally {
+    $("go").disabled = false;
+  }
+});
+$("sample").addEventListener("click", () => {
+  current = (current + 1) % SAMPLES.length;
+  $("text").value = linesOf(SAMPLES[current]).join("\n");
+});
+$("text").value = linesOf(SAMPLES[0]).join("\n");
+</script>
+</body>
+</html>
