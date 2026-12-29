@@ -346,7 +346,11 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
   /** One server per request: the SDK serves each exchange with a fresh instance. */
   function server(): McpServer {
     const s = new McpServer(
-      { name: "drawcast", title: "Drawcast", version },
+      {
+        name: "drawcast", title: "Drawcast", version, websiteUrl: `${origin}/`,
+        // for clients that show a server's own icon, rather than ask Google for the site's favicon
+        icons: [{ src: `${origin}/logo.png`, mimeType: "image/png", sizes: ["512x512"] }],
+      },
       {
         instructions: INSTRUCTIONS,
         supportedProtocolVersions: PROTOCOL_VERSIONS,
