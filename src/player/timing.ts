@@ -33,7 +33,8 @@ export function timeTokens(sentence: string, duration: number): TimedToken[] {
   return marks.map((m) => ({ token: m.token, t: length ? (m.at / length) * duration : 0 }));
 }
 
-function stepAudio(spoken: { sentence: string; seconds: number }[]): StepAudio {
+/** Timing for sentences whose lengths are known, with the usual silence between them. */
+export function stepAudio(spoken: { sentence: string; seconds: number }[]): StepAudio {
   const out: StepAudio = { duration: 0, tokens: [], captions: [] };
   let at = 0;
   for (const { sentence, seconds } of spoken) {

@@ -23,10 +23,11 @@ nothing to install. Then ask for an explanation:
 The model reads the guide, writes a script and calls `show_drawcast`. Drawcast checks the script, and the
 model fixes anything the check reports. The whiteboard plays as an MCP App in Claude and as an app in
 ChatGPT. Nothing is rendered on a server: the page in the chat draws the frames. The viewer can pause and
-seek, and the sound button reads the captions aloud with the browser's own speech synthesis. The download
+seek, and hears the captions read aloud: a Chinese whiteboard by [mili-tts](https://github.com/kevinzhow/mili-tts),
+a small voice that runs in the page, and others by the browser's own speech synthesis. The download
 button saves the whiteboard as an MP4: it opens drawcast.me/export in a new tab with the script in the link's
 fragment, which the browser never sends to the server, and that tab makes the video on the viewer's device,
-with the captions drawn in and any recorded narration as its sound.
+with the captions drawn in and, as its sound, any recorded narration or the Chinese voice.
 
 ## What the model writes
 
