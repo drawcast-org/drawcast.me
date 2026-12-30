@@ -144,7 +144,7 @@ test("output defaults to the existing player response, and exports the same prep
   const player = await show(args);
   assert.deepEqual(await show({ ...args, output: "player" }), player);
   assert.equal(player.structuredContent, undefined);
-  assert.match(player.content[0].text, /^Playing the whiteboard in the chat/);
+  assert.match(player.content[0].text, /^The video is playing in the chat \(\d+ steps?, about \d+ seconds\)/);
 
   const link = await show({ ...args, output: "link" });
   const both = await show({ ...args, output: "both" });
@@ -163,7 +163,7 @@ test("output defaults to the existing player response, and exports the same prep
   assert.equal(url.search, "");
   assert.deepEqual(await unpackRequest(url.hash.slice(1)), expected);
   for (const result of [link, both]) assert.ok(result.content[0].text.includes(exportUrl));
-  assert.doesNotMatch(link.content[0].text, /Playing the whiteboard/);
+  assert.doesNotMatch(link.content[0].text, /playing in the chat/);
 });
 
 test("invalid scripts and narration never produce an export link", async () => {
@@ -237,6 +237,23 @@ test("a malformed script is told what is wrong, whether it comes as an object or
   assert.deepEqual(required, ["script"]);
   assert.deepEqual(properties.script.anyOf.map((s) => s.type), ["object", "string"]);
   assert.deepEqual(properties.script.anyOf[0].required, ["drawcast", "steps"]);
+});
+
+test("the tool says that the player is the finished video, and offers no link beside it", async () => {
+  const { tools } = (await rpc("tools/list")).result;
+  const tool = tools.find((t) => t.name === "show_drawcast");
+  assert.match(tool.description, /finished video/);
+  assert.deepEqual(tool.inputSchema.properties.output.enum, ["player", "link"]);
+  const script = { drawcast: 1, steps: [{ say: "One short sentence for the box.", do: [{ add: { id: "a", type: "rectangle", x: 100, y: 100, width: 300, height: 200 } }] }] };
+  const plain = await show({ script });
+  assert.match(plain.content[0].text, /finished: there is nothing to render, export or look over/);
+  assert.doesNotMatch(plain.content[0].text, /https?:/);
+  assert.equal(plain.structuredContent, undefined);
+  // an app that has the older description may still ask for both, or for something that never was
+  assert.match((await show({ script, output: "both" })).structuredContent.exportUrl, /\/export#/);
+  assert.deepEqual(await show({ script, output: "mp4" }), plain);
+  const { result } = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+  assert.match(result.instructions, /The player it shows is the finished video/);
 });
 
 test("an export link carries the layout warnings where hosts that skip the text still show them", async () => {

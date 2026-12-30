@@ -594,10 +594,10 @@ If you can call a text-to-speech tool that returns an https link to the audio, s
 Cartesia or Fish Audio connectors, offer the user a recorded voice. It spends their credits, so ask first unless
 they asked for a voice.
 
-1. Write the script. Then call the text-to-speech tool once for each step that has `say`, with exactly that
-   step's `say` text, and keep the link it returns. If it returns several takes, use the first. If it returns a
+1. Decide on every step's `say`. Then call the text-to-speech tool once for each, with exactly that text, and keep the
+   link it returns. If it returns several takes, use the first. If it returns a
    job ID, get the finished link as the tool describes.
-2. Call `show_drawcast` with the script and `"narration": [{"step": 1, "audio": "https://..."}, ...]`, one entry
+2. Call `show_drawcast` with the script, written in the call itself, and `"narration": [{"step": 1, "audio": "https://..."}, ...]`, one entry
    per spoken step, numbered from 1. If you then change a step's `say` to fix an error, record that step again.
 3. A tool that saves a file to the user's disk or returns the audio inline can't be used here. Tell the user and
    show the script without narration. MiniMax returns links in its default `url` resource mode.
