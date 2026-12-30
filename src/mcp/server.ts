@@ -154,7 +154,11 @@ function playerPage(base: string): string {
   .dc-start:hover { background: #1864ab; }
   .dc-start[hidden] { display: none; }
   .dc-download:disabled { cursor: progress; opacity: .6; }
-  .dc-controls button:focus-visible, .dc-seek:focus-visible, .dc-transcript button:focus-visible { outline: 2px solid #1971c2; outline-offset: 2px; }
+  .dc-controls button:focus-visible, .dc-voice button:focus-visible, .dc-seek:focus-visible, .dc-transcript button:focus-visible { outline: 2px solid #1971c2; outline-offset: 2px; }
+  .dc-voice { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; margin-top: 6px; padding: 5px 6px 5px 12px; border-radius: 8px; background: #e7f5ff; color: #18558d; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .dc-voice[hidden], .dc-voice button[hidden] { display: none; }
+  .dc-voice button { flex: none; min-height: 32px; padding: 5px 10px; border: 0; border-radius: 6px; background: #1864ab; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  .dc-voice button:hover { background: #12538f; }
   .dc-note { margin: 6px 2px 0; color: #c92a2a; font-size: 13px; }
   .dc-note[hidden] { display: none; }
   .dc-seek { flex: 1; min-width: 40px; accent-color: #1971c2; }
@@ -211,7 +215,8 @@ function playerPage(base: string): string {
     .dc-play, .dc-download, .dc-speed, .dc-transcript-toggle { background: #2a2a2a; color: #eee; border-color: rgba(255,255,255,.2); }
     .dc-speed:not([data-speed="1"]) { color: #74c0fc; border-color: rgba(116,192,252,.5); }
     .dc-transcript-toggle[aria-expanded="true"] { background: #1b2d40; border-color: rgba(116,192,252,.5); color: #74c0fc; }
-    .dc-controls button:focus-visible, .dc-seek:focus-visible, .dc-transcript button:focus-visible, .dc-transcript-filter:focus-visible, .dc-transcript-list:focus-visible { outline-color: #4dabf7; }
+    .dc-controls button:focus-visible, .dc-voice button:focus-visible, .dc-seek:focus-visible, .dc-transcript button:focus-visible, .dc-transcript-filter:focus-visible, .dc-transcript-list:focus-visible { outline-color: #4dabf7; }
+    .dc-voice { background: #1b2d40; color: #a5d8ff; }
     .dc-note { color: #ff8787; }
     .dc-time { color: #aaa; }
     .dc-transcript { background: #1f1f21; border-color: rgba(255,255,255,.14); }
@@ -316,7 +321,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       const { errors, voice } = narrationLinks(narration, request.script.steps, output === "player" ? relay : exportRelay);
       if (errors.length) return failure(`The narration has ${errors.length} error(s). Fix them and call show_drawcast again.\n${errors.map((e) => `error    ${e}`).join("\n")}`);
       Object.assign(request, { voice });
-      voiced = " The viewer hears the recorded narration: the player has no mute. If a recording can't be fetched (links expire), the browser's voice reads it instead.";
+      voiced = " The player uses the recorded narration by default. Viewers can start without sound while it loads. If a recording can't be fetched, the player tries its own voice or the browser's.";
     }
     if (speed !== undefined) Object.assign(request, { speed });
     const playing = `Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).${voiced}`;

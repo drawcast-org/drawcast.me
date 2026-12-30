@@ -78,5 +78,8 @@ but it stops new production deployments from going live until you undo the rollb
    English script is instead read by the player's own voices (`voice/`, `src/player/speech.ts`): a worker
    makes the sound of every sentence first, and the steps last as long as their sound, as with recorded
    narration. English words in a Chinese sentence are said by the English voice. The files are 1 MB for
-   English and 10 MB for Chinese, fetched only when they are needed.
+   English and 10 MB for Chinese, fetched after the drawing assets. While the voice loads, the player
+   shows the cover and makes the transcript and controls available on estimated timings. Playing or
+   seeking then keeps the board silent until the viewer turns on sound. The player maps the current
+   sentence to the recorded timing at that point, preserving pause and playback speed.
    Claude's frame allows it: its policy has `'unsafe-eval'`, which WebAssembly needs, and blob workers.
