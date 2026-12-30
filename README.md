@@ -15,8 +15,11 @@ checks it, and the whiteboard plays right in the chat, with each sentence as a c
 
 ## Try it
 
-Add `https://drawcast.me/mcp` as a custom connector in ChatGPT or Claude. There is no sign-in and
-nothing to install. Then ask for an explanation:
+- **Claude:** add [Drawcast from the connector directory](https://claude.ai/directory/connectors/drawcast), where
+  it is a community connector.
+- **ChatGPT and other apps:** add `https://drawcast.me/mcp` as a custom connector.
+
+Drawcast needs no account, and there is nothing to install. Then ask for an explanation:
 
 > Use Drawcast to explain how DNS works.
 

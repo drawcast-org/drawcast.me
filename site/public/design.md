@@ -9,12 +9,12 @@ The home page is a precise, quiet page around loose, hand-drawn films. The films
 
 It has six parts, in this order:
 
-1. **The top.** The logo links to the page in the current language. Then Game, GitHub and Privacy, and the language switch: English at `/`, Chinese at `/zh`. Under them, the word `drawcast` runs from one edge of the window to the other. Then the heading, three sentences, the button and the address, with an arrow drawn from the wordmark down to the first film.
-2. **Start**, on sand. Three numbered steps: copy the address, add it as a connector, ask for a drawing.
+1. **The top.** The logo links to the page in the current language. Then Game, GitHub and Privacy, and the language switch: English at `/`, Chinese at `/zh`. Under them, the word `drawcast` runs from one edge of the window to the other. Then the heading, three sentences, the two buttons, where Drawcast is listed and the address, with an arrow drawn from the wordmark down to the first film.
+2. **Start**, on sand. Three numbered steps: open it in Claude's directory, add the connector (or the address, in ChatGPT), ask for a drawing.
 3. **How**, at `#how`. One step of a real script, the three parts (the model writes, Drawcast checks, your browser draws), and the second film.
 4. **Why**, on gold. One sentence, the reason, and the one number from the research.
 5. **Thirteen ways.** The posters of the game's thirteen films, and the link to the game.
-6. **The end**, on horn. The wordmark in gold, the button and the address again, then the licence and the links, with `llms.txt` for AI agents.
+6. **The end**, on horn. The wordmark in gold, the main button and the address again, then the licence and the links, with `llms.txt` for AI agents.
 
 Do not add a part for something the films already say. If something new seems necessary, improve the films first.
 
@@ -54,7 +54,8 @@ The logo is the Ribbon, the same mark as the Drawcast app: one white stroke with
 ## Behaviour
 
 - A film never starts by itself and never starts muted. It shows its drawing with one gold **Play, with sound** button in its middle. Once started, a press anywhere on the film plays or pauses it, and a ring flashes from the middle. A slim horn bar at the bottom holds play and pause, a seek track in gold, the time, sound, and full screen. The bar stays while the film is paused. While it plays, the bar shows only when the pointer moves or a control has focus, so it never covers the captions drawn into the film. On a touch screen, a tap on the film plays or pauses it too, and the bar stays for two seconds after each tap. A double-click goes full screen, but two quick taps only pause and play again. The film itself takes keyboard focus. Space, K or Enter plays and pauses. The left and right arrows go back and forward 5 seconds, J and L 10 seconds. Home or 0 goes to the start, End to the end, and 1 to 9 to that tenth of the film. The up and down arrows change the volume, M mutes, F goes full screen. Only one film plays at a time. Without JavaScript, the films have the browser's controls from the start.
-- The button says **Copy the connector URL**, and the address itself is a second button in Start and at the end. Each copies only `https://drawcast.me/mcp`. After copying, the control says **Copied** for four seconds without changing width, and a note at the bottom of the window says what to do next. If the browser blocks copying, the note shows the address and the address on the page is selected, so the visitor can copy it. It never claims to have copied when it has not.
+- The main button says **Connect to Claude** and opens Drawcast's listing in Claude's connector directory, at the permanent address Anthropic gives a listing. Drawcast is a community connector: say that it is listed, never that Anthropic made, checked, recommends or partners with it, and do not use Claude's or Anthropic's logo.
+- The second button says **Copy the connector URL**, for ChatGPT and other apps, and the address itself is a second button in Start and at the end. Each copies only `https://drawcast.me/mcp`. After copying, the control says **Copied** for four seconds without changing width, and a note at the bottom of the window says what to do next. If the browser blocks copying, the note shows the address and the address on the page is selected, so the visitor can copy it. It never claims to have copied when it has not.
 - The posters in Thirteen ways preview their films without sound: while the pointer is over one, or switched on and off with a press or the keyboard. One plays at a time, and a film only loads when it is previewed. They never name or hint at a model.
 - The languages are real links, so they work without JavaScript. Without JavaScript, the copy button is hidden and the address stays on the page.
 - `#how` opens the page at the second film's part.

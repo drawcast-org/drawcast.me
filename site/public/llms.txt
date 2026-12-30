@@ -4,7 +4,9 @@
 
 ## MCP server
 
-Connect an MCP client to https://drawcast.me/mcp (Streamable HTTP transport, no sign-in). Call `read_drawcast_guide` before writing the first script in a conversation, then `show_drawcast` with the script. It plays as an MCP App in Claude and as an app in ChatGPT.
+In Claude, add Drawcast from the connector directory, where it is a community connector: https://claude.ai/directory/connectors/drawcast
+
+Connect any other MCP client to https://drawcast.me/mcp (Streamable HTTP transport, no sign-in). Call `read_drawcast_guide` before writing the first script in a conversation, then `show_drawcast` with the script. It plays as an MCP App in Claude and as an app in ChatGPT.
 
 Drawcast no longer offers a command-line tool or MP4 rendering here. The `drawcast` package on npm is no longer updated; use the MCP server instead.
 

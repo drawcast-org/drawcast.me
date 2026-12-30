@@ -62,9 +62,13 @@ h1 { font-weight: 300; font-size: clamp(2rem, 3.9vw, 3.75rem); line-height: 1.02
 :lang(zh-Hans) h1 { line-height: 1.15; letter-spacing: -0.01em; max-width: 12em; }
 .lede { max-width: 34rem; margin-top: clamp(16px, 1.8vw, 26px); font-size: clamp(1.0625rem, 1.35vw, 1.25rem); }
 .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: clamp(22px, 2.4vw, 34px); }
-.copy { min-height: 56px; padding: 0 28px; border: 2px solid var(--horn); border-radius: 999px; background: var(--gold); color: var(--horn); font: 600 1.0625rem/1.2 var(--body); cursor: pointer; transition: background-color 120ms, transform 120ms; }
-.copy:hover { background: var(--gold-hover); }
-.copy:active { background: var(--gold-press); transform: translateY(1px); }
+.connect, .copy { display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding: 0 28px; border: 2px solid var(--horn); border-radius: 999px; background: var(--gold); color: var(--horn); font: 600 1.0625rem/1.2 var(--body); text-decoration: none; cursor: pointer; transition: background-color 120ms, transform 120ms; }
+.connect:hover { background: var(--gold-hover); }
+.connect:active { background: var(--gold-press); transform: translateY(1px); }
+/* gold is for the one main button: the address comes second */
+.copy { background: var(--board); }
+.copy:hover { background: var(--horn); color: var(--fur); }
+.copy:active { transform: translateY(1px); }
 .address { font: 400 1rem/1.4 var(--mono); overflow-wrap: anywhere; user-select: all; }
 .arrow { justify-self: center; align-self: start; width: clamp(96px, 15vw, 220px); height: auto; margin-top: -1.5vw; overflow: visible; }
 .arrow .stroke { stroke-width: 3.2; transition-delay: 350ms; }
@@ -129,6 +133,8 @@ h1 { font-weight: 300; font-size: clamp(2rem, 3.9vw, 3.75rem); line-height: 1.02
 :lang(zh-Hans) .steps h3 { letter-spacing: 0; line-height: 1.25; }
 .steps p { max-width: 26rem; }
 .pill { min-height: 48px; padding: 0 18px; border: 1.5px solid currentColor; border-radius: 999px; background: none; color: inherit; font: 400 1rem/1.2 var(--mono); cursor: pointer; transition: background-color 150ms, color 150ms; }
+a.pill { display: inline-flex; align-items: center; text-decoration: none; }
+.steps p > .pill:not(a) { display: block; margin-top: 14px; }
 .pill:hover { background: var(--horn); color: var(--fur); }
 .ask { font-family: var(--mono); font-size: 1rem; }
 
@@ -194,7 +200,7 @@ h1 { font-weight: 300; font-size: clamp(2rem, 3.9vw, 3.75rem); line-height: 1.02
 .end .statement { font-size: clamp(2rem, 3.9vw, 3.75rem); max-width: 16ch; }
 .end .cta { margin-top: 0; }
 .end .pill:hover { background: var(--fur); color: var(--horn); }
-.end .copy { border-color: var(--gold); }
+.end .connect { border-color: var(--gold); }
 .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 28px; padding: 10px var(--m) max(16px, env(safe-area-inset-bottom)); border-top: 1px solid oklch(97% 0.009 292 / 0.25); font-size: 0.9375rem; }
 .foot span, .foot a { display: inline-flex; align-items: center; min-height: 44px; }
 .foot nav { display: flex; flex-wrap: wrap; gap: 4px 28px; }
@@ -223,7 +229,7 @@ h1 { font-weight: 300; font-size: clamp(2rem, 3.9vw, 3.75rem); line-height: 1.02
   .tile:first-child { grid-column: span 2; }
   .game { padding: 12px 0 0; }
   .parts > div { grid-template-columns: minmax(0, 1fr); }
-  .copy { width: 100%; }
+  .connect, .copy { width: 100%; }
   .big { gap: 8px; min-width: 44px; min-height: 44px; padding: 0 18px 0 14px; font-size: 0.9375rem; }
   .big svg { width: 14px; height: 14px; }
   .ring { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
@@ -238,8 +244,8 @@ h1 { font-weight: 300; font-size: clamp(2rem, 3.9vw, 3.75rem); line-height: 1.02
   .js .wordmark { animation: none; }
   .js .stroke { stroke-dashoffset: 0; transition: none; }
   .js .how .film .stage { clip-path: none; transition: none; }
-  .tile, .copy, .pill, .go, .said, .player *, .player ::-webkit-slider-thumb { transition: none; }
+  .tile, .connect, .copy, .pill, .go, .said, .player *, .player ::-webkit-slider-thumb { transition: none; }
   .tile:hover, .tile:focus-visible, .tile[aria-pressed="true"] { scale: 1; }
-  .copy:active { transform: none; }
+  .connect:active, .copy:active { transform: none; }
   .big:active, .bar button:active { scale: 1; }
 }

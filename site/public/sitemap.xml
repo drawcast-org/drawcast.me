@@ -2,7 +2,7 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
   <url>
     <loc>https://drawcast.me/</loc>
-    <lastmod>2026-12-04</lastmod>
+    <lastmod>2026-12-30</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://drawcast.me/"/>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://drawcast.me/zh"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://drawcast.me/"/>
@@ -25,7 +25,7 @@
   </url>
   <url>
     <loc>https://drawcast.me/zh</loc>
-    <lastmod>2026-12-04</lastmod>
+    <lastmod>2026-12-30</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://drawcast.me/"/>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://drawcast.me/zh"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://drawcast.me/"/>
