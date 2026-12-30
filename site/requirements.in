@@ -1,0 +1,4 @@
+# What site/api/speech.py needs. After a change: uv pip compile requirements.in --python-version 3.12 --python-platform linux --no-annotate -o requirements.txt
+pokka-tts[cjk]==1.2.0
+soundfile
+numpy

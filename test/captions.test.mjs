@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { captionCues, captionPages } from "../src/player/captions.ts";
-import { fitStep } from "../src/player/timing.ts";
+import { SENTENCE_GAP, stepAudio } from "../src/player/timing.ts";
 
+/** A step of one sentence whose caption shows for `seconds`. */
+const step = (sentence, seconds) => stepAudio([{ sentence, seconds: seconds - SENTENCE_GAP }]);
 const measure = (text) => Array.from(text).length;
 
 test("caption pages fit the available width and advance at the provided token boundaries", () => {
@@ -21,7 +23,7 @@ test("caption pages fit the available width and advance at the provided token bo
 
 test("Chinese captions and long words retain graphemes and keep the original cue end", () => {
   for (const text of ["没有空格的时候，也能按照字幕宽度分段。", "🐈‍⬛pneumonoultramicroscopicsilicovolcanoconiosis"]) {
-    const [cue] = captionCues([fitStep(text, 5)], [3]);
+    const [cue] = captionCues([step(text, 5)], [3]);
     const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
     const width = (value) => [...graphemes.segment(value)].length;
     const pages = captionPages(cue, 8, width);
@@ -34,8 +36,8 @@ test("Chinese captions and long words retain graphemes and keep the original cue
 });
 
 test("generated pages avoid lone words while preserving a one-word cue", () => {
-  const [cue] = captionCues([fitStep("One two three four five", 5)], [2]);
+  const [cue] = captionCues([step("One two three four five", 5)], [2]);
   assert.deepEqual(captionPages(cue, 18, measure).map(page => page.text), ["One two three", "four five"]);
-  const [emphasis] = captionCues([fitStep("Stop!", 2)], [0]);
+  const [emphasis] = captionCues([step("Stop!", 2)], [0]);
   assert.deepEqual(captionPages(emphasis, 18, measure), [{ text: "Stop!", t0: 0, t1: 2 }]);
 });

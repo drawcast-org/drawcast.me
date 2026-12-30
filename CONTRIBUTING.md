@@ -15,7 +15,8 @@ npm test
 
 `src/mcp` is the MCP server: `server.ts` registers the tools and the player resources, `prepare.ts`
 checks a script and readies it for the player, and `site.ts` is the endpoint drawcast.me serves.
-`src/player` runs in the browser: `live.ts` is the page inside the chat, and `main.ts` and `compile.ts`
+`page.ts` is how the player looks.
+`src/player` runs in the browser: `live.ts` is the page inside the chat, `speech.ts` asks for the voice, and `main.ts` and `compile.ts`
 turn a script into frames. `src/format/check.ts` is the checker and `src/math` typesets formulas.
 The player tests run in an installed Chrome, Chromium or Edge, or the browser in `DRAWCAST_BROWSER`,
 and skip without one.
@@ -29,12 +30,16 @@ server, so a change to them ships with the next deployment.
 
 The Vercel project `drawcast.me` is connected to this repository, with `site` as its root
 directory and `main` as its production branch. It serves `site/public`, and its build
-(`npm run build:site` from the repository root) adds two things from the source:
+(`npm run build:site` and `scripts/fetch-voice.mjs`) adds three things:
 
 - `/player/`: the player page, copied from `dist/player`. Chat apps load it in the MCP App.
 - `/mcp`: the MCP server for ChatGPT and Claude connectors. `site/api/mcp.js` is a Vercel Function
   that imports the server bundled from `src/mcp` into `site/api/_lib`, with the docs inside it.
   The version it reports to clients is the commit it was built from, such as `2026-12-10-c5545fc`.
+- `/speech`: the voice, a Python function (`site/api/speech.py`) that runs Pokka on the CPU. The build fetches its
+  474 MB model from Hugging Face at a pinned revision, so the function needs large functions
+  (`VERCEL_SUPPORT_LARGE_FUNCTIONS=1` in the project's environment) and is fast enough only with the project's
+  functions on the Performance size (2 vCPUs, 4 GB).
 
 The build reads files outside `site`, so the project needs "Include files outside the root directory
 in the Build Step", which Vercel enables by default.
@@ -72,11 +77,12 @@ but it stops new production deployments from going live until you undo the rollb
 2. **Hand over.** The tool result carries the expanded script, the generated images and the typeset
    formulas in `_meta.drawcast`. The tool points at the player resource, a small page that loads
    `live.js` from drawcast.me/player/.
-3. **Play.** The page in the chat draws each frame on a canvas with Excalidraw. Each sentence is timed
-   by estimate and shown as a caption. With sound on, the browser's speech synthesis reads each
-   sentence, and the picture waits at a sentence's end until the voice has finished it. A Chinese or
-   English script is instead read by the player's own voices (`voice/`, `src/player/speech.ts`): a worker
-   makes the sound of every sentence first, and the steps last as long as their sound, as with recorded
-   narration. English words in a Chinese sentence are said by the English voice. The files are 1 MB for
-   English and 10 MB for Chinese, fetched only when they are needed.
-   Claude's frame allows it: its policy has `'unsafe-eval'`, which WebAssembly needs, and blob workers.
+3. **Voice.** The player shows the cover and asks `/speech` for every step at once. Vercel spreads the requests over
+   several instances, so a script takes about as long as its longest step. Each answer has the sound and when each word
+   is said. A new instance first loads the model, which takes a few seconds, so `site.ts` wakes some when a model reads
+   the guide. If the voice can't be had, the video plays with captions timed by estimate, and offers to try again.
+4. **Play.** The page in the chat draws each frame on a canvas with Excalidraw, on the clock of the sound.
+
+To try the voice on your own computer, run `node scripts/fetch-voice.mjs`, install `site/requirements.txt` in a Python
+3.12 environment, and serve `handler` from `site/api/speech.py` with `http.server`. The tests use a stand-in
+(`test/voice.ts`), so run `/voice` on a preview after a change to `speech.py`.

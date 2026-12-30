@@ -1,6 +1,6 @@
 /**
  * A script sent over MCP, made ready for the player in the chat. There are no files beside it, so images
- * must be inline SVG, and there is no recorded narration: the player times each sentence by estimate.
+ * must be inline SVG, and there is no sound yet: the player gets that from /speech.
  */
 import { check, type Report } from "../format/check.ts";
 import { expand, type ResolvedGeometry } from "../format/expand.ts";

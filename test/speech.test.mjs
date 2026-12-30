@@ -1,64 +1,84 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { test } from "node:test";
-import { ALL_FORMATS, BufferSource, Input } from "mediabunny";
 import { findBrowser, launchBrowser } from "./browser.ts";
+import { speech } from "./voice.ts";
 import { createMcpHandler } from "../src/mcp/server.ts";
-import { packRequest } from "../src/player/share.ts";
-import { plainEnglish } from "../src/player/english.ts";
-import { pieces, spokenLanguage } from "../src/player/speech.ts";
+import { SENTENCE_GAP, stepAudio, wordTokens } from "../src/player/timing.ts";
 
-const site = path.join(import.meta.dirname, "..", "site", "public");
+const root = path.join(import.meta.dirname, "..");
+const site = path.join(root, "site", "public");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".json": "application/json", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
-const says = (...lines) => ({ drawcast: 1, steps: lines.map((say) => ({ say })) });
 
-test("the player's own voices read Chinese and English, and no other language", () => {
-  assert.equal(spokenLanguage(says("缓存 cache", "A cache.")), "chinese");
-  assert.equal(spokenLanguage(says("A cache keeps the answer close.")), "english");
-  assert.equal(spokenLanguage(says("東京へ行く")), null, "Japanese shares the characters");
-  assert.equal(spokenLanguage(says("Où est la bibliothèque ?")), null);
-  assert.equal(spokenLanguage(says("Привет")), null);
-  assert.equal(spokenLanguage({ drawcast: 1, steps: [{}] }), null);
+test("words are said when the voice says they are", () => {
+  // as the voice reported this sentence
+  const sentence = "用 React 写页面，再加一层 cache。";
+  const words = [[0, 1, 0.02], [2, 7, 0.17], [8, 9, 0.65], [9, 10, 0.97], [10, 11, 1.13], [12, 13, 1.37], [13, 14, 1.61], [14, 16, 1.85], [17, 22, 2.17]];
+  const timed = Object.fromEntries(wordTokens(sentence, words, 2.8).map(({ token, t }) => [token, t]));
+  assert.equal(timed.react, 0.17);
+  assert.equal(timed.写, 0.65);
+  assert.equal(timed.一, 1.85);
+  assert.ok(Math.abs(timed.层 - 2.01) < 1e-9, "the second character of a word comes halfway to the next word");
+  assert.equal(timed.cache, 2.17);
 });
 
-test("in a Chinese sentence, the English voice says the words the Chinese one would spell", () => {
-  const read = (sentence) => pieces(sentence).map(({ language, text }) => `${language[0]}:${text}`);
-  assert.deepEqual(read("把 API 请求发给 DNS，用 Python 只要 200 ms。"), ["c:把 API 请求发给 DNS，用 Python 只要 200 ms。"], "capitals, units and words it has a reading for stay");
-  assert.deepEqual(read("用 React 写页面，再加一层 cache。"), ["c:用 ", "e:React,", "c: 写页面，再加一层 ", "e:cache"]);
-  assert.deepEqual(read("Drawcast"), ["e:Drawcast"]);
-  assert.deepEqual(read("这叫 load balancing，很常见。"), ["c:这叫 ", "e:load balancing,", "c:，很常见。"], "words side by side are said in one go");
+test("word times survive emoji, words the voice leaves out, and curly quotes", () => {
+  // an emoji is one code point to the voice and two units to JavaScript
+  assert.deepEqual(wordTokens("缓存 😀 很快", [[0, 2, 0], [5, 7, 1]], 2).map(({ t }) => t), [0, 0.5, 1, 1.5]);
+  const gap = wordTokens("One two three", [[0, 3, 0.1], [8, 13, 0.9]], 1.5);
+  assert.deepEqual(gap.map(({ t }) => t), [0.1, 0.9, 0.9], "a word it does not report goes with the next one");
+  assert.deepEqual(wordTokens("It isn’t so", [[0, 2, 0], [3, 8, 0.2], [9, 11, 0.6]], 1).map(({ token, t }) => [token, t]), [["it", 0], ["isn't", 0.2], ["so", 0.6]]);
+  const all = wordTokens("a b c", [[0, 1, 0.5], [2, 3, 0.4], [4, 5, 9]], 1).map(({ t }) => t);
+  assert.deepEqual(all, [0.5, 0.5, 1], "never backwards, and never after the end");
 });
 
-test("English is written out where the voice has no reading for it", () => {
-  assert.equal(plainEnglish("It takes 15 ms."), "It takes 15 milliseconds.");
-  assert.equal(plainEnglish("1 GB or 2.5 GB"), "1 gigabyte or 2.5 gigabytes");
-  assert.equal(plainEnglish("E = mc²"), "E equals MC squared");
-  assert.equal(plainEnglish("useState calls npm"), "use State calls NPM");
-  assert.equal(plainEnglish("1,250 of 21,250"), "1 thousand 250 of 21,250");
-  assert.equal(plainEnglish("Dr. Smith vs. the 3H team"), "Dr. Smith vs. the 3H team");
+test("a cue in another language is accepted, and is on its word", async () => {
+  const { preparePreview } = await import("../src/mcp/prepare.ts");
+  for (const [say, at] of [["캐시는 답을 가까이에 둡니다.", "가까이에"], ["Le cache garde la réponse tout près.", "réponse"], ["キャッシュは答えを置く。", "答え"]]) {
+    const { report, request } = await preparePreview({ drawcast: 1, steps: [{ say, do: [{ at, add: { id: "a", type: "rectangle", x: 400, y: 250, width: 300, height: 160 } }] }] });
+    assert.deepEqual(report.errors, [], say);
+    assert.ok(request);
+  }
 });
 
-/** Serves the built site; `missing` paths answer 404. */
-async function serve(t, missing = () => false) {
-  const asked = [];
+test("the sentences of a step follow each other with the silence the voice leaves", () => {
+  const step = stepAudio([{ sentence: "One two.", seconds: 1, words: [[0, 3, 0], [4, 7, 0.5]] }, { sentence: "Three.", seconds: 0.5, words: [[0, 5, 0.1]] }]);
+  assert.equal(step.duration, 1.5 + SENTENCE_GAP);
+  assert.deepEqual(step.tokens.map(({ t }) => t), [0, 0.5, 1 + SENTENCE_GAP + 0.1]);
+  const gap = /^GAP = ([\d.]+)$/m.exec(readFileSync(path.join(root, "site", "api", "speech.py"), "utf8"));
+  assert.equal(Number(gap[1]), SENTENCE_GAP, "the voice and the player agree on it");
+});
+
+test("the site routes /speech to the voice and fetches its model when it is built", () => {
+  const config = JSON.parse(readFileSync(path.join(root, "site", "vercel.json"), "utf8"));
+  assert.ok(config.rewrites.some((r) => r.source === "/speech" && r.destination === "/api/speech"));
+  assert.match(config.buildCommand, /fetch-voice\.mjs/);
+});
+
+/** Serves the built site with the stand-in voice. */
+async function serve(t) {
   let handle;
+  const asked = [];
   const server = createServer(async (req, res) => {
     const { pathname } = new URL(req.url, "http://localhost");
-    asked.push(pathname);
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const headers = { "access-control-allow-origin": "*" };
+    if (pathname === "/speech") {
+      asked.push({ method: req.method, origin: req.headers.origin, ...JSON.parse(Buffer.concat(chunks)) });
+      return res.writeHead(200, headers).end(speech(Buffer.concat(chunks).toString()));
+    }
     if (pathname === "/mcp") {
-      const chunks = [];
-      for await (const chunk of req) chunks.push(chunk);
       const origin = `http://${req.headers.host}`;
       handle ??= createMcpHandler({ playerBase: `${origin}/player/` });
       const response = await handle(new Request(`${origin}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: Buffer.concat(chunks) }));
       return res.writeHead(response.status, { "content-type": response.headers.get("content-type") }).end(await response.text());
     }
-    const file = path.join(site, ["/export", "/voice"].includes(pathname) ? `${pathname}.html` : path.normalize(pathname));
-    const headers = { "access-control-allow-origin": "*" };
-    if (missing(pathname) || !file.startsWith(site)) return res.writeHead(404, headers).end();
+    const file = path.join(site, pathname === "/voice" ? "voice.html" : path.normalize(pathname));
+    if (!file.startsWith(site)) return res.writeHead(404, headers).end();
     try {
       const body = await readFile(file);
       res.writeHead(200, { ...headers, "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" }).end(body);
@@ -73,7 +93,7 @@ async function serve(t, missing = () => false) {
 
 function needed(t) {
   if (!findBrowser()) return t.skip("requires an installed Chrome, Chromium or Edge") ?? false;
-  if (!existsSync(path.join(site, "player", "voice.json"))) return t.skip("requires the built site: run `npm run build:site` first") ?? false;
+  if (!existsSync(path.join(site, "player", "live.js"))) return t.skip("requires the built site: run `npm run build:site` first") ?? false;
   return true;
 }
 
@@ -82,8 +102,11 @@ const claudePolicy = (origin) => `default-src 'none'; script-src ${origin} 'unsa
   `img-src ${origin} data: blob:; connect-src ${origin} blob: data:; font-src ${origin} data:; media-src ${origin} blob: data:; worker-src blob:; ` +
   `frame-src blob: data:; base-uri 'self'; object-src 'none'; form-action 'none'`;
 
-/** Plays `script` in a frame like the one Claude's web and mobile apps use: no origin of its own, and their policy. */
-async function chat(t, browser, origin, script, { synthesis = true } = {}) {
+test("under Claude's content policy, in a frame without an origin, the whiteboard is said", async (t) => {
+  if (!needed(t)) return;
+  const { origin, asked } = await serve(t);
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
   const handle = createMcpHandler({ playerBase: `${origin}/player/` });
   const call = async (method, params) => {
     const response = await handle(new Request(`${origin}/mcp`, {
@@ -94,25 +117,17 @@ async function chat(t, browser, origin, script, { synthesis = true } = {}) {
     const body = await response.text();
     return JSON.parse(body.startsWith("{") ? body : body.split("\n").find((line) => line.startsWith("data: ")).slice(6)).result;
   };
-  const html = (await call("resources/read", { uri: "ui://drawcast/player-chatgpt.html" })).contents[0].text;
-  const { _meta: meta } = await call("tools/call", { name: "show_drawcast", arguments: { script } });
+  const page = await browser.newPage();
+  const html = (await call("resources/read", { uri: "ui://drawcast/player.html" })).contents[0].text;
+  const box = (say, i) => ({ say, do: [{ add: { id: `b${i}`, type: "rectangle", x: 120 + i * 400, y: 240, width: 260, height: 140 } }] });
+  const { _meta: meta } = await call("tools/call", { name: "show_drawcast", arguments: { script: { drawcast: 1, steps: ["缓存放在应用和数据库之间。第二次查询就快了。", "把请求先发给它。"].map(box) } } });
   const host = createServer((_, res) => res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": claudePolicy(origin) }).end("<!doctype html><body></body>"));
   await new Promise((resolve) => host.listen(0, "127.0.0.1", resolve));
   t.after(() => host.close());
-  const page = await browser.newPage();
-  await page.evaluateOnNewDocument((synthesis) => {
-    if (!synthesis) delete window.speechSynthesis;
-    window.utterances = [];
-    if (synthesis) {
-      Object.defineProperty(window, "speechSynthesis", { configurable: true, value: {
-        getVoices: () => ["zh-CN", "en-US", "fr-FR"].map((lang) => ({ lang, localService: true, name: "Test voice", default: true })),
-        addEventListener() {}, cancel() {}, speak(u) { window.utterances.push(u.text); setTimeout(() => u.onend?.(), 50); },
-      } });
-      window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
-    }
+  await page.evaluateOnNewDocument(() => {
     const RealAudio = window.Audio;
     window.Audio = function (src) { return (window.track = new RealAudio(src)); };
-  }, synthesis);
+  });
   await page.goto(`http://127.0.0.1:${host.address().port}/`);
   await page.evaluate((html, meta) => {
     addEventListener("message", ({ data: m, source }) => {
@@ -127,109 +142,28 @@ async function chat(t, browser, origin, script, { synthesis = true } = {}) {
     document.body.append(frame);
   }, html, meta);
   const frame = await page.waitForFrame((f) => f !== page.mainFrame());
-  await frame.waitForSelector(".dc-controls:not([hidden])", { timeout: 60_000 });
+  await frame.waitForSelector("#drawcast[data-voice=speech]", { timeout: 60_000 });
   if (await frame.$(".dc-start:not([hidden])")) await frame.click(".dc-start");
-  return frame;
-}
-
-const box = (say, i) => ({ say, do: [{ add: { id: `b${i}`, type: "rectangle", x: 120 + i * 400, y: 240, width: 260, height: 140 } }] });
-
-test("in a chat, a Chinese whiteboard is read by the player's own voice", async (t) => {
-  if (!needed(t)) return;
-  const { origin } = await serve(t);
-  const browser = await launchBrowser();
-  t.after(() => browser.close());
-  const script = { drawcast: 1, steps: ["缓存放在应用和数据库之间。第二次查询就快了。", "把请求先发给它。"].map(box) };
-
-  await t.test("it runs under Claude's content policy, and the picture keeps to its sound", async () => {
-    const frame = await chat(t, browser, origin, script);
-    await frame.waitForFunction(() => window.track?.currentTime > 0.3, { timeout: 20_000 });
-    const { origin: own, length, utterances, clock } = await frame.evaluate(() => ({
-      origin: self.origin, length: window.track.duration, utterances: window.utterances, clock: document.querySelector(".dc-time").textContent,
-    }));
-    assert.equal(own, "null", "the frame has no origin of its own, as in Claude");
-    assert.ok(length > 5 && length < 16, `${length} s`);
-    assert.equal(clock.split(" / ")[1], `0:${String(Math.floor(length)).padStart(2, "0")}`);
-    assert.deepEqual(utterances, [], "the browser's voice does not speak as well");
-  });
-
-  await t.test("it speaks where the page has no speech synthesis, with English words in it", async () => {
-    const frame = await chat(t, browser, origin, { drawcast: 1, steps: ["用 React 写页面。"].map(box) }, { synthesis: false });
-    await frame.waitForFunction(() => window.track?.currentTime > 0.3, { timeout: 20_000 });
-  });
-
-  await t.test("an English one is read too, and fetches nothing of the Chinese voice", async () => {
-    const { origin, asked } = await serve(t);
-    const frame = await chat(t, browser, origin, { drawcast: 1, steps: ["A cache keeps the answer close."].map(box) }, { synthesis: false });
-    await frame.waitForFunction(() => window.track?.currentTime > 0.3, { timeout: 20_000 });
-    const length = await frame.evaluate(() => window.track.duration);
-    assert.ok(length > 2 && length < 7, `${length} s`);
-    assert.ok(asked.some((name) => name.includes("/voice/darian-")));
-    assert.ok(!asked.some((name) => /\/voice\/(mili|yomi|suqing)-/.test(name)));
-  });
+  await frame.waitForFunction(() => window.track?.currentTime > 0.3, { timeout: 20_000 });
+  const { own, length, clock } = await frame.evaluate(() => ({ own: self.origin, length: window.track.duration, clock: document.querySelector(".dc-time").textContent }));
+  assert.equal(own, "null", "the frame has no origin of its own, as in Claude");
+  assert.equal(clock.split(" / ")[1], `0:${String(Math.floor(length)).padStart(2, "0")}`, "the picture keeps to its sound");
+  // no other method first: a simple request needs no permission from the server
+  assert.deepEqual(asked.map((r) => [r.method, r.origin]), [["POST", "null"], ["POST", "null"]]);
+  assert.ok(asked.every((r) => r.sample.startsWith("缓存放在")), "every step tells the language of the whole script");
 });
 
-test("without the voice's files, or for a language it does not have, the browser's voice reads", async (t) => {
-  if (!needed(t)) return;
-  const browser = await launchBrowser();
-  t.after(() => browser.close());
-  const read = async (say, missing) => {
-    const { origin, asked } = await serve(t, missing);
-    const frame = await chat(t, browser, origin, { drawcast: 1, steps: [box(say, 0)] });
-    await frame.waitForFunction(() => window.utterances.length > 0, { timeout: 20_000 });
-    assert.equal(await frame.evaluate(() => window.track), undefined);
-    return asked.filter((name) => name.includes("/voice"));
-  };
-  assert.deepEqual(await read("缓存很快。", (name) => name.endsWith(".wasm")).then((asked) => asked.length > 1), true, "it was tried");
-  assert.deepEqual(await read("A cache is fast.", (name) => name.endsWith(".wasm")).then((asked) => asked.length > 1), true, "also in English");
-  assert.deepEqual(await read("Où est la bibliothèque ?"), [], "nothing is fetched for French");
-});
-
-test("the page to try the voice plays what is typed, and says which voice reads it", async (t) => {
+test("the page to try the voice plays what is typed", async (t) => {
   if (!needed(t)) return;
   const { origin } = await serve(t);
   const browser = await launchBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.goto(`${origin}/voice`);
-  const read = async (text, expected) => {
+  for (const text of ["", "第一行。\n第二行有一点长，要在卡片上换行才放得下，不能跑到外面去。"]) {
     await page.$eval("#text", (area, text) => { if (text) area.value = text; }, text);
     await page.click("#go");
-    await page.waitForFunction((expected) => document.getElementById("which").textContent.includes(expected), { timeout: 30_000 }, expected);
+    await page.waitForFunction(() => document.getElementById("which").textContent.includes("正在朗读"), { timeout: 30_000 });
     assert.ok(await page.$eval("#player", (frame) => frame.clientHeight) > 150, "the whiteboard has room");
-  };
-  await read("", "正在用新的中文语音");
-  await page.click("#sample");
-  await read("", "正在用新的中文语音");
-  await read("A cache keeps the answer close.", "正在用新的英文语音");
-  await read("第一行。\n第二行有一点长，要在卡片上换行才放得下，不能跑到外面去。", "正在用新的中文语音");
-});
-
-test("a saved video has the voices in it", async (t) => {
-  if (!needed(t)) return;
-  const { origin } = await serve(t);
-  const browser = await launchBrowser();
-  t.after(() => browser.close());
-  await (await browser.target().createCDPSession()).send("Browser.setDownloadBehavior", { behavior: "deny" });
-  const page = await browser.newPage();
-  await page.goto(`${origin}/export`);
-  const encodes = await page.evaluate(async () => typeof VideoEncoder !== "undefined" && (await VideoEncoder.isConfigSupported({ codec: "avc1.640028", width: 1920, height: 1080 })).supported);
-  if (!encodes) return t.skip("this browser has no H.264 encoder");
-  const script = { drawcast: 1, title: "缓存", steps: [box("缓存很快。", 0), box("用 React 写。", 1)] };
-  await page.goto(`${origin}/export#${await packRequest({ script, images: {}, math: {}, output: { width: 1280, height: 720 } })}`);
-  await page.waitForFunction(() => document.getElementById("done")?.hidden === false || /Could not/.test(document.getElementById("status")?.textContent ?? ""), { timeout: 120_000 });
-  const result = await page.evaluate(async () => {
-    if (document.getElementById("done").hidden) return { error: document.getElementById("status").textContent };
-    const bytes = new Uint8Array(await (await fetch(document.getElementById("save").href)).arrayBuffer());
-    let binary = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    // the loudest moment, to tell a voice from silence
-    const { data } = { data: (await new OfflineAudioContext(1, 1, 48_000).decodeAudioData(bytes.buffer.slice(0))).getChannelData(0) };
-    return { mp4: btoa(binary), quiet: document.getElementById("sound").hidden, peak: data.reduce((most, v) => Math.max(most, Math.abs(v)), 0) };
-  });
-  assert.equal(result.error, undefined, result.error);
-  assert.ok(result.quiet, "no note that the video is silent");
-  assert.ok(result.peak > 0.05, `the loudest sample is ${result.peak}`);
-  const input = new Input({ source: new BufferSource(Buffer.from(result.mp4, "base64")), formats: ALL_FORMATS });
-  assert.ok(await input.getPrimaryAudioTrack(), "the voice is in the file");
+  }
 });

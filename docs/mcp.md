@@ -11,4 +11,4 @@ other tools. For a change, call `show_drawcast` again with the whole script; eve
 plays, tell the user in a sentence what it shows, without repeating the script.
 
 Add `"output":"link"` only when the user asks for a link, or says that no player appeared, and give them the full
-`exportUrl`. Request the `voice` topic if the user wants recorded narration.
+`exportUrl`. Drawcast makes the voice itself: there is nothing to record.

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>试听语音 | Drawcast</title>
-<meta name="description" content="写一段中文或英文，听 Drawcast 的白板把它读出来。语音在你的设备上合成。">
+<meta name="description" content="写一段话，听 Drawcast 的白板把它读出来。">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -34,7 +34,7 @@
 <main>
   <h1>试听语音</h1>
   <form id="form">
-    <label for="text">中文、英文，或者混着写。一行是白板的一步，最多八行。</label>
+    <label for="text">中文、英文、混着写，或者用别的语言。一行是白板的一步，最多八行。</label>
     <textarea id="text" maxlength="600" spellcheck="false"></textarea>
     <div class="row">
       <button id="go">读出来</button>
@@ -43,8 +43,8 @@
   </form>
   <p class="which" id="which" role="status"></p>
   <iframe id="player" title="白板" allow="autoplay"></iframe>
-  <p>第一次要下载语音：英文约 1 MB，中文约 10 MB。声音在你的设备上合成。文字会先发给 drawcast.me 检查白板脚本，不会保存。中文里的英文词由英文的声音来读。</p>
-  <p>语音来自 <a href="https://github.com/kevinzhow/mili-tts">mili-tts</a>（中文，Apache-2.0）和 <a href="https://github.com/AustinAWay/Darian-Voice">Darian</a>（英文，MIT）。</p>
+  <p>声音由 drawcast.me 合成，文字和声音都不会保存。</p>
+  <p>语音模型是 <a href="https://huggingface.co/bgub/pokka">Pokka</a>（Apache-2.0），会 24 种语言。英文的声音来自 <a href="https://datashare.ed.ac.uk/handle/10283/3443">CSTR VCTK</a>（CC BY 4.0），中文的来自 <a href="https://www.openslr.org/93/">AISHELL-3</a>（Apache-2.0），其他语言的见<a href="https://huggingface.co/bgub/pokka/blob/main/docs/voice-attribution.md">完整署名</a>。</p>
 </main>
 <script type="module">
 // The same way a chat does it: the tool on /mcp checks the script, and its page plays the result.
@@ -60,6 +60,8 @@ const SAMPLES = [
   { title: "多音字", lines: ["一行人去中国银行，行长出来迎接。", "他重新检查了一遍，这件事很重要。", "吉他弹得真好，掌声响了很久。"] },
   { title: "Why caches are fast", lines: ["You open a page, and the app asks the database for data.", "That trip is slow. It takes about 200 ms.", "So we keep the answer in a cache, and the next request takes 15 ms."] },
   { title: "中英混合", lines: ["用 React 写页面，再加一层 cache。", "Kubernetes 会重启这个 pod，然后把请求发给新的 server。"] },
+  { title: "日本語", lines: ["キャッシュは、答えを近くに置いておく場所です。", "二回目の質問は、すぐに返ってきます。"] },
+  { title: "Français", lines: ["Un cache garde la réponse tout près.", "La deuxième question reçoit sa réponse aussitôt."] },
   { title: "数字和缩写", lines: ["2026 年 12 月 29 日，气温零下 3.5 度。", "把 API 请求发给 DNS，成功率是 99.9%。", "这台电脑有 32GB 内存，跑 Python 很快。"] },
 ];
 const COLORS = ["blue", "teal", "yellow", "red", "purple", "green", "orange", "gray"];
@@ -104,9 +106,8 @@ addEventListener("message", ({ data, source }) => {
 });
 
 const VOICES = {
-  "own-chinese": "正在用新的中文语音 mili-tts 朗读，其中的英文词由 Darian 读。",
-  "own-english": "正在用新的英文语音 Darian 朗读。",
-  browser: "这一段没有用新语音，交给了浏览器自带的语音。你的设备没有这种语言的语音时，就没有声音。",
+  speech: "正在朗读。",
+  none: "语音暂时连不上，现在只有字幕。可以在白板下面点 Try again 重试。",
 };
 let watch;
 $("form").addEventListener("submit", async (event) => {
@@ -126,8 +127,8 @@ $("form").addEventListener("submit", async (event) => {
     watch = setInterval(() => {
       const voice = player.contentDocument?.getElementById("drawcast")?.dataset.voice;
       if (!voice) return;
-      clearInterval(watch);
       $("which").textContent = VOICES[voice] ?? "";
+      if (voice === "speech") clearInterval(watch);
     }, 200);
   } catch (e) {
     $("which").textContent = `没有读出来：${e.message}`;

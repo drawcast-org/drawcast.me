@@ -3,3 +3,5 @@
 demos/
 public/player/
 api/_lib/
+api/_voice/
+__pycache__/

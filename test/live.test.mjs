@@ -3,6 +3,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { findBrowser, launchBrowser } from "./browser.ts";
+import { answerSpeech } from "./voice.ts";
 import { createMcpHandler } from "../src/mcp/server.ts";
 import { unpackRequest } from "../src/player/share.ts";
 
@@ -13,6 +14,7 @@ const caption = (steps, starts, t) => {
   return null;
 };
 let steps = [], starts = [];
+window.covers = 0;
 window.drawcast = {
   prepare: async () => {},
   load(narration) {
@@ -23,41 +25,9 @@ window.drawcast = {
   },
   canvas: () => document.createElement("canvas"),
   show: async (t) => caption(steps, starts, t),
+  videoFrame: async () => { window.covers++; },
 };
 `;
-
-/** A speech synthesis that says one utterance at a time, `slowness` times slower than its length suggests. */
-function installVoice(slowness) {
-  window.SpeechSynthesisUtterance = class {
-    constructor(text) { this.text = text; }
-  };
-  const voice = { lang: "en-US", localService: true, name: "Test voice", default: true };
-  const log = (window.voiceLog = []);
-  const queue = [];
-  let busy = false;
-  let timer;
-  const next = () => {
-    const utterance = queue.shift();
-    if (!utterance || busy) return;
-    busy = true;
-    log.push({ event: "start", text: utterance.text, at: performance.now() });
-    timer = setTimeout(() => {
-      busy = false;
-      log.push({ event: "end", text: utterance.text, at: performance.now() });
-      utterance.onend?.();
-      next();
-    }, utterance.text.length * 40 * slowness);
-  };
-  Object.defineProperty(window, "speechSynthesis", {
-    configurable: true,
-    value: {
-      getVoices: () => [voice],
-      addEventListener() {},
-      speak(utterance) { queue.push(utterance); next(); },
-      cancel() { clearTimeout(timer); queue.length = 0; busy = false; log.push({ event: "cancel", at: performance.now() }); },
-    },
-  });
-}
 
 test("the chat player", async (t) => {
   if (!findBrowser()) return t.skip("requires an installed Chrome, Chromium or Edge");
@@ -75,120 +45,150 @@ test("the chat player", async (t) => {
   });
   const browser = await launchBrowser();
   t.after(() => browser.close());
-  const script = { drawcast: 1, steps: [{ say: "Alpha beta gamma delta. Epsilon zeta eta theta." }] };
+  const script = { drawcast: 1, steps: [{ say: "Alpha beta gamma delta. Epsilon zeta eta theta." }, { say: "Iota kappa." }] };
   const payload = { script, images: {}, math: {}, output: { width: 1280, height: 720 } };
 
-  /** Plays the script with sound on and a voice `slowness` times slower than the clock; what the voice and the picture did. */
-  async function play(slowness) {
-    const page = await browser.newPage();
-    try {
-      await page.setContent("<!doctype html><div id=drawcast></div>");
-      await page.evaluate(installVoice, slowness);
-      await page.addScriptTag({ content: outputFiles[0].text });
-      await page.evaluate((payload) => {
-        window.captions = [];
-        window.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { _meta: { drawcast: payload } } }, "*");
-        setInterval(() => {
-          const el = document.querySelector(".dc-caption");
-          const text = !el || el.hidden ? "" : el.textContent;
-          if (window.captions.at(-1)?.text !== text) window.captions.push({ text, at: performance.now() });
-        }, 10);
-      }, payload);
-      // Where the browser allows sound, the player starts by itself as soon as it has the script; elsewhere it waits
-      // for a click. Either way, pause, go back to the start and play from there, so the script is measured from
-      // its beginning with the voice.
-      await page.waitForSelector(".dc-controls:not([hidden])");
-      await page.evaluate(() => {
-        const playButton = document.querySelector(".dc-play");
-        if (playButton.getAttribute("aria-label") === "Pause") playButton.click();
-      });
-      await page.focus(".dc-seek");
-      await page.keyboard.press("Home");
-      // only the captions from here on count: a start by itself may already have shown some
-      await page.evaluate(() => {
-        window.captions = [];
-        window.voiceLog.length = 0;
-      });
-      await page.click(".dc-play");
-      await page.waitForFunction(() => document.querySelector(".dc-play")?.getAttribute("aria-label") === "Play" && window.voiceLog.some((v) => v.event === "start"), { timeout: 20000 });
-      return await page.evaluate(() => ({ voice: window.voiceLog, captions: window.captions }));
-    } finally {
-      await page.close();
-    }
-  }
+  const handle = createMcpHandler({ playerBase: "https://drawcast.example/player/" });
+  const response = await handle(new Request("https://drawcast.example/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: "ui://drawcast/player-chatgpt.html" } }),
+  }));
+  const answer = await response.text();
+  const resource = JSON.parse(answer.startsWith("{") ? answer : answer.split("\n").find((line) => line.startsWith("data: ")).slice(6));
+  const html = resource.result.contents[0].text.replace(/<script type="module"[^>]*><\/script>/, "");
 
   /** Loads the script in a page whose browser does or does not let it make sound before a click. */
-  async function open(soundAllowed) {
+  async function open({ soundAllowed = true, mode = "ok", request = payload, width = 700 } = {}) {
     const page = await browser.newPage();
-    await page.setContent("<!doctype html><div id=drawcast></div>");
-    await page.evaluate(installVoice, 0.2);
+    await page.setViewport({ width, height: 740 });
+    await page.setContent(html);
+    const voice = await answerSpeech(page, mode);
     // page.evaluate counts as a click, so the frame's activation is stood in for too, as a chat's fresh frame has it
     await page.evaluate((allowed) => {
-      window.AudioContext = class { state = allowed ? "running" : "suspended"; };
+      Object.defineProperty(AudioContext.prototype, "state", { configurable: true, get: () => (allowed ? "running" : "suspended") });
       Object.defineProperty(navigator, "userActivation", { configurable: true, value: { hasBeenActive: false } });
+      const RealAudio = window.Audio;
+      window.Audio = function (src) { return (window.track = new RealAudio(src)); };
     }, soundAllowed);
     await page.addScriptTag({ content: outputFiles[0].text });
-    await page.evaluate((payload) => {
-      window.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { _meta: { drawcast: payload } } }, "*");
-    }, payload);
-    await page.waitForSelector(".dc-controls:not([hidden])");
-    return page;
+    await page.evaluate((request) => {
+      window.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { _meta: { drawcast: request } } }, "*");
+    }, request);
+    return { page, voice };
   }
+  const settled = (page) => page.waitForSelector("#drawcast[data-voice]");
+  const label = (page) => page.$eval(".dc-play", (el) => el.getAttribute("aria-label"));
+  const speaking = (page) => page.waitForFunction(() => window.track?.currentTime > 0.1 && !window.track.paused, { timeout: 10_000 });
 
-  await t.test("the player has no mute button", async () => {
-    const page = await open(true);
+  await t.test("where the browser allows sound, the video starts by itself with the voice, and has no mute", async () => {
+    const { page, voice } = await open();
     try {
-      assert.equal(await page.$(".dc-sound"), null);
-    } finally {
-      await page.close();
-    }
-  });
-
-  await t.test("where the browser allows sound, the video starts by itself with the voice", async () => {
-    const page = await open(true);
-    try {
-      await page.waitForFunction(() => window.voiceLog.some((v) => v.event === "start"), { timeout: 10000 });
+      await speaking(page);
+      assert.equal(await page.$eval("#drawcast", (el) => el.dataset.voice), "speech");
       assert.equal(await page.$eval(".dc-start", (el) => el.hidden), true, "no start button shows");
+      assert.equal(await page.$(".dc-sound"), null);
+      assert.deepEqual(voice.asked.map((lines) => lines.length).sort(), [1, 2], "one request for each step, with its sentences");
+      // 10 words of 0.3 s, the pause between two sentences, and those around the steps
+      const length = await page.evaluate(() => window.track.duration);
+      assert.ok(Math.abs(length - (3 + 0.28 + 0.5 + 0.7)) < 0.1, `${length} s`);
+      assert.equal(await page.$$eval(".dc-chapters span", (bars) => bars.length), 2, "the bar has a part for each step");
     } finally {
       await page.close();
     }
   });
 
-  await t.test("where the browser needs a click first, the video waits for one and then plays with the voice", async () => {
-    const page = await open(false);
+  await t.test("where the browser needs a click first, the video waits for one on its cover", async () => {
+    const { page } = await open({ soundAllowed: false });
     try {
-      await page.waitForSelector(".dc-start:not([hidden])");
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      assert.equal(await page.$eval(".dc-play", (el) => el.getAttribute("aria-label")), "Play", "it has not started muted");
-      assert.equal(await page.evaluate(() => window.voiceLog.some((v) => v.event === "start")), false, "nothing was said before the click");
+      await settled(page);
+      await page.waitForSelector(".dc-start:not([hidden]):not(.is-preparing)");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      assert.equal(await label(page), "Play", "it has not started muted");
+      assert.ok(await page.evaluate(() => window.track.paused && window.covers > 0));
       await page.click(".dc-start");
-      await page.waitForFunction(() => window.voiceLog.some((v) => v.event === "start"), { timeout: 10000 });
+      await speaking(page);
       assert.equal(await page.$eval(".dc-start", (el) => el.hidden), true);
     } finally {
       await page.close();
     }
   });
 
-  await t.test("caption pages follow the player's width without moving the controls", async () => {
-    const page = await browser.newPage();
+  await t.test("the cover shows while the voice is made, and a press then starts the video once it is there", async () => {
+    const { page, voice } = await open({ soundAllowed: false, mode: "wait" });
     try {
-      const handle = createMcpHandler({ playerBase: "https://drawcast.example/player/" });
-      const response = await handle(new Request("https://drawcast.example/mcp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: "ui://drawcast/player-chatgpt.html" } }),
-      }));
-      const answer = await response.text();
-      const resource = JSON.parse(answer.startsWith("{") ? answer : answer.split("\n").find(line => line.startsWith("data: ")).slice(6));
-      const html = resource.result.contents[0].text.replace(/<script type="module"[^>]*><\/script>/, "");
-      await page.setViewport({ width: 320, height: 740 });
-      await page.setContent(html);
-      const say = "When a request arrives while the server is busy, it waits until a worker is free.";
-      await page.evaluate((payload) => { window.openai = { toolResponseMetadata: { drawcast: payload } }; },
-        { ...payload, script: { drawcast: 1, steps: [{ say, pause: 2 }] } });
-      await page.addScriptTag({ content: outputFiles[0].text });
-      await page.waitForSelector(".dc-controls:not([hidden])");
-      await page.evaluate(() => { if (document.querySelector(".dc-play").getAttribute("aria-label") === "Pause") document.querySelector(".dc-play").click(); });
+      await page.waitForSelector(".dc-start.is-preparing:not([hidden])");
+      assert.ok(await page.evaluate(() => window.covers > 0), "the drawing is there before the voice");
+      const height = await page.$eval(".dc-card", (el) => el.offsetHeight);
+      await page.click(".dc-start");
+      assert.match(await page.$eval(".dc-start-label", (el) => el.textContent), /Starting/);
+      voice.mode = "ok";
+      await speaking(page);
+      assert.equal(await page.$eval(".dc-card", (el) => el.offsetHeight), height, "the chat does not jump");
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("without a voice the video plays with captions, says so, and can try again", async () => {
+    const { page, voice } = await open({ mode: "refuse" });
+    try {
+      await settled(page);
+      assert.equal(await page.$eval("#drawcast", (el) => el.dataset.voice), "none");
+      assert.match(await page.$eval(".dc-note", (el) => el.textContent), /captions only/);
+      await page.waitForFunction(() => document.querySelector(".dc-caption").textContent.startsWith("Alpha"));
+      assert.equal(await page.evaluate(() => window.track), undefined);
+      voice.mode = "ok";
+      await page.click(".dc-note button");
+      await speaking(page);
+      assert.equal(await page.$eval(".dc-note", (el) => el.hidden), true);
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("a script that says nothing asks for no voice", async () => {
+    const { page, voice } = await open({ request: { ...payload, script: { drawcast: 1, steps: [{ duration: 2 }] } } });
+    try {
+      await settled(page);
+      assert.deepEqual(voice.asked, []);
+      assert.equal(await page.$eval(".dc-note", (el) => el.hidden), true);
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("a press on the picture pauses and plays", async () => {
+    const { page } = await open();
+    try {
+      await speaking(page);
+      await page.click(".dc-stage");
+      assert.equal(await label(page), "Play");
+      await page.click(".dc-stage");
+      assert.equal(await label(page), "Pause");
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("a caption shows while the voice says its sentence", async () => {
+    const { page } = await open();
+    try {
+      await settled(page);
+      // the second sentence begins after 0.5 s, four words and the pause between sentences
+      await page.waitForFunction(() => document.querySelector(".dc-caption").textContent.startsWith("Epsilon"), { polling: 10 });
+      const at = await page.evaluate(() => window.track.currentTime);
+      assert.ok(Math.abs(at - 1.98) < 0.25, `it showed at ${at} s`);
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("caption pages follow the player's width without moving the controls", async () => {
+    const say = "When a request arrives while the server is busy, it waits until a worker is free.";
+    const { page } = await open({ soundAllowed: false, width: 320, request: { ...payload, script: { drawcast: 1, steps: [{ say, pause: 2 }] } } });
+    try {
+      await settled(page);
       const seekTo = (value) => page.$eval(".dc-seek", (slider, value) => {
         slider.value = value;
         slider.dispatchEvent(new Event("input", { bubbles: true }));
@@ -198,7 +198,7 @@ test("the chat player", async (t) => {
       const first = await page.$eval(".dc-caption", (caption) => caption.textContent);
       assert.ok(say.startsWith(first) && first.length < say.length);
       const controlTop = await page.$eval(".dc-controls", (controls) => controls.getBoundingClientRect().top);
-      await seekTo("680");
+      await seekTo("880");
       await page.waitForFunction(() => document.querySelector(".dc-caption").textContent?.endsWith("free."));
       assert.equal(await page.$eval(".dc-controls", (controls) => controls.getBoundingClientRect().top), controlTop);
       await seekTo("1000");
@@ -213,23 +213,12 @@ test("the chat player", async (t) => {
     }
   });
 
-  await t.test("a caption waits for the voice to finish the sentence before it", async () => {
-    const { voice, captions } = await play(3);
-    const firstStart = voice.findIndex((v) => v.event === "start");
-    const lastEnd = voice.findLastIndex((v) => v.event === "end");
-    assert.ok(!voice.slice(firstStart, lastEnd).some((v) => v.event === "cancel"), "the voice is never cut off mid-sentence");
-    const ends = voice.filter((v) => v.event === "end");
-    assert.equal(ends.length, 2);
-    const second = captions.find((c) => c.text.startsWith("Epsilon"));
-    assert.ok(second, "the second caption shows");
-    assert.ok(second.at >= ends[0].at - 20, `the second caption showed ${Math.round(ends[0].at - second.at)} ms before the voice finished the first sentence`);
-  });
-
   await t.test("the download button asks the host to open the export page with the script in the link", async () => {
     const page = await browser.newPage();
     try {
       // the page is the chat: it answers the player in its frame as an MCP Apps host that can open links
       await page.setContent("<!doctype html><iframe></iframe>");
+      const silent = { ...payload, script: { drawcast: 1, steps: [{ duration: 2 }] } };
       await page.evaluate((payload) => {
         window.opened = [];
         const frame = document.querySelector("iframe").contentWindow;
@@ -240,7 +229,7 @@ test("the chat player", async (t) => {
           if (m.method === "ui/notifications/initialized") frame.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { _meta: { drawcast: payload } } }, "*");
           if (m.method === "ui/open-link") { window.opened.push(m.params.url); reply({}); }
         });
-      }, payload);
+      }, silent);
       const frame = page.frames().find((f) => f !== page.mainFrame());
       await frame.evaluate(() => {
         document.body.innerHTML = "<div id=drawcast></div>";
@@ -248,24 +237,14 @@ test("the chat player", async (t) => {
       });
       await frame.addScriptTag({ content: outputFiles[0].text });
       await frame.waitForSelector(".dc-controls:not([hidden])");
-      await frame.click(".dc-download");
+      await frame.$eval(".dc-download", (button) => button.click());
       const [link] = await page.waitForFunction(() => window.opened.length && window.opened, { timeout: 10000 }).then((h) => h.jsonValue());
       const url = new URL(link);
       assert.equal(`${url.origin}${url.pathname}`, "https://drawcast.example/export");
-      assert.deepEqual(await unpackRequest(url.hash.slice(1)), payload);
+      assert.deepEqual(await unpackRequest(url.hash.slice(1)), silent);
       assert.equal(await frame.$eval(".dc-note", (el) => el.hidden), true, "no error shows");
     } finally {
       await page.close();
-    }
-  });
-
-  await t.test("a voice that is quicker than the estimate does not hold the picture back", async () => {
-    const { voice, captions } = await play(0.2);
-    const starts = voice.filter((v) => v.event === "start");
-    assert.equal(starts.length, 2);
-    for (const [i, start] of starts.entries()) {
-      const caption = captions.find((c) => c.text.startsWith(["Alpha", "Epsilon"][i]));
-      assert.ok(caption && Math.abs(caption.at - start.at) < 400, "each sentence is spoken as its caption appears");
     }
   });
 });

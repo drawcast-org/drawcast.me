@@ -1,13 +1,16 @@
 /** Splitting narration into tokens and sentences. Used by the checker, the voice and the renderer alike. */
 
 const CJK = "\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff";
-const TOKEN_RE = new RegExp(`[${CJK}]|[a-z0-9]+(?:'[a-z]+)?`, "g");
+/** Written without spaces, so that a character stands for a word: Chinese, and Japanese kana. */
+const SINGLE = `${CJK}\\u3040-\\u30ff`;
+const SINGLE_RE = new RegExp(`[${SINGLE}]`);
+export const TOKEN_RE = new RegExp(`[${SINGLE}]|(?:(?![${SINGLE}])[\\p{L}\\p{M}\\p{Nd}])+(?:'\\p{L}+)?`, "giu");
 const CJK_RE = new RegExp(`[${CJK}]`);
 const WIDE_RE = new RegExp(`[${CJK}\\u3000-\\u303f\\uff00-\\uffef]`, "g");
 
 export const isCjk = (s: string) => CJK_RE.test(s);
 
-/** Lower-cased words; every Chinese character is a token of its own. */
+/** Lower-cased words, in any language; every Chinese character and Japanese kana is a token of its own. */
 export function tokens(s: string): string[] {
   return s.toLowerCase().replace(/[‘’]/g, "'").match(TOKEN_RE) ?? [];
 }
@@ -21,7 +24,7 @@ export function findPhrase(phrase: string[], haystack: string[], from = 0): numb
   return -1;
 }
 
-const SENTENCE_END = /([.!?。！？…]+["'”’)）]*)(\s+|$)|([。！？…]+["”’）]*)|\n+/g;
+const SENTENCE_END = /([.!?。！？…।؟۔]+["'”’)）]*)(\s+|$)|([。！？…]+["”’）]*)|\n+/g;
 // A comma or colon inside a number is part of that number (1,000; 12:30).
 const CLAUSE_END = /(?:(?<!\d)[,:]|[,:](?!\d)|[;，；：、—])+\s*/g;
 
@@ -31,10 +34,13 @@ export function spokenLength(s: string): number {
 }
 
 export function tokenLength(tok: string): number {
-  if (isCjk(tok)) return 1;
+  if (SINGLE_RE.test(tok)) return 1;
+  // a Korean character is a syllable; elsewhere two or three letters are about one
+  if (/[\uac00-\ud7af]/.test(tok)) return tok.length;
   if (/^\d+$/.test(tok)) return tok.length * 1.6;
+  if (/[^\x00-\u024f]/.test(tok)) return Math.max(1, Math.round(tok.length / 2.5));
   // vowel groups approximate syllables; a silent final "e" does not count
-  const groups = tok.replace(/e$/, "").match(/[aeiouy]+/g);
+  const groups = tok.normalize("NFD").replace(/\p{M}/gu, "").replace(/e$/, "").match(/[aeiouy]+/g);
   return Math.max(1, groups?.length ?? 1);
 }
 

@@ -72,7 +72,7 @@ A step is one thing said and what happens on the canvas meanwhile.
 | Property | |
 | --- | --- |
 | `scene`, `title` | A new scene and its heading. See Scenes. |
-| `say` | The narration, in English, Chinese, or both mixed. One to three sentences. |
+| `say` | The narration, in any language of the voice (see Voice). One to three sentences. |
 | `do` | The list of actions. |
 | `pause` | Seconds of silence after the step. |
 | `duration` | For a step with no `say`: how long it lasts. Without it, the step lasts as long as its actions. |
@@ -586,24 +586,16 @@ then read the script against the plan:
 
 ## Voice
 
-A script in Chinese or English needs nothing to be spoken well: the player has a voice for each. In a Chinese script,
-English words other than capitals such as API are said by the English voice, which is another person. So say things in
-Chinese where there is a word for it (缓存, not cache), and keep English for names.
+Drawcast says every step's `say` itself. There is nothing to record or to pass along, and no other tool to call. The
+voice also tells when it says each word, so a cue lands on its word exactly.
 
-If you can call a text-to-speech tool that returns an https link to the audio, such as the ElevenLabs, MiniMax,
-Cartesia or Fish Audio connectors, offer the user a recorded voice. It spends their credits, so ask first unless
-they asked for a voice.
-
-1. Decide on every step's `say`. Then call the text-to-speech tool once for each, with exactly that text, and keep the
-   link it returns. If it returns several takes, use the first. If it returns a
-   job ID, get the finished link as the tool describes.
-2. Call `show_drawcast` with the script, written in the call itself, and `"narration": [{"step": 1, "audio": "https://..."}, ...]`, one entry
-   per spoken step, numbered from 1. If you then change a step's `say` to fix an error, record that step again.
-3. A tool that saves a file to the user's disk or returns the audio inline can't be used here. Tell the user and
-   show the script without narration. MiniMax returns links in its default `url` resource mode.
-
-Each step then lasts as long as its recording. Links expire, often within hours; after that, the player falls back
-to the player's own voices or the browser's voice.
+- **Language:** the whole script is read in one language, which Drawcast tells from the text. It has 24: Arabic,
+  Bengali, Czech, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Mandarin, Persian,
+  Polish, Portuguese, Russian, Spanish, Swedish, Thai, Turkish, Ukrainian, Urdu and Vietnamese. In another language the video plays with captions only.
+- **Mixed text:** English names and terms in a Chinese script are fine, and the same voice says them.
+- **Write what should be heard:** numbers, units and common abbreviations are read out as words. Spell out what has no
+  obvious reading, such as code, a path or a formula: "O of n squared", not "O(n²)".
+- **Length:** at most 1,200 characters in one step.
 
 ## A longer example
 

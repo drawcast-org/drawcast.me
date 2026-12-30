@@ -5,8 +5,8 @@
  */
 import type { PrepareRequest } from "./main.ts";
 
-/** What show_drawcast sends: optional recorded `voice` links per step and optional initial playback `speed`. */
-export type LiveRequest = PrepareRequest & { voice?: (string | null)[]; speed?: number };
+/** What show_drawcast sends: the script, ready to draw, and the playback `speed` to start with. */
+export type LiveRequest = PrepareRequest & { speed?: number };
 
 /** Where the page that saves a video is served, relative to the player's own folder (`/player/`). */
 export const EXPORT_PAGE = "../export";

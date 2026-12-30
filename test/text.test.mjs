@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findPhrase, sentences, tokens } from "../src/shared/text.ts";
+import { findPhrase, sentences, spokenLength, tokens } from "../src/shared/text.ts";
 
 test("tokens are lower-cased words, and each Chinese character on its own", () => {
   assert.deepEqual(tokens("Don’t use HTTP/2, 用React写"), ["don't", "use", "http", "2", "用", "react", "写"]);
@@ -35,4 +35,18 @@ test("sentence splitting preserves grouped numbers and clock times", () => {
   const parts = sentences(text, 10);
   assert.ok(parts.length > 1);
   assert.equal(parts.join(" "), text);
+});
+
+test("words are found in every language the voice has", () => {
+  assert.deepEqual(tokens("Le cache garde la réponse d'où ?"), ["le", "cache", "garde", "la", "réponse", "d'où"]);
+  assert.deepEqual(tokens("캐시는 답을 둡니다."), ["캐시는", "답을", "둡니다"]);
+  assert.deepEqual(tokens("Кэш хранит ответ"), ["кэш", "хранит", "ответ"]);
+  assert.deepEqual(tokens("कैश उत्तर रखता है।"), ["कैश", "उत्तर", "रखता", "है"], "vowel signs stay in their word");
+  assert.deepEqual(tokens("DNSは名前"), ["dns", "は", "名", "前"], "Japanese has no spaces to go by");
+  assert.deepEqual(tokens("E = mc²"), ["e", "mc"]);
+  const said = tokens("Le résolveur garde la réponse tout près.");
+  assert.equal(findPhrase(tokens("la réponse"), said), 3);
+  assert.equal(spokenLength("캐시는 답을"), 5);
+  assert.equal(spokenLength("réponse"), 2, "an accent does not hide a syllable");
+  assert.deepEqual(sentences("कैश उत्तर को पास रखता है। दूसरा सवाल जल्दी लौटता है।").length, 2);
 });

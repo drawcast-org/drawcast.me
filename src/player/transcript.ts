@@ -4,7 +4,7 @@
  * onto the exact same timeline clocks that `compile.ts` uses so clicking any step, sentence,
  * or highlighted action keyword lands on the exact animation moment.
  */
-import { findPhrase, tokens } from "../shared/text.ts";
+import { TOKEN_RE, findPhrase, tokens } from "../shared/text.ts";
 import type { Script, Step, StepAudio } from "../shared/types.ts";
 import type { Schedule } from "./compile.ts";
 
@@ -15,8 +15,6 @@ export const MAX_PLAYBACK_SPEED = 4;
 /** How far past a step's start "previous step" restarts the current step instead of stepping further back. */
 const PREV_STEP_RESTART_THRESHOLD = 0.8;
 
-const CJK = "\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff";
-const TOKEN_SPAN_RE = new RegExp(`[${CJK}]|[a-z0-9]+(?:'[a-z]+)?`, "gi");
 
 /** Clamps an arbitrary speed value into the supported playback range, defaulting to 1x. */
 export function normalizeSpeed(value: unknown): number {
@@ -130,8 +128,8 @@ export interface TranscriptFilterResult {
 function tokenSpans(text: string): { token: string; text: string; startChar: number; endChar: number }[] {
   const normalized = text.replace(/[‘’]/g, "'");
   const spans: { token: string; text: string; startChar: number; endChar: number }[] = [];
-  TOKEN_SPAN_RE.lastIndex = 0;
-  for (let m = TOKEN_SPAN_RE.exec(normalized); m; m = TOKEN_SPAN_RE.exec(normalized)) {
+  TOKEN_RE.lastIndex = 0;
+  for (let m = TOKEN_RE.exec(normalized); m; m = TOKEN_RE.exec(normalized)) {
     spans.push({
       token: m[0].toLowerCase(),
       text: text.slice(m.index, m.index + m[0].length),

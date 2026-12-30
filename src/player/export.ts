@@ -1,20 +1,18 @@
 /**
  * The page at drawcast.me/export, which saves a whiteboard as an MP4. The chat player's download button opens it in
  * a new tab with the script packed in the link's fragment (src/player/share.ts), because a chat's frame may not save
- * files. Everything happens on this device: the drawing page paints each frame with its caption, the browser's own
- * H.264 encoder takes it from the canvas, and Mediabunny puts the frames and any recorded narration in an MP4.
- *
- * A Chinese or English whiteboard without recordings is said again by the player's own voices (speech.ts). Narration the browser's
- * voice read aloud cannot be recorded, so then the video has captions and no sound.
+ * files. The video is made on this device: the drawing page paints each frame with its caption, the browser's own
+ * H.264 encoder takes it from the canvas, and Mediabunny puts the frames in an MP4 with the voice, which drawcast.me/speech
+ * makes again as it did for the chat (speech.ts). Without the voice, the video has captions and no sound.
  */
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, canEncodeVideo, getFirstEncodableAudioCodec } from "mediabunny";
 import { captionCues, captionPages } from "./captions.ts";
 import { SCENE_STRIP, drawHeading, hasScenes, headingBackground, scriptHeading } from "./heading.ts";
 import { CAPTION_FONT, type PlayerApi } from "./main.ts";
-import { estimateNarration, fitStep } from "./timing.ts";
+import { estimateNarration } from "./timing.ts";
 import { unpackRequest, videoFileName, type LiveRequest } from "./share.ts";
-import { speakScript } from "./speech.ts";
-import { fetchRecordings, layTrack } from "./voice.ts";
+import { hasSpeech, speakScript, type Spoken } from "./speech.ts";
+import { layTrack } from "./voice.ts";
 import type { StepAudio } from "../shared/types.ts";
 
 declare const drawcast: PlayerApi;
@@ -54,7 +52,6 @@ function say(text: string) {
   status.textContent = text;
 }
 
-/** The recordings laid on the script's clock, or why there are none. */
 function checkCancelled(signal: AbortSignal) {
   if (signal.aborted) throw new DOMException("The export was cancelled.", "AbortError");
 }
@@ -68,26 +65,20 @@ function withCancellation<T>(operation: Promise<T>, signal: AbortSignal): Promis
   });
 }
 
-async function recordedTrack(request: LiveRequest, signal: AbortSignal): Promise<{ clips: (AudioBuffer | null)[]; steps?: (StepAudio | null)[]; context: OfflineAudioContext } | string> {
+/** The script said aloud, or null where there is nothing to say or the voice could not be had. */
+async function voiceOf(request: LiveRequest, signal: AbortSignal): Promise<{ spoken: Spoken; context: OfflineAudioContext } | null> {
   checkCancelled(signal);
+  if (!hasSpeech(request.script)) return null;
   const context = new OfflineAudioContext(1, 1, SAMPLE_RATE);
-  const ownVoice = async () => {
-    const base = (window as unknown as { EXCALIDRAW_ASSET_PATH?: string }).EXCALIDRAW_ASSET_PATH ?? location.href;
-    const spoken = await speakScript(request.script, context, { base, hurry: false, signal });
-    checkCancelled(signal);
-    return spoken && { context, ...spoken };
-  };
-  if (!request.voice?.some(Boolean)) {
-    return await ownVoice() ?? "The chat read this whiteboard aloud with your browser's voice, which can't be recorded, so the video has captions and no sound.";
-  }
+  const base = (window as unknown as { EXCALIDRAW_ASSET_PATH?: string }).EXCALIDRAW_ASSET_PATH ?? location.href;
   try {
-    const clips = await fetchRecordings(request.voice, context, signal);
-    checkCancelled(signal);
-    return { context, clips };
+    return { context, spoken: await speakScript(request.script, context, { base, signal }) };
   } catch (e) {
-    if (signal.aborted) throw e;
-    console.warn("drawcast: saving without the recorded voice:", e);
-    return await ownVoice() ?? "The recorded voice could not be loaded (its links expire after a few hours), so the video has captions and no sound.";
+    checkCancelled(signal);
+    console.warn("drawcast: saving without the voice:", e);
+    soundNote.textContent = "The voice can't be reached right now, so the video has captions and no sound. Reload the page to try again.";
+    soundNote.hidden = false;
+    return null;
   }
 }
 
@@ -116,22 +107,14 @@ async function render(request: LiveRequest, signal: AbortSignal): Promise<{ blob
   checkCancelled(signal);
   if (!hardwareAcceleration) throw new Error("this browser has no H.264 video encoder. Try the latest Chrome, Edge or Safari");
 
-  say(request.voice?.some(Boolean) ? "Loading the drawing and the recorded voice…" : "Loading the drawing…");
+  say(hasSpeech(request.script) ? "Preparing the drawing and the voice…" : "Preparing the drawing…");
   const [voice] = await Promise.all([
-    withCancellation(recordedTrack(request, signal), signal),
+    withCancellation(voiceOf(request, signal), signal),
     withCancellation(drawcast.prepare({ ...request, output: { width, height: boardHeight } }, title), signal),
   ]);
   checkCancelled(signal);
-  const recorded = typeof voice === "string" ? null : voice;
-  if (!recorded) {
-    soundNote.textContent = voice as string;
-    soundNote.hidden = false;
-  }
-
   // timed exactly as the chat player times it
-  const narration: (StepAudio | null)[] = recorded?.steps ? recorded.steps : recorded
-    ? request.script.steps.map((step, i) => (recorded.clips[i] ? fitStep(step.say ?? "", recorded.clips[i]!.duration) : null))
-    : estimateNarration(request.script).steps;
+  const narration: (StepAudio | null)[] = voice?.spoken.steps ?? estimateNarration(request.script).steps;
   const schedule = drawcast.load(narration.map((step) => step && (captions ? step : { ...step, captions: [] })));
   const frames = Math.max(1, Math.ceil(schedule.duration * FPS));
 
@@ -183,12 +166,12 @@ async function render(request: LiveRequest, signal: AbortSignal): Promise<{ blob
     video = new CanvasSource(frame, { codec: "avc", quality: QUALITY_HIGH, hardwareAcceleration });
     output.addVideoTrack(video, { frameRate: FPS });
 
-    if (recorded) {
+    if (voice) {
       checkCancelled(signal);
       const codec = await getFirstEncodableAudioCodec(["aac", "opus"], { numberOfChannels: 1, sampleRate: SAMPLE_RATE });
       checkCancelled(signal);
       if (codec) {
-        const track = layTrack(recorded.context, recorded.clips, schedule.stepStarts, schedule.duration);
+        const track = layTrack(voice.context, voice.spoken.clips, schedule.stepStarts, schedule.duration);
         const source = new AudioBufferSource({ codec, quality: QUALITY_HIGH });
         audio = { source, track };
         output.addAudioTrack(source);
