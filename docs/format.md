@@ -434,7 +434,7 @@ A Drawcast animation is one voice and one whiteboard that grows in time with it.
 explain well whatever the subject. They come from research on learning from narrated pictures, from
 data on how long people keep watching, and from code review practice, restated in Drawcast's terms.
 
-### Three questions first
+### Four questions first
 
 Answer these before writing a step. The rest of the script follows from them.
 
@@ -442,7 +442,8 @@ Answer these before writing a step. The rest of the script follows from them.
 | --- | --- |
 | Who watches, and what is new or complex for them? | What to define, what to name before it is used, and what to leave out. Context they already know can appear at once with `"enter": "none"`; draw only what is new as it is said. |
 | What should they do afterwards: understand, decide or approve? | The order. To understand: the question, the picture built part by part, the takeaway. To decide or approve: the conclusion, then the evidence, the risk and what to check. |
-| How long do they have? | The length. English narration runs about 150 words a minute, so a one-minute animation holds one idea in 130 to 160 words. |
+| What does the usual one-line answer leave out? | The depth. Ask how, why this way, how much and where it fails, until nothing happens "somehow". Each answer is a scene. |
+| How much is there to answer? | The length. English narration runs about 150 words a minute. How or why something works takes about two minutes; a request for depth, three to five. |
 
 ### One picture for the question
 
@@ -523,7 +524,8 @@ a takeaway scene.
 
 | Job | Viewer and goal | What to do |
 | --- | --- | --- |
-| A concept in about a minute | A newcomer, to understand | One idea in about 150 words. Name each part as it is drawn, and skip the edge cases. |
+| A concept | A newcomer, to understand | One question in about 300 words, answered down to the mechanism. Name each part as it is drawn, follow one real case with its numbers, and end on what it costs or where it fails. |
+| A single fact, or a short version | Someone in a hurry | One idea in about 120 words. Skip the edge cases. |
 | A code change or pull request | Reviewers who know the code, to approve | Open with what changed and why. Show the parts the change touches at once with `"enter": "none"`, draw the change in a contrasting colour, and dash or dim what it replaces. Label with real identifiers in `"fontFamily": "code"`. End on the risk and what to check. One change per animation. |
 | An architecture or a protocol | Engineers, to understand | Introduce components in the order a request meets them, and `send` each message along its arrow. Zoom into one component with `camera`, then return. |
 | An algorithm | Learners, to follow and predict | Use a small, concrete input. Move the data itself with `update` `along` or `on`, and say the invariant while it is on screen. |
