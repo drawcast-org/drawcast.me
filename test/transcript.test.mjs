@@ -14,6 +14,7 @@ import {
   nextPlaybackSpeed,
   normalizeSpeed,
   PLAYBACK_SPEEDS,
+  retimePosition,
   stepPlaybackSpeed,
 } from "../src/player/transcript.ts";
 import { encodeWav } from "../src/player/voice.ts";
@@ -52,6 +53,24 @@ test("adjacentStepTime navigates next and previous steps with a restart threshol
   assert.equal(adjacentStepTime(starts, 4.4, -1), 0.5);
   assert.equal(adjacentStepTime(starts, 6.0, -1), 4.2);
   assert.equal(adjacentStepTime(starts, 0.6, -1), 0.5);
+});
+
+test("switching to real audio follows the current sentence, including pauses and silent steps", () => {
+  const timeline = (middle, last, next) => [
+    { start: 0.5, end: next - 0.05, cues: [
+      { cueIndex: 0, t0: 0.5, t1: middle },
+      { cueIndex: 1, t0: middle, t1: last },
+    ] },
+    { start: next, end: next + 2, cues: [] },
+  ];
+  const move = (t) => retimePosition(timeline(2, 6, 7), timeline(4, 10, 11), t);
+  assert.equal(move(0.25), 0.25);
+  assert.equal(move(2), 4);
+  assert.equal(move(4), 7);
+  assert.equal(move(6.5), 10.5);
+  assert.equal(move(7), 11);
+  assert.equal(move(8), 12);
+  assert.equal(move(9), 13);
 });
 
 test("buildTranscript aligns sentences, character spans, and `at` action anchors in English and Chinese", () => {
@@ -182,6 +201,7 @@ window.drawcast = {
     return schedule;
   },
   canvas: () => document.createElement("canvas"),
+  videoFrame: async () => {},
   show: async (t) => {
     window.__lastShownTime = t;
     return caption(steps, starts, t);

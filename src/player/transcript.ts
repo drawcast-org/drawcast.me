@@ -273,6 +273,30 @@ export function buildTranscript(
   });
 }
 
+/** Keep the same fraction of the current sentence (or pause) when estimates give way to real audio. */
+export function retimePosition(before: readonly TranscriptStep[], after: readonly TranscriptStep[], t: number): number {
+  const index = before.findLastIndex((step) => step.start <= t);
+  if (index < 0) return t; // the lead-in
+  const from = before[index], to = after[index];
+  let start = from.start, target = to.start;
+  const between = (end: number, next: number) =>
+    end > start ? target + (next - target) * ((t - start) / (end - start)) : target;
+  for (const cue of from.cues) {
+    const match = to.cues[cue.cueIndex];
+    if (!match) break;
+    if (t < cue.t0) return between(cue.t0, match.t0);
+    start = cue.t0;
+    target = match.t0;
+    if (t < cue.t1) return between(cue.t1, match.t1);
+    start = cue.t1;
+    target = match.t1;
+  }
+  // This also covers drawing-only steps and the tail after the last sentence.
+  const end = before[index + 1]?.start ?? from.end;
+  const next = after[index + 1]?.start ?? to.end;
+  return t >= end ? next : between(end, next);
+}
+
 /** Finds the active step, sentence cue, word token, and action anchor for timeline position `t`. */
 export function activeTranscriptPosition(steps: readonly TranscriptStep[], t: number): ActiveTranscriptPosition {
   if (!steps.length) return { stepIndex: -1, cueId: null, tokenIndex: -1, anchorIndex: -1 };

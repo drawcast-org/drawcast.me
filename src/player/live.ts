@@ -7,9 +7,9 @@
  * A Chinese or English script without them is said by the player's own voices (speech.ts), which play in the same way.
  * Otherwise each sentence is timed by estimate, the browser's own speech synthesis reads each sentence as it
  * starts, and the picture waits at a sentence's end until the voice has finished it.
- * The sound is always on: there is no mute. A video never starts muted. Where the browser lets the frame make sound
- * before anyone has clicked it, the video starts by itself; where it does not, as in most chats, the video waits on
- * its first frame behind one "Play, with sound" button.
+ * While the voice loads, the cover and transcript are ready to read and the viewer can play without sound.
+ * Left alone, the video starts with sound when allowed, or waits for a click. Once the viewer plays or seeks
+ * without sound, only the viewer can turn it on, even if the voice arrives in the middle of a sentence.
  * The download button opens drawcast.me/export in a new tab with the script in the link, and that page saves it as
  * an MP4 (src/player/export.ts): a chat's frame is not allowed to save files itself.
  */
@@ -26,6 +26,7 @@ import {
   formatSpeed,
   nextPlaybackSpeed,
   normalizeSpeed,
+  retimePosition,
   stepPlaybackSpeed,
   type TranscriptCue,
   type TranscriptStep,
@@ -52,6 +53,11 @@ root.innerHTML = `
     <button class="dc-speed" type="button" data-speed="1" aria-label="Playback speed: 1×" title="Playback speed ([ and ])">1×</button>
     <button class="dc-transcript-toggle" type="button" aria-expanded="false" aria-controls="dc-transcript" aria-label="Show transcript" title="Transcript (T)"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h7"/></svg></button>
     <button class="dc-download" type="button" aria-label="Download as a video" title="Save as an MP4 video, made in a new tab">⬇</button>
+  </div>
+  <div class="dc-voice" hidden>
+    <span><span class="dc-voice-status" role="status"></span> <span class="dc-voice-progress" aria-hidden="true"></span></span>
+    <button class="dc-silent" type="button" hidden></button>
+    <button class="dc-enable-voice" type="button" hidden></button>
   </div>
   <p class="dc-note" role="status" hidden></p>
   <section id="dc-transcript" class="dc-transcript" aria-label="Interactive transcript" hidden>
@@ -91,6 +97,11 @@ const time = root.querySelector<HTMLSpanElement>(".dc-time")!;
 const speedButton = root.querySelector<HTMLButtonElement>(".dc-speed")!;
 const transcriptToggle = root.querySelector<HTMLButtonElement>(".dc-transcript-toggle")!;
 const downloadButton = root.querySelector<HTMLButtonElement>(".dc-download")!;
+const voicePanel = root.querySelector<HTMLDivElement>(".dc-voice")!;
+const voiceStatus = root.querySelector<HTMLSpanElement>(".dc-voice-status")!;
+const voiceProgress = root.querySelector<HTMLSpanElement>(".dc-voice-progress")!;
+const silentButton = root.querySelector<HTMLButtonElement>(".dc-silent")!;
+const enableButton = root.querySelector<HTMLButtonElement>(".dc-enable-voice")!;
 const note = root.querySelector<HTMLParagraphElement>(".dc-note")!;
 const transcriptPanel = root.querySelector<HTMLElement>(".dc-transcript")!;
 const transcriptFilter = root.querySelector<HTMLInputElement>(".dc-transcript-filter")!;
@@ -102,7 +113,6 @@ const transcriptEmpty = root.querySelector<HTMLParagraphElement>(".dc-transcript
 const startButton = document.createElement("button");
 startButton.className = "dc-start";
 startButton.type = "button";
-startButton.textContent = "▶ Play, with sound";
 startButton.hidden = true;
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -116,12 +126,17 @@ let position = 0;
 let playbackSpeed = 1;
 /** Wall-clock anchor while playing; null while paused. */
 let clockAnchor: { wall: number; at: number } | null = null;
+let frameId = 0;
 let painting = false;
 /** A frame asked for while one was being painted. */
 let wanted: number | null = null;
 let loaded: string | null = null;
 /** Whether a script is loaded and can be played. */
 let ready = false;
+/** Still showing the cover. A play or seek during loading opts into silent playback for this script. */
+let preview = false;
+/** Both recorded sound and browser speech stay off until the voice is accepted. */
+let soundOn = false;
 /** The request being played, which the download button sends on. */
 let current: LiveRequest | null = null;
 /** Start time (seconds) of each step in the loaded schedule. */
@@ -160,22 +175,34 @@ async function paintAt(t: number) {
     return;
   }
   painting = true;
+  const { signal } = voicing;
   try {
-    const text = await drawcast.show(t);
+    const cover = current?.script.cover ?? 1;
+    let text: string | null;
+    if (preview && cover !== false) {
+      await drawcast.videoFrame(0, cover, false);
+      const first = transcriptSteps[cover - 1]?.cues[0];
+      text = first?.text ?? null;
+      t = first?.t0 ?? 0;
+    } else {
+      text = await drawcast.show(t);
+    }
+    if (signal.aborted) return;
     const line = text ? fitCaption(text, t) : "";
     if (caption.textContent !== line) caption.textContent = line;
     caption.hidden = !text;
   } catch (e) {
+    if (signal.aborted) return;
     wanted = null;
     setPlaying(false);
     console.error("drawcast: could not draw the frame at", t, e);
   } finally {
     painting = false;
-  }
-  if (wanted !== null) {
-    const next = wanted;
-    wanted = null;
-    void paintAt(next);
+    if (wanted !== null) {
+      const next = wanted;
+      wanted = null;
+      void paintAt(next);
+    }
   }
 }
 
@@ -360,6 +387,7 @@ function startRecorded() {
 
 /** Sound follows the playhead: whichever voice this script has starts again from it, or stops. */
 function restartVoice(rewind: boolean) {
+  if (!soundOn) return;
   if (recorded) {
     if (clockAnchor !== null) startRecorded();
     else stopRecorded();
@@ -403,6 +431,8 @@ speedButton.addEventListener("click", () => setSpeed(nextPlaybackSpeed(playbackS
 
 let transcriptSteps: TranscriptStep[] = [];
 let transcriptOpen = false;
+/** An explicit choice wins over automatically showing the transcript on a slow load. */
+let transcriptPreference: boolean | undefined;
 /** Whether the list keeps the current sentence in view. Scrolling it by hand turns this off until "Back to current". */
 let autoFollow = true;
 let lastActiveStep = -1;
@@ -621,7 +651,8 @@ function updateTranscriptActive(t: number, allowScroll = true) {
   }
 }
 
-function setTranscriptOpen(open: boolean) {
+function setTranscriptOpen(open: boolean, remember = true) {
+  if (remember) transcriptPreference = open;
   transcriptOpen = open && transcriptSteps.length > 0;
   transcriptPanel.hidden = !transcriptOpen;
   transcriptToggle.setAttribute("aria-expanded", String(transcriptOpen));
@@ -690,14 +721,25 @@ transcriptFollow.addEventListener("click", () => {
 function soundAllowed(): boolean {
   if ((navigator as { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive) return true;
   if (typeof AudioContext === "undefined") return true;
-  return (audioContext ??= new AudioContext()).state === "running";
+  try {
+    return (audioContext ??= new AudioContext()).state === "running";
+  } catch {
+    return false;
+  }
+}
+
+function leavePreview() {
+  if (preview && !soundOn) root.dataset.voice = "silent";
+  preview = false;
+  startButton.hidden = true;
+  silentButton.hidden = true;
 }
 
 function setPlaying(playing: boolean) {
   if (playing && !ready) return;
-  if (playing) startButton.hidden = true;
+  if (playing) leavePreview();
   if (playing && position >= duration) position = 0;
-  if (!recorded) {
+  if (soundOn && !recorded) {
     if (playing) resync(true);
     else stopSpeech();
   }
@@ -705,7 +747,8 @@ function setPlaying(playing: boolean) {
   if (recorded) restartVoice(false);
   playButton.textContent = playing ? "❚❚" : "▶";
   playButton.setAttribute("aria-label", playing ? "Pause" : "Play");
-  if (playing) requestAnimationFrame(tick);
+  cancelAnimationFrame(frameId);
+  if (playing) frameId = requestAnimationFrame(tick);
 }
 
 function showPosition() {
@@ -720,6 +763,7 @@ const SEEK_ARROW = 5;
 
 function seekTo(t: number, { fromTranscript = false } = {}) {
   if (!ready) return;
+  leavePreview();
   position = Math.min(duration, Math.max(0, t));
   if (clockAnchor !== null) clockAnchor = { wall: performance.now(), at: position };
   restartVoice(false);
@@ -743,7 +787,7 @@ function tick(now: number) {
   const t = voiceTime(raw, now);
   if (t < raw) clockAnchor = { wall: now, at: t };
   position = t;
-  if (!recorded) {
+  if (soundOn && !recorded) {
     // After a jump (a background tab pauses frames) several lines are due: say none of the passed ones.
     let due = -1;
     while (nextLine < lines.length && lines[nextLine].t0 <= position) due = nextLine++;
@@ -753,11 +797,15 @@ function tick(now: number) {
   updateTranscriptActive(position, true);
   if (!painting) void paintAt(position);
   if (position >= duration && !(speaking && !speaking.ended)) setPlaying(false);
-  else requestAnimationFrame(tick);
+  else frameId = requestAnimationFrame(tick);
 }
 
 playButton.addEventListener("click", () => setPlaying(clockAnchor === null));
 startButton.addEventListener("click", () => setPlaying(true));
+silentButton.addEventListener("click", () => {
+  setPlaying(true);
+  playButton.focus({ preventScroll: true });
+});
 seek.addEventListener("input", () => {
   seekTo((Number(seek.value) / 1000) * duration);
 });
@@ -861,7 +909,8 @@ async function recordings(request: LiveRequest, signal: AbortSignal): Promise<Vo
   const spoken = await speakScript(request.script, context(), {
     base: assetBase(), hurry: true, signal,
     progress: (done) => {
-      if (!signal.aborted) status.textContent = done < 1 ? `Loading the voice… ${Math.floor(done * 100)}%` : "Reading it aloud…";
+      const percent = done < 1 ? `${Math.floor(done * 100)}%` : "";
+      if (!signal.aborted && voiceProgress.textContent !== percent) voiceProgress.textContent = percent;
     },
   });
   return spoken && { context: context(), ...spoken };
@@ -896,76 +945,165 @@ function refreshCaptionLayout() {
 new ResizeObserver(refreshCaptionLayout).observe(board);
 document.fonts.addEventListener("loadingdone", refreshCaptionLayout);
 
+/** A replacement script or link must not inherit the first one's controls or pending voice. */
+function resetPlayer() {
+  voicing.abort();
+  wanted = null;
+  setPlaying(false);
+  disposeRecorded();
+  ready = false;
+  soundOn = false;
+  current = null;
+  loaded = null;
+  position = 0;
+  delete root.dataset.voice;
+  voicePanel.hidden = controls.hidden = transcriptPanel.hidden = true;
+  enableButton.hidden = silentButton.hidden = true;
+  boardTitle.hidden = captionStrip.hidden = startButton.hidden = true;
+  enableButton.onclick = null;
+  voiceProgress.textContent = "";
+  showNote("");
+}
+
+/** Use estimated timings immediately. Only switch clocks when the viewer actually uses the audio. */
+function loadTimeline(request: LiveRequest, voice: Voiced | null) {
+  const narration = voice?.steps ?? (voice
+    ? request.script.steps.map((step, i) => (voice.clips[i] ? fitStep(step.say ?? "", voice.clips[i]!.duration) : null))
+    : estimateNarration(request.script).steps);
+  const captions = request.script.captions !== false;
+  const schedule = drawcast.load(narration.map((step) => step && (captions ? step : { ...step, captions: [] })));
+  duration = schedule.duration;
+  stepStarts = schedule.stepStarts;
+  if (voice) {
+    const track = layTrack(voice.context, voice.clips, stepStarts, duration);
+    recorded = buildRecordedTrack(voice.context, track);
+  }
+  lines = captionCues(narration, stepStarts);
+  captionStrip.hidden = !captions || lines.length === 0;
+  lang = /[\u3400-\u9fff]/.test(lines.map((l) => l.text).join("")) ? "zh-CN" : "en-US";
+  const steps = buildTranscript(request.script, narration, schedule);
+  if (position > 0) position = retimePosition(transcriptSteps, steps, position);
+  transcriptSteps = steps;
+  transcriptToggle.hidden = transcriptSteps.length === 0;
+  renderTranscript();
+  showPosition();
+  measureCaptions();
+}
+
+function enableSound(request: LiveRequest, voice: Voiced | null) {
+  if (voice) {
+    try {
+      loadTimeline(request, voice);
+    } catch (e) {
+      console.warn("drawcast: could not assemble the voice track:", e);
+      disposeRecorded();
+      voice = null;
+      loadTimeline(request, null);
+    }
+  }
+  soundOn = true;
+  voicePanel.hidden = silentButton.hidden = enableButton.hidden = true;
+  enableButton.onclick = null;
+  // The voice demo page also reads this attribute.
+  root.dataset.voice = voice?.steps ? `own-${spokenLanguage(request.script)}` : voice ? "recorded" : "browser";
+}
+
+/** Late audio must not interrupt playback, undo a seek, or start a paused or finished board. */
+function offerVoice(request: LiveRequest, voice: Voiced | null, chinese: boolean) {
+  root.dataset.voice = "silent";
+  voiceProgress.hidden = true;
+  if (!voice && !pickVoice()) {
+    voiceStatus.textContent = chinese ? "语音不可用，可继续无声播放" : "Voice unavailable. You can keep watching without sound.";
+    silentButton.textContent = chinese ? "无声播放" : "Play without sound";
+    return;
+  }
+  voiceStatus.textContent = chinese ? "语音已就绪" : "Voice ready";
+  silentButton.hidden = true;
+  enableButton.hidden = false;
+  enableButton.onclick = () => {
+    enableSound(request, voice);
+    if (clockAnchor !== null) {
+      restartVoice(true);
+      clockAnchor = { wall: performance.now(), at: position };
+    }
+    void paintAt(position);
+    playButton.focus({ preventScroll: true });
+  };
+}
+
 async function play(request: LiveRequest) {
-  exportStatus.hidden = true;
-  board.hidden = false;
   const key = JSON.stringify(request);
   if (key === loaded) return;
+  resetPlayer();
   loaded = key;
-  setPlaying(false);
-  startButton.hidden = true;
-  ready = false;
   current = request;
-  showNote("");
-  disposeRecorded();
-  delete root.dataset.voice;
-  voicing.abort();
+  exportStatus.hidden = true;
+  board.hidden = false;
   const { signal } = (voicing = new AbortController());
   if (typeof request.speed === "number") playbackSpeed = normalizeSpeed(request.speed);
   syncSpeedButton();
-  status.textContent = request.voice?.some(Boolean) ? "Loading the voice…" : "Drawing…";
+  const language = spokenLanguage(request.script);
+  const chinese = language === "chinese";
   const title = scriptHeading(request.script);
+  stage.replaceChildren(status);
+  status.textContent = chinese ? "正在绘制白板…" : "Drawing…";
+  voiceStatus.textContent = chinese ? "正在准备语音…" : "Loading voice…";
+  silentButton.textContent = chinese ? "先无声播放" : "Play without sound";
+  enableButton.textContent = chinese ? "开启声音" : "Turn on sound";
+  startButton.textContent = chinese ? "▶ 有声播放" : "▶ Play, with sound";
   try {
-    const [voice] = await Promise.all([recordings(request, signal), drawcast.prepare(request, title)]);
-    if (loaded !== key) return;
+    // Let the fonts and images use the connection before a cold voice download competes for it.
+    await drawcast.prepare(request, title);
+    if (signal.aborted) return;
     heading = title;
     headingFill = headingBackground(request.script.canvas?.background);
     board.style.setProperty("--dc-canvas-background", headingFill);
     boardTitle.hidden = !heading;
     boardTitle.setAttribute("aria-label", heading);
     paintHeading();
-    const narration: (StepAudio | null)[] = voice?.steps ? voice.steps : voice
-      ? request.script.steps.map((step, i) => (voice.clips[i] ? fitStep(step.say ?? "", voice.clips[i]!.duration) : null))
-      : estimateNarration(request.script).steps;
-    const captions = request.script.captions !== false;
-    const schedule = drawcast.load(narration.map((step) => step && (captions ? step : { ...step, captions: [] })));
-    duration = schedule.duration;
-    stepStarts = schedule.stepStarts;
-    if (voice) {
-      const track = layTrack(voice.context, voice.clips, schedule.stepStarts, duration);
-      recorded = buildRecordedTrack(voice.context, track);
-    }
-    // which voice reads this one, for the page at drawcast.me/voice and the tests
-    root.dataset.voice = voice?.steps ? `own-${spokenLanguage(request.script)}` : voice ? "recorded" : "browser";
-    lines = captionCues(narration, schedule.stepStarts);
-    captionStrip.hidden = !captions || lines.length === 0;
-    lang = /[\u3400-\u9fff]/.test(lines.map((l) => l.text).join("")) ? "zh-CN" : "en-US";
-    transcriptSteps = buildTranscript(request.script, narration, schedule);
-    transcriptToggle.hidden = transcriptSteps.length === 0;
     transcriptFilter.value = "";
     autoFollow = true;
-    renderTranscript();
-    setTranscriptOpen(transcriptOpen && transcriptSteps.length > 0);
+    loadTimeline(request, null);
+    setTranscriptOpen(transcriptPreference ?? false, false);
     const canvas = drawcast.canvas();
     canvas.className = "dc-canvas";
-    // The drawing keeps the canvas aspect ratio, and the captions use a separate row.
     stage.style.aspectRatio = `${request.output.width} / ${request.output.height}`;
     stage.replaceChildren(canvas, startButton);
     controls.hidden = false;
-    position = 0;
-    showPosition();
-    measureCaptions();
+    const autoplay = soundAllowed();
+    preview = true;
     ready = true;
-    await paintAt(0);
-    // Never muted: with sound, or not until a click gives the frame leave to make sound.
-    if (loaded === key) {
-      updateTranscriptActive(0, false);
-      if (soundAllowed()) setPlaying(true);
-      else startButton.hidden = false;
+    let voice: Voiced | null = null;
+    if (typeof AudioContext !== "undefined" && (language || request.voice?.some(Boolean))) {
+      voicePanel.hidden = voiceProgress.hidden = silentButton.hidden = false;
+      void paintAt(0);
+      reportSize();
+      // Don't flash a tall transcript for a fast voice or override a reader's explicit choice.
+      const expand = setTimeout(() => {
+        if (!signal.aborted && preview && transcriptPreference === undefined) setTranscriptOpen(true, false);
+      }, 500);
+      voice = await recordings(request, signal).catch((e) => {
+        if (!signal.aborted) console.warn("drawcast: could not prepare the voice:", e);
+        return null;
+      });
+      clearTimeout(expand);
+      if (signal.aborted) return;
+      const reading = !autoFollow || transcriptPanel.contains(document.activeElement) || !!transcriptFilter.value;
+      if (!preview || reading || (!autoplay && !voice && !pickVoice())) {
+        offerVoice(request, voice, chinese);
+        return;
+      }
+      if (transcriptPreference === undefined) setTranscriptOpen(false, false);
+    }
+    enableSound(request, voice);
+    if (autoplay) setPlaying(true);
+    else {
+      startButton.hidden = false;
+      void paintAt(0);
     }
   } catch (e) {
-    if (loaded !== key) return;
-    loaded = null;
+    if (signal.aborted) return;
+    resetPlayer();
     stage.replaceChildren(status);
     status.textContent = `Could not draw this script: ${(e as Error)?.message ?? e}`;
   }
@@ -986,14 +1124,8 @@ function showResult(metadata: DrawcastMetadata | null | undefined) {
   }
   const result = metadata?.drawcastExport;
   if (!result) return;
-  voicing.abort();
-  setPlaying(false);
-  loaded = null;
-  ready = false;
-  current = null;
+  resetPlayer();
   board.hidden = true;
-  controls.hidden = true;
-  showNote("");
   if ("exportUrl" in result && /^https?:\/\//i.test(result.exportUrl)) {
     const link = document.createElement("a");
     link.textContent = "Open MP4 export";

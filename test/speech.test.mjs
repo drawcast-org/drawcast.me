@@ -58,7 +58,7 @@ async function serve(t, missing = () => false) {
     }
     const file = path.join(site, ["/export", "/voice"].includes(pathname) ? `${pathname}.html` : path.normalize(pathname));
     const headers = { "access-control-allow-origin": "*" };
-    if (missing(pathname) || !file.startsWith(site)) return res.writeHead(404, headers).end();
+    if (await missing(pathname) || !file.startsWith(site)) return res.writeHead(404, headers).end();
     try {
       const body = await readFile(file);
       res.writeHead(200, { ...headers, "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" }).end(body);
@@ -83,7 +83,7 @@ const claudePolicy = (origin) => `default-src 'none'; script-src ${origin} 'unsa
   `frame-src blob: data:; base-uri 'self'; object-src 'none'; form-action 'none'`;
 
 /** Plays `script` in a frame like the one Claude's web and mobile apps use: no origin of its own, and their policy. */
-async function chat(t, browser, origin, script, { synthesis = true } = {}) {
+async function chat(t, browser, origin, script, { synthesis = true, waitForVoice = true } = {}) {
   const handle = createMcpHandler({ playerBase: `${origin}/player/` });
   const call = async (method, params) => {
     const response = await handle(new Request(`${origin}/mcp`, {
@@ -128,11 +128,66 @@ async function chat(t, browser, origin, script, { synthesis = true } = {}) {
   }, html, meta);
   const frame = await page.waitForFrame((f) => f !== page.mainFrame());
   await frame.waitForSelector(".dc-controls:not([hidden])", { timeout: 60_000 });
+  if (!waitForVoice) return frame;
+  await frame.waitForSelector("#drawcast[data-voice]", { timeout: 60_000 });
   if (await frame.$(".dc-start:not([hidden])")) await frame.click(".dc-start");
   return frame;
 }
 
 const box = (say, i) => ({ say, do: [{ add: { id: `b${i}`, type: "rectangle", x: 120 + i * 400, y: 240, width: 260, height: 140 } }] });
+
+test("a slow Chinese voice leaves a readable board, transcript and silent playback", async (t) => {
+  if (!needed(t)) return;
+  const gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  const { origin } = await serve(t, async (name) => {
+    if (name.endsWith("/voice.json")) await gate.promise;
+    return false;
+  });
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const script = { drawcast: 1, steps: ["先看第一个方框。", "另一个方框在右边。现在同时看两个方框。"].map(box) };
+  const frame = await chat(t, browser, origin, script, { waitForVoice: false });
+  await frame.waitForSelector(".dc-transcript:not([hidden])", { timeout: 5_000 });
+  assert.equal(await frame.$eval(".dc-caption", (el) => el.textContent), script.steps[0].say);
+  assert.equal(await frame.$$eval(".dc-cue", (all) => all.length), 3);
+  assert.ok(await frame.$eval(".dc-canvas", (canvas) => {
+    const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    return data.some((v, i) => i % 4 === 0 && v < 160 && data[i + 3] === 255);
+  }), "the first rectangle is already drawn");
+  assert.equal(await frame.$eval(".dc-silent", (el) => el.textContent), "先无声播放");
+  await frame.click(".dc-silent");
+  await frame.waitForFunction(() => document.querySelector(".dc-cue.is-active") && +document.querySelector(".dc-seek").value > 0);
+  await frame.click(".dc-play");
+  await frame.click(".dc-speed");
+  await frame.type(".dc-transcript-filter", "两个");
+  await frame.click('.dc-cue[data-cue="s1-c1"] .dc-cue-time');
+  const paused = () => frame.evaluate(() => ({
+    position: document.querySelector(".dc-seek").value,
+    time: document.querySelector(".dc-time").textContent,
+    cue: document.querySelector(".dc-cue.is-active")?.dataset.cue,
+    playing: document.querySelector(".dc-play").getAttribute("aria-label") === "Pause",
+    audio: !!window.track,
+    utterances: window.utterances,
+  }));
+  const before = await paused();
+  assert.equal(before.cue, "s1-c1");
+  assert.equal(before.playing, false);
+  assert.equal(before.audio, false);
+  assert.deepEqual(before.utterances, []);
+  gate.resolve();
+  await frame.waitForSelector(".dc-enable-voice:not([hidden])", { timeout: 20_000 });
+  assert.deepEqual(await paused(), before, "the late voice neither starts nor retimes a paused board");
+  await frame.click(".dc-enable-voice");
+  assert.equal(await frame.$eval(".dc-transcript-filter", (el) => el.value), "两个");
+  assert.equal((await paused()).playing, false, "turning on sound respects pause");
+  const start = await frame.$eval(".dc-cue.is-active", (el) => Number(el.dataset.seek));
+  assert.equal((await paused()).cue, "s1-c1");
+  await frame.click(".dc-play");
+  await frame.waitForFunction((start) => window.track?.currentTime > start + 0.1, {}, start);
+  assert.equal(await frame.evaluate(() => window.track.playbackRate), 1.25);
+  assert.deepEqual(await frame.evaluate(() => window.utterances), []);
+});
 
 test("in a chat, a Chinese whiteboard is read by the player's own voice", async (t) => {
   if (!needed(t)) return;
@@ -187,7 +242,11 @@ test("without the voice's files, or for a language it does not have, the browser
 
 test("the page to try the voice plays what is typed, and says which voice reads it", async (t) => {
   if (!needed(t)) return;
-  const { origin } = await serve(t);
+  let gate;
+  const { origin } = await serve(t, async (name) => {
+    if (gate && name.endsWith("/voice.json")) await gate.promise;
+    return false;
+  });
   const browser = await launchBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -203,6 +262,17 @@ test("the page to try the voice plays what is typed, and says which voice reads 
   await read("", "正在用新的中文语音");
   await read("A cache keeps the answer close.", "正在用新的英文语音");
   await read("第一行。\n第二行有一点长，要在卡片上换行才放得下，不能跑到外面去。", "正在用新的中文语音");
+  gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  await page.click("#go");
+  const frame = await page.waitForFrame((f) => f !== page.mainFrame());
+  await frame.waitForSelector(".dc-silent", { visible: true });
+  await frame.click(".dc-silent");
+  await page.waitForFunction(() => document.getElementById("which").textContent.includes("无声"));
+  gate.resolve();
+  await frame.waitForSelector(".dc-enable-voice", { visible: true });
+  await frame.click(".dc-enable-voice");
+  await page.waitForFunction(() => document.getElementById("which").textContent.includes("正在用新的中文语音"));
 });
 
 test("a saved video has the voices in it", async (t) => {

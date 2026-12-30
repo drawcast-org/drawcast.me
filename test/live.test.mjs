@@ -22,6 +22,7 @@ window.drawcast = {
     return { stepStarts: starts, stepEnds: [], stepDone: [], duration: at };
   },
   canvas: () => document.createElement("canvas"),
+  videoFrame: async (t, step) => { window.coverStep = step; },
   show: async (t) => caption(steps, starts, t),
 };
 `;
@@ -118,7 +119,7 @@ test("the chat player", async (t) => {
   }
 
   /** Loads the script in a page whose browser does or does not let it make sound before a click. */
-  async function open(soundAllowed) {
+  async function open(soundAllowed, { slow = false, request = payload } = {}) {
     const page = await browser.newPage();
     await page.setContent("<!doctype html><div id=drawcast></div>");
     await page.evaluate(installVoice, 0.2);
@@ -127,13 +128,87 @@ test("the chat player", async (t) => {
       window.AudioContext = class { state = allowed ? "running" : "suspended"; };
       Object.defineProperty(navigator, "userActivation", { configurable: true, value: { hasBeenActive: false } });
     }, soundAllowed);
+    if (slow) await page.evaluate(() => {
+      window.EXCALIDRAW_ASSET_PATH = "https://drawcast.example/player/";
+      window.fetch = (_, { signal }) => new Promise((resolve) => {
+        window.voiceSignal = signal;
+        window.finishLoad = () => resolve(new Response(null, { status: 404 }));
+      });
+    });
     await page.addScriptTag({ content: outputFiles[0].text });
     await page.evaluate((payload) => {
       window.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { _meta: { drawcast: payload } } }, "*");
-    }, payload);
+    }, request);
     await page.waitForSelector(".dc-controls:not([hidden])");
     return page;
   }
+
+  await t.test("keyboard playback stays silent through browser fallback until the viewer enables sound", async () => {
+    const request = { ...payload, script: { ...script, captions: false, cover: 2, steps: [...script.steps, { say: "Second step." }] } };
+    const page = await open(false, { slow: true, request });
+    try {
+      assert.equal(await page.evaluate(() => window.coverStep), 2);
+      assert.equal(await page.$eval(".dc-caption-strip", (el) => el.hidden), true);
+      await page.keyboard.press("t");
+      assert.equal(await page.$$eval(".dc-cue", (all) => all.length), 3);
+      await page.keyboard.press("k");
+      await page.waitForSelector(".dc-cue.is-active");
+      await page.evaluate(() => window.finishLoad());
+      await page.waitForSelector(".dc-enable-voice:not([hidden])");
+      assert.equal(await page.$eval(".dc-play", (el) => el.getAttribute("aria-label")), "Pause");
+      await page.click('.dc-cue[data-cue="s1-c0"] .dc-cue-time');
+      await page.waitForSelector('.dc-cue[data-cue="s1-c0"].is-active');
+      assert.equal(await page.evaluate(() => window.voiceLog.some((v) => v.event === "start")), false);
+      await page.click(".dc-enable-voice");
+      await page.waitForFunction(() => window.voiceLog.some((v) => v.event === "start"));
+      assert.equal(await page.evaluate(() => window.voiceLog.find((v) => v.event === "start").text), "Second step.");
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("a link replacing a loading script cancels its voice and hides its controls and transcript", async () => {
+    const page = await open(true, { slow: true, request: { ...payload, script: { ...script, cover: false } } });
+    try {
+      assert.equal(await page.evaluate(() => window.coverStep), undefined);
+      await page.keyboard.press("t");
+      await page.click(".dc-silent");
+      await page.evaluate(() => window.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result",
+        params: { _meta: { drawcastExport: { exportUrl: "https://drawcast.example/export" } } } }, "*"));
+      await page.waitForSelector(".dc-export a");
+      assert.ok(await page.evaluate(() => window.voiceSignal.aborted));
+      await page.evaluate(() => window.finishLoad());
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      assert.equal(await page.$("#drawcast[data-voice]"), null);
+      for (const control of [".dc-board", ".dc-controls", ".dc-voice", ".dc-transcript"]) {
+        assert.ok(await page.$eval(control, (el) => el.hidden));
+      }
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("without a matching browser voice, the board stays playable and the next script gets its own choice", async () => {
+    const request = { ...payload, script: { drawcast: 1, steps: [{ say: "浏览器只有英文语音。" }] } };
+    const page = await open(true, { slow: true, request });
+    try {
+      await page.click(".dc-play");
+      await page.evaluate(() => window.finishLoad());
+      await page.waitForFunction(() => document.querySelector(".dc-voice-status").textContent.includes("语音不可用"));
+      assert.ok(await page.$eval(".dc-enable-voice", (el) => el.hidden));
+      await page.waitForFunction(() => +document.querySelector(".dc-seek").value > 0);
+      await page.evaluate((payload) => {
+        window.openai = { toolResponseMetadata: { drawcast: payload } };
+        window.dispatchEvent(new Event("openai:set_globals"));
+      }, payload);
+      await page.waitForSelector(".dc-silent:not([hidden])");
+      await page.evaluate(() => window.finishLoad());
+      await page.waitForFunction(() => window.voiceLog.some((v) => v.event === "start"));
+      assert.equal(await page.$eval("#drawcast", (el) => el.dataset.voice), "browser");
+    } finally {
+      await page.close();
+    }
+  });
 
   await t.test("the player has no mute button", async () => {
     const page = await open(true);

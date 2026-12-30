@@ -107,12 +107,20 @@ const VOICES = {
   "own-chinese": "正在用新的中文语音 mili-tts 朗读，其中的英文词由 Darian 读。",
   "own-english": "正在用新的英文语音 Darian 朗读。",
   browser: "这一段没有用新语音，交给了浏览器自带的语音。你的设备没有这种语言的语音时，就没有声音。",
+  silent: "当前为无声模式。",
 };
-let watch;
+player.addEventListener("load", () => {
+  const board = player.contentDocument?.getElementById("drawcast");
+  if (!board) return;
+  const update = () => {
+    if (board.dataset.voice) $("which").textContent = VOICES[board.dataset.voice] ?? "";
+  };
+  new MutationObserver(update).observe(board, { attributeFilter: ["data-voice"] });
+  update();
+});
 $("form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!$("text").value.trim()) return $("text").focus();
-  clearInterval(watch);
   $("go").disabled = true;
   $("which").textContent = "正在准备……";
   try {
@@ -123,12 +131,6 @@ $("form").addEventListener("submit", async (event) => {
     if (!checked._meta?.drawcast) throw new Error(checked.content?.[0]?.text ?? "脚本没有通过检查");
     result = checked._meta;
     player.srcdoc = page.contents[0].text;
-    watch = setInterval(() => {
-      const voice = player.contentDocument?.getElementById("drawcast")?.dataset.voice;
-      if (!voice) return;
-      clearInterval(watch);
-      $("which").textContent = VOICES[voice] ?? "";
-    }, 200);
   } catch (e) {
     $("which").textContent = `没有读出来：${e.message}`;
   } finally {
