@@ -2,10 +2,22 @@
 
 `read_drawcast_guide` with no topics returns `mcp.md` followed by this page from **Practice.** on.
 
-**Practice.** First decide the one picture that shows *why*: the thing cut open, the two cases side by side, the crowd
-seen from above. Give it half the video. Build it part by part, then make it run, and change one thing so the viewer
-sees the effect. The hook comes before it and the consequence after it. Then:
+**Practice.** First decide what to explain. Take the answer everyone gives in one line, and ask what it leaves out for the
+person who asked: how does that part work, why this way and not the obvious one, how much, and where does it stop
+working? Keep asking until nothing happens "somehow". Those answers are the video. "The vacuum keeps the heat in" is only
+the first answer about a thermos; why nothing crosses a vacuum, what does cross it, and why the coffee cools anyway are
+the rest. Check any fact or number you are not sure of.
 
+Then decide the pictures that show *why*: the thing cut open, the two cases side by side, the crowd seen from above. Give
+them most of the video. Build each part by part, then make it run, and change one thing so the viewer sees the effect.
+The hook comes before them, in one step, and the consequence after them. Then:
+
+- **Let the question set the length.** How or why something works, which is what most people ask, takes about two minutes:
+  14 to 18 steps, 280 to 330 words (in Chinese, 430 to 500 characters). Asked for depth or detail, take three to five
+  minutes. Only a single fact, or a user who wants it short, gets 45 seconds. Longer means more is answered, never the
+  same thing said again: cut a sentence that repeats, or that would fit a video about something else.
+- **Follow one real case all the way through**, with its numbers, and let each scene answer the question the last one
+  leaves open. Include what surprises people, and what it costs or where it fails.
 - **Show it happen, where it happens.** Water rises inside the hull; hot molecules knock on the wall; the share each
   person feels shrinks as people arrive. If a sentence says something fills, splits, spreads or fits, the picture does
   exactly that on that word. A caption whose picture does not show it is the commonest failure.
@@ -14,14 +26,14 @@ sees the effect. The hook comes before it and the consequence after it. Then:
 - **Put somebody in it.** A person with a name, a want and a face that changes gives the viewer someone to follow.
 - **A place, not a slide.** Start each scene in one of the places below, with its main subject already there in the
   first action (`"enter": "none"`), 400 to 700 across, and people 300 to 400 tall. Fill both halves of the frame. Stay in
-  one place while the story does; use two to four in a video.
+  one place while the story does, and start a new scene for a new question.
 - **Change what you drew.** The thing itself tilts, splits, fills, empties, opens or falls as the words say it. Use one
   thing at two moments rather than two drawings of it. Stories and processes move from left to right.
 - **Something always moves**: a `motion`, a `flow`, or the subject itself. No step only adds words.
 - **Few words.** Give each scene a `title` of two to five words. Other words are names beside the parts they name, and
   numbers. They are kept readable for you, in front of the picture and clear of each other.
-- **Say it simply.** 7 to 9 steps and 110 to 130 words (in Chinese, about 180 characters) for 45 seconds, spoken to one person, in sentences under 12 words
-  so that each fits one caption. Name a thing as it appears. End on the subject, changed, with the one thing to remember.
+- **Say it simply.** Simple words, not simple ideas: speak to one person, in sentences under 12 words so that each fits one
+  caption. Name a thing as it appears, by its real name. End on the subject, changed, with the one thing to remember.
 
 **Canvas.** 1280 by 720, all of it visible; the captions have their own strip below. `x`, `y` is the top left corner of
 a shape or picture. For `text`, `x` is the middle and `y` the top. Things added later are in front. A `title` takes
@@ -78,6 +90,8 @@ it, the action follows the last one. `"duration"` is in seconds.
 - `{"camera": {"fit": ["bow"]}}` moves in close; `{"camera": "reset"}` goes back.
 - `pulse` and `point` draw the eye to an id, `send` runs one dot along a line, and `remove` takes ids away.
 
+This one is a small question, so it takes about a minute. See how it goes on after the first answer.
+
 ```json
 {
   "drawcast": 1,
@@ -129,15 +143,46 @@ it, the action follows the last one. `"duration"` is in seconds.
       {"at": "nobody", "burst": {"from": [520, 330], "color": "orange"}},
       {"duration": 0.8, "update": {"id": "gap", "text": "stop!", "color": "yellow"}}
     ]},
-    {"scene": "meadow", "title": "No air, no escape", "say": "The heat stays in. So blow on it, even at lunchtime!", "do": [
+    {"say": "But heat has a second way out. Hot things glow, in a light we cannot see.", "do": [
+      {"at": "glow", "flow": {"along": [[520, 180], [860, 180]], "color": "red", "size": 22}},
+      {"flow": {"along": [[520, 540], [860, 540]], "color": "red", "size": 22}},
+      {"at": "light", "update": {"id": "gap", "text": "infrared", "color": "red"}}
+    ]},
+    {"say": "So both walls are silvered. The glow hits a mirror, and goes back in.", "do": [
+      {"at": "silvered", "duration": 1, "update": [{"id": "inner", "color": "#f1f3f5"}, {"id": "outer", "color": "#f1f3f5"}]},
+      {"at": "mirror", "burst": [860, 180]},
+      {"burst": [860, 540]},
+      {"at": "back", "flow": {"along": [[860, 240], [520, 240]], "color": "orange", "size": 22}},
+      {"flow": {"along": [[860, 600], [520, 600]], "color": "orange", "size": 22}}
+    ]},
+    {"scene": "slate", "title": "The weak spot", "say": "Then why did it drop from 85 to 76? Look at the top.", "do": [
+      {"enter": "none", "add": [
+        {"id": "body", "points": [[380, 720], [380, 330], [500, 250], [780, 250], [900, 330], [900, 720]], "closed": true, "color": "#f1f3f5"},
+        {"id": "gap", "points": [[410, 720], [410, 345], [520, 275], [760, 275], [870, 345], [870, 720]], "closed": true, "color": "#343a40"},
+        {"id": "inner", "points": [[460, 720], [460, 370], [535, 275], [745, 275], [820, 370], [820, 720]], "closed": true, "color": "#f1f3f5"},
+        {"id": "coffee", "type": "rectangle", "x": 490, "y": 400, "width": 300, "height": 340, "color": "#4a2511"},
+        {"id": "lid", "type": "rectangle", "x": 520, "y": 150, "width": 240, "height": 125, "color": "#495057"},
+        {"id": "n", "text": "Lid", "x": 860, "y": 180, "fontSize": 40},
+        {"id": "hot", "text": "85°", "x": 640, "y": 500, "fontSize": 84, "color": "red"}
+      ]},
+      {"at": "drop", "duration": 1.5, "update": {"id": "hot", "text": "76°"}},
+      {"at": "top", "pulse": "lid"}
+    ]},
+    {"say": "Here the two walls meet, and there is no gap. Heat climbs the steel and leaves by the lid.", "do": [
+      {"at": "meet", "point": [505, 265]},
+      {"at": "climbs", "flow": {"along": [[475, 640], [475, 380], [525, 270], [525, 140], [440, 60]], "color": "red", "size": 18}},
+      {"flow": {"along": [[805, 640], [805, 380], [755, 270], [755, 140], [840, 60]], "color": "red", "size": 18}},
+      {"at": "lid", "duration": 1, "update": {"id": "lid", "color": "#e8590c"}}
+    ]},
+    {"scene": "meadow", "title": "The long way out", "say": "A thermos cannot stop heat. It leaves it one narrow door. So keep the lid on, Leo!", "do": [
       {"enter": "none", "add": [
         {"id": "flask", "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 170'><path d='M12 48q0-18 18-20h20q18 2 18 20v108a10 10 0 0 1-10 10H22a10 10 0 0 1-10-10z' fill='#2f9e44' stroke='#1b5e2b' stroke-width='4'/><path d='M22 52q0-12 12-14h12q12 2 12 14v96a6 6 0 0 1-6 6H28a6 6 0 0 1-6-6z' fill='#fff'/><path d='M27 66h26v80a4 4 0 0 1-4 4H31a4 4 0 0 1-4-4z' fill='#5c2e12' stroke='#e8590c' stroke-width='3'/></svg>", "x": 660, "y": 170, "width": 212},
         {"id": "leo", "person": "happy", "color": "blue", "x": 240, "y": 190, "height": 450, "motion": "sway"},
         {"id": "hot", "text": "76°", "x": 1040, "y": 260, "fontSize": 110, "color": "red"}
       ]},
-      {"at": "stays", "pulse": "flask"},
-      {"at": "blow", "update": {"id": "leo", "person": "surprised", "pose": "cheer"}},
-      {"burst": "hot"}
+      {"at": "door", "flow": {"along": [[766, 215], [766, 60]], "color": "red", "count": 3}},
+      {"at": "lid", "add": {"id": "cap", "type": "rectangle", "x": 718, "y": 172, "width": 96, "height": 70, "color": "#495057"}},
+      {"at": "Leo", "update": {"id": "leo", "person": "surprised", "pose": "cheer"}}
     ], "pause": 1}
   ]
 }

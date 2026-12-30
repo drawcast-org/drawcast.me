@@ -16,7 +16,7 @@ npm test
 `src/mcp` is the MCP server: `server.ts` registers the tools and the player resources, `prepare.ts`
 checks a script and readies it for the player, and `site.ts` is the endpoint drawcast.me serves.
 `page.ts` is how the player looks.
-`src/player` runs in the browser: `live.ts` is the page inside the chat, `speech.ts` asks for the voice, and `main.ts` and `compile.ts`
+`src/player` runs in the browser: `live.ts` is the page inside the chat, `speech.ts` asks for the voice, `sound.ts` plays it, and `main.ts` and `compile.ts`
 turn a script into frames. `src/format/check.ts` is the checker and `src/math` typesets formulas.
 The player tests run in an installed Chrome, Chromium or Edge, or the browser in `DRAWCAST_BROWSER`,
 and skip without one.
@@ -77,11 +77,15 @@ but it stops new production deployments from going live until you undo the rollb
 2. **Hand over.** The tool result carries the expanded script, the generated images and the typeset
    formulas in `_meta.drawcast`. The tool points at the player resource, a small page that loads
    `live.js` from drawcast.me/player/.
-3. **Voice.** The player shows the cover and asks `/speech` for every step at once. Vercel spreads the requests over
-   several instances, so a script takes about as long as its longest step. Each answer has the sound and when each word
-   is said. A new instance first loads the model, which takes a few seconds, so `site.ts` wakes some when a model reads
-   the guide. If the voice can't be had, the video plays with captions timed by estimate, and offers to try again.
-4. **Play.** The page in the chat draws each frame on a canvas with Excalidraw, on the clock of the sound.
+3. **Voice.** The player asks `/speech` for the steps in order, twelve at a time, and stays out of sight meanwhile. Each
+   answer has the sound and when each word is said. Vercel may give many of the requests to one instance, which says them
+   one after another, about three times as fast as they are spoken. So the player appears once the steps it has last longer
+   than the rest should take, and takes in the rest in the pause between two steps. A new instance first loads the model,
+   which takes a few seconds, so `site.ts` wakes some when a model reads the guide. If the voice can't be had, the video
+   plays with captions timed by estimate, and offers to try again.
+4. **Play.** The page in the chat draws each frame on a canvas with Excalidraw, on the clock of the sound (`sound.ts`).
+   Test a change to either on a real phone, inside the chat app: its audio answers seeks late or not at all, and its
+   frame may get no animation frames. The build and the page's styles support Safari 15.4, Chrome 100 and Firefox 100.
 
 To try the voice on your own computer, run `node scripts/fetch-voice.mjs`, install `site/requirements.txt` in a Python
 3.12 environment, and serve `handler` from `site/api/speech.py` with `http.server`. The tests use a stand-in

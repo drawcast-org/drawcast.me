@@ -31,8 +31,18 @@ export function captionCues(audio: (StepAudio | null)[], stepStarts: number[], h
   });
 }
 
-const words = new Intl.Segmenter(undefined, { granularity: "word" });
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+interface Piece {
+  segment: string;
+  isWordLike?: boolean;
+}
+/** The browser's own way to tell words and characters apart, or a plain one where it has none (Firefox before 125). */
+function segmenter(granularity: "word" | "grapheme"): { segment(text: string): Iterable<Piece> } {
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) return new Intl.Segmenter(undefined, { granularity });
+  const parts = granularity === "word" ? /[\u3040-\u30ff\u3400-\u9fff]|[\p{L}\p{M}\p{N}'’]+|\s+|[^]/gu : /\P{M}\p{M}*|\p{M}+/gu;
+  return { segment: (text) => (text.match(parts) ?? []).map((segment) => ({ segment, isWordLike: /[\p{L}\p{N}]/u.test(segment) })) };
+}
+const words = segmenter("word");
+const graphemes = segmenter("grapheme");
 const clauseEnd = /[,;:，；：、—]$/u;
 const opening = /[\p{Ps}\p{Pi}]$/u;
 const closing = /^[,.;:!?%。，；：、！？…\p{Pe}\p{Pf}]/u;

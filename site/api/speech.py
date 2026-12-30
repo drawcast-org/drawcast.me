@@ -1,8 +1,9 @@
 """The voice at https://drawcast.me/speech (vercel.json rewrites it here): says one step of a script.
 
 It runs Pokka (https://huggingface.co/bgub/pokka, Apache-2.0) on the function's CPU. scripts/fetch-voice.mjs puts the
-model beside this file during the deployment's build. The player (src/player/speech.ts) asks once for each step, all at
-the same time, so Vercel spreads a script over several instances and a long one takes about as long as its longest step.
+model beside this file during the deployment's build. The player (src/player/speech.ts) asks once for each step, in order
+and many at a time. Vercel may send many of them to one instance, which says them one by one, first come, first served:
+the player starts on the first steps while the last are still being said.
 
     POST {"sentences": ["...", "..."], "sample": "the start of the whole narration"}
 
@@ -15,6 +16,7 @@ since a script follows soon after.
 """
 
 import base64
+import collections
 import io
 import json
 import re
@@ -44,8 +46,35 @@ VOICES = {"en": "en-us-f2"}
 
 # Loaded while the instance starts, so that no request waits for it twice.
 voice = PokkaTTS.from_pretrained(str(MODEL), backend="cpu")
+
+
+class Line:
+    """A lock that lets requests in as they came. A plain one picks any of those waiting, and the first step could be last."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.waiting = collections.deque()
+        self.busy = False
+
+    def __enter__(self):
+        with self.lock:
+            if not self.busy:
+                self.busy = True
+                return
+            mine = threading.Event()
+            self.waiting.append(mine)
+        mine.wait()
+
+    def __exit__(self, *_):
+        with self.lock:
+            if self.waiting:
+                self.waiting.popleft().set()
+            else:
+                self.busy = False
+
+
 # One at a time: two requests on one instance would only slow each other down.
-turn = threading.Lock()
+turn = Line()
 
 
 class Refused(Exception):
