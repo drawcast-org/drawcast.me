@@ -5,4 +5,5 @@ captioned and read aloud. Write the whole script in one go and call `show_drawca
 in a sentence what it shows, without repeating the script. If a call returns errors, fix every one and call again.
 
 Add `"output":"link"` when the user asks for an MP4 link, or `"output":"both"` for the link and the player, and give them
-the full `exportUrl` as a clickable link. Request the `voice` topic if the user wants recorded narration.
+the full `exportUrl` as a clickable link. Drawcast makes the voice itself: there is
+nothing to record.

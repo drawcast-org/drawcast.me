@@ -86,6 +86,9 @@ def read_request(body):
 
 def say(sentence, language):
     """The sound of one sentence, and when its words are said. A reading that did not end by itself is tried again with another seed."""
+    if not any(c.isalnum() for c in sentence):
+        # given marks alone, the voice makes something up
+        return np.zeros(round(0.3 * voice.SAMPLE_RATE), dtype=np.float32), []
     for seed in (470, 471, 472):
         sound, info = voice.generate(sentence, lang=language, voice=VOICES.get(language), seed=seed, timestamps=True)
         if not any(chunk.get("hit_cap") for chunk in info["chunks"]):
