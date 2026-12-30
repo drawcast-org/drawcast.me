@@ -136,6 +136,15 @@ test("words in a scene are in front, inside the frame, large enough and clear of
   assert.deepEqual([big.type, big.textAlign, big.strokeColor], ["text", "center", "#f8f9fa"], "a headline stands alone, in light ink on a dark scene");
 });
 
+test("a grid of more than can be drawn keeps its shape with fewer in it", () => {
+  const made = (copies) => added(writeOut(script({ do: [{ add: { id: "page", type: "rectangle", copies, within: [40, 90, 1200, 500], width: 24, height: 34 } }] })), 0);
+  assert.equal(made([12, 8]).length, 96);
+  const many = made([18, 10]);
+  assert.ok(many.length > 120 && many.length <= 160, String(many.length));
+  assert.ok(many.every((el) => Number.isFinite(el.x) && Number.isFinite(el.y)));
+  assert.ok(made([400, 1]).length <= 160 && made([1, 400]).length <= 160);
+});
+
 test("a name over a labelled box in a scene is no reason to send the script again", async () => {
   const { report } = await preparePreview(script({ scene: "grid", title: "Two boxes", do: [{ add: [
     { id: "a", type: "rectangle", x: 200, y: 200, width: 300, height: 200, label: "Server", color: "blue" },

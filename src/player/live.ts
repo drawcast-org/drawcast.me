@@ -1051,12 +1051,19 @@ function showResult(metadata: DrawcastMetadata | null | undefined) {
 // ---- ChatGPT (window.openai) ----
 
 interface OpenAiGlobals {
+  theme?: unknown;
   toolResponseMetadata?: DrawcastMetadata | null;
   openExternal?: (options: { href: string }) => unknown;
 }
 const openai = () => (window as unknown as { openai?: OpenAiGlobals }).openai;
 
+/** The chat's own theme, which need not be the device's. */
+function setTheme(theme: unknown) {
+  if (theme === "light" || theme === "dark") root.dataset.theme = theme;
+}
+
 function fromOpenAi() {
+  setTheme(openai()?.theme);
   showResult(openai()?.toolResponseMetadata);
 }
 window.addEventListener("openai:set_globals", fromOpenAi);
@@ -1095,6 +1102,10 @@ window.addEventListener("message", (event) => {
   if (m.method === "ui/notifications/tool-result") {
     const result = m.params as (DrawcastMetadata & { _meta?: DrawcastMetadata }) | null | undefined;
     showResult(result?._meta?.drawcast || result?._meta?.drawcastExport ? result._meta : result);
+    return;
+  }
+  if (m.method === "ui/notifications/host-context-changed") {
+    setTheme((m.params as { theme?: unknown } | undefined)?.theme);
     return;
   }
   // requests from the host get an empty answer: teardown needs no cleanup, and a ping only wants a reply
@@ -1170,7 +1181,9 @@ else {
     appInfo: { name: "drawcast", version: "1" },
     appCapabilities: {},
   }).then(({ result }) => {
-    hostCapabilities = (result as { hostCapabilities?: typeof hostCapabilities } | undefined)?.hostCapabilities ?? {};
+    const host = result as { hostCapabilities?: typeof hostCapabilities; hostContext?: { theme?: unknown } } | undefined;
+    hostCapabilities = host?.hostCapabilities ?? {};
+    setTheme(host?.hostContext?.theme);
     send({ method: "ui/notifications/initialized", params: {} });
   });
 }

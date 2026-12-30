@@ -20,7 +20,7 @@ sees the effect. The hook comes before it and the consequence after it. Then:
 - **Something always moves**: a `motion`, a `flow`, or the subject itself. No step only adds words.
 - **Few words.** Give each scene a `title` of two to five words. Other words are names beside the parts they name, and
   numbers. They are kept readable for you, in front of the picture and clear of each other.
-- **Say it simply.** 7 to 9 steps and 110 to 130 words for 45 seconds, spoken to one person, in sentences under 12 words
+- **Say it simply.** 7 to 9 steps and 110 to 130 words (in Chinese, about 180 characters) for 45 seconds, spoken to one person, in sentences under 12 words
   so that each fits one caption. Name a thing as it appears. End on the subject, changed, with the one thing to remember.
 
 **Canvas.** 1280 by 720, all of it visible; the captions have their own strip below. `x`, `y` is the top left corner of
