@@ -300,8 +300,10 @@ test("the chat player's speed control, interactive transcript, and shortcuts", a
       await page.keyboard.press("]");
       assert.equal(await page.$eval(".dc-speed", (el) => el.textContent), "2×");
       const measureAdvance = async () => {
+        // the browser plays what it has ready at the old speed first
+        await new Promise((r) => setTimeout(r, 400));
         const t0 = await page.evaluate(() => window.__lastShownTime ?? 0);
-        await new Promise((r) => setTimeout(r, 260));
+        await new Promise((r) => setTimeout(r, 500));
         const t1 = await page.evaluate(() => window.__lastShownTime ?? 0);
         return t1 - t0;
       };

@@ -47,11 +47,12 @@ export function encodeWav(track: { sampleRate: number; getChannelData(channel: n
   view.setUint16(34, 16, true); // bits per sample
   writeAscii(36, "data");
   view.setUint32(40, dataSize, true);
-  let offset = 44;
+  // a long script has millions of samples: written at once, not one call each, or a phone stops for them. Every
+  // machine a browser runs on keeps the low byte first, as the file does.
+  const out = new Int16Array(buffer, 44);
   for (let i = 0; i < samples.length; i++) {
     const clamped = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(offset, clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff), true);
-    offset += 2;
+    out[i] = Math.round(clamped * (clamped < 0 ? 0x8000 : 0x7fff));
   }
   return new Blob([buffer], { type: "audio/wav" });
 }

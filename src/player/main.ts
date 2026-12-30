@@ -39,13 +39,31 @@ interface Surface {
   board: HTMLCanvasElement | null;
   scene: Pick<Frame, "elements" | "view" | "fill"> | null;
   frameKey: string;
+  /** The latest painting begun. One that was overtaken while it waited for its board leaves the canvas alone. */
+  turn: number;
 }
 
 function surface(): Surface {
   const stage = document.createElement("canvas");
   stage.width = request.output.width;
   stage.height = request.output.height;
-  return { stage, board: null, scene: null, frameKey: "" };
+  return { stage, board: null, scene: null, frameKey: "", turn: 0 };
+}
+
+/** Gives a canvas's memory back now: a phone allows a page only so much, and frees it late. */
+function release(canvas: HTMLCanvasElement | null) {
+  if (canvas) canvas.width = canvas.height = 0;
+}
+
+/** Adds a box with round corners to the path. Safari has had its own way to since version 16. */
+function roundBox(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  if (g.roundRect) return g.roundRect(x, y, w, h, r);
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
 }
 
 /** Where `frame` paints. */
@@ -260,7 +278,7 @@ function drawCaption(g: CanvasRenderingContext2D, text: string) {
   const boxY = H - size - boxH;
   g.fillStyle = "rgba(20, 20, 24, 0.82)";
   g.beginPath();
-  g.roundRect((W - boxW) / 2, boxY, boxW, boxH, size * 0.5);
+  roundBox(g, (W - boxW) / 2, boxY, boxW, boxH, size * 0.5);
   g.fill();
   g.fillStyle = "#ffffff";
   rows.forEach((row, i) => g.fillText(row.trimEnd(), (W - widths[i]) / 2, boxY + size * 0.4 + lineHeight * (i + 0.5)));
@@ -291,7 +309,7 @@ function drawMadeBy(g: CanvasRenderingContext2D, top: boolean) {
   const y = top ? margin : H - margin - boxH;
   g.fillStyle = "rgba(20, 20, 24, 0.8)";
   g.beginPath();
-  g.roundRect(x, y, boxW, boxH, boxH / 2);
+  roundBox(g, x, y, boxW, boxH, boxH / 2);
   g.fill();
   g.fillStyle = "#ffffff";
   g.fillText(MADE_BY, x + padX, y + boxH / 2);
@@ -299,11 +317,13 @@ function drawMadeBy(g: CanvasRenderingContext2D, top: boolean) {
 }
 
 /**
- * Paints the frame at time `t` on a surface. False when the surface shows that very picture already.
+ * Paints the frame at time `t` on a surface. False when the surface shows that very picture already, or when another
+ * frame was asked for before this one was drawn.
  * `bare` leaves the pointer and the caption out, which is how a cover shows the canvas. With `upTo`, only
  * what steps up to that one (0-based) do is shown.
  */
 async function paint(s: Surface, t: number, bare = false, upTo?: number, caption = true): Promise<boolean> {
+  const turn = ++s.turn;
   const at = line.frameAt(t, upTo);
   const f = bare ? { ...at, pointers: [], caption: null } : caption ? at : { ...at, caption: null };
   const before = s.scene;
@@ -321,7 +341,13 @@ async function paint(s: Surface, t: number, bare = false, upTo?: number, caption
   if (!unchanged) {
     // nothing is remembered until the new board is there, in case drawing it fails
     s.scene = null;
-    s.board = await drawBoard(f.elements, f.view, !!f.fill);
+    const board = await drawBoard(f.elements, f.view, !!f.fill);
+    if (turn !== s.turn) {
+      release(board);
+      return false;
+    }
+    release(s.board);
+    s.board = board;
   }
   const g = s.stage.getContext("2d", { alpha: false })!;
   if (f.fill) fillScene(g, f.fill);
