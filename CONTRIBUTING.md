@@ -53,7 +53,7 @@ in the Build Step", which Vercel enables by default.
   branch when none of these has changed since that branch's last deployment.
 
 `home.html` is the English page and `zh.html` is the Chinese page, served at `/zh`. Update both
-together, along with `sitemap.xml` when a video or address changes. The design rules are in
+together, along with `sitemap.xml` when an address changes. The design rules are in
 `site/public/design.md`.
 
 `game.html` is the ranking game, served at `/game`. Its other files are in `site/public/game`.
