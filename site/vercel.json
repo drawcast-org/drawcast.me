@@ -9,7 +9,8 @@
       "supportsCancellation": true
     },
     "api/speech.py": {
-      "maxDuration": 120
+      "maxDuration": 120,
+      "excludeFiles": "{public,demos,api/_lib}/**"
     }
   },
   "ignoreCommand": "[ -n \"$VERCEL_GIT_PREVIOUS_SHA\" ] && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . ../src ../docs ../scripts ../package.json ../package-lock.json || exit 1",

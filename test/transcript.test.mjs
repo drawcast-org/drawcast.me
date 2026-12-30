@@ -3,6 +3,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { findBrowser, launchBrowser } from "./browser.ts";
+import { answerSpeech } from "./voice.ts";
 import { createMcpHandler } from "../src/mcp/server.ts";
 import { estimateNarration } from "../src/player/timing.ts";
 import {
@@ -182,6 +183,7 @@ window.drawcast = {
     return schedule;
   },
   canvas: () => document.createElement("canvas"),
+  videoFrame: async () => {},
   show: async (t) => {
     window.__lastShownTime = t;
     return caption(steps, starts, t);
@@ -249,27 +251,12 @@ test("the chat player's speed control, interactive transcript, and shortcuts", a
     ],
   };
 
-  async function openWith(payload, { width = 760, height = 760, voiceStub = false, recordedStub = false } = {}) {
+  async function openWith(payload, { width = 760, height = 760, recordedStub = false } = {}) {
     const page = await browser.newPage();
     await page.setViewport({ width, height });
     await page.setContent(playerHtml);
-    await page.evaluate(({ payload, voiceStub, recordedStub }) => {
-      if (voiceStub) {
-        window.__utterances = [];
-        window.SpeechSynthesisUtterance = class {
-          constructor(text) { this.text = text; this.rate = 1; }
-        };
-        const voice = { lang: "en-US", localService: true, name: "Test Voice", default: true };
-        Object.defineProperty(window, "speechSynthesis", {
-          configurable: true,
-          value: {
-            getVoices: () => [voice],
-            addEventListener() {},
-            speak(u) { window.__utterances.push(u); },
-            cancel() {},
-          },
-        });
-      }
+    await answerSpeech(page);
+    await page.evaluate(({ payload, recordedStub }) => {
       if (recordedStub) {
         window.__audioInstances = [];
         window.__revokedUrls = [];
@@ -283,35 +270,18 @@ test("the chat player's speed control, interactive transcript, and shortcuts", a
           }
           play() { return Promise.resolve(); }
         };
-        const origFetch = window.fetch.bind(window);
-        window.fetch = async (url, init) => {
-          if (String(url).startsWith("https://voice.example/")) {
-            // Minimal valid 0.5s 8kHz mono PCM WAV
-            const samples = 4000;
-            const buf = new ArrayBuffer(44 + samples * 2);
-            const v = new DataView(buf);
-            const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-            w(0, "RIFF"); v.setUint32(4, 36 + samples * 2, true); w(8, "WAVE");
-            w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-            v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-            w(36, "data"); v.setUint32(40, samples * 2, true);
-            return new Response(buf, { status: 200, headers: { "content-type": "audio/wav" } });
-          }
-          return origFetch(url, init);
-        };
       }
       window.openai = { toolResponseMetadata: { drawcast: payload } };
-    }, { payload, voiceStub, recordedStub });
+    }, { payload, recordedStub });
     await page.addScriptTag({ content: outputFiles[0].text });
     await page.waitForSelector(".dc-controls:not([hidden])");
     await page.waitForFunction(() => document.querySelector(".dc-play")?.getAttribute("aria-label") === "Pause");
     return page;
   }
 
-  await t.test("speed button, initial speed, keyboard [ / ], clock rate, and speech synthesis rate all stay in sync", async () => {
+  await t.test("speed button, initial speed, keyboard [ / ], and clock rate all stay in sync", async () => {
     const page = await openWith(
       { script, speed: 1.5, images: {}, math: {}, output: { width: 1280, height: 720 } },
-      { voiceStub: true },
     );
     try {
       // Initial speed applied from payload
@@ -329,29 +299,6 @@ test("the chat player's speed control, interactive transcript, and shortcuts", a
       await page.keyboard.press("]");
       await page.keyboard.press("]");
       assert.equal(await page.$eval(".dc-speed", (el) => el.textContent), "2×");
-      // Pause, seek to 0, play again at 2× -> the voice (always on) gets SpeechSynthesisUtterance rate = 2
-      await page.keyboard.press("k");
-      assert.equal(await page.$eval(".dc-play", (el) => el.getAttribute("aria-label")), "Play");
-      await page.focus(".dc-seek");
-      await page.keyboard.press("Home");
-      await page.evaluate(() => {
-        document.activeElement?.blur?.();
-        window.__utterances.length = 0;
-      });
-      await page.keyboard.press("k");
-      await page.waitForFunction(() => window.__utterances.length > 0);
-      assert.equal(await page.evaluate(() => window.__utterances.at(-1).rate), 2);
-      // The player has no mute: let the stub voice finish each line at once, so the clock never waits on it,
-      // and measure 2× clock speed vs 0.75×
-      await page.evaluate(() => {
-        const synth = window.speechSynthesis;
-        const speak = synth.speak.bind(synth);
-        synth.speak = (u) => {
-          speak(u);
-          u.onend?.();
-        };
-        window.__utterances.at(-1).onend?.();
-      });
       const measureAdvance = async () => {
         const t0 = await page.evaluate(() => window.__lastShownTime ?? 0);
         await new Promise((r) => setTimeout(r, 260));
@@ -371,10 +318,10 @@ test("the chat player's speed control, interactive transcript, and shortcuts", a
     }
   });
 
-  await t.test("recorded voice uses pitch-preserving HTMLAudioElement and revokes Blob URLs on reload", async () => {
+  await t.test("the voice uses a pitch-preserving HTMLAudioElement and revokes Blob URLs on reload", async () => {
     const shortScript = { drawcast: 1, steps: [{ say: "One two three." }] };
     const page = await openWith(
-      { script: shortScript, voice: ["https://voice.example/1.wav"], images: {}, math: {}, output: { width: 1280, height: 720 } },
+      { script: shortScript, images: {}, math: {}, output: { width: 1280, height: 720 } },
       { recordedStub: true },
     );
     try {
@@ -398,7 +345,7 @@ test("the chat player's speed control, interactive transcript, and shortcuts", a
       // Loading a new script revokes the previous Blob URL to prevent leaks.
       await page.evaluate((nextPayload) => {
         window.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { _meta: { drawcast: nextPayload } } }, "*");
-      }, { script: { drawcast: 1, steps: [{ say: "Second take." }] }, voice: ["https://voice.example/2.wav"], images: {}, math: {}, output: { width: 1280, height: 720 } });
+      }, { script: { drawcast: 1, steps: [{ say: "Second take." }] }, images: {}, math: {}, output: { width: 1280, height: 720 } });
       await page.waitForFunction(() => window.__audioInstances.length === 2);
       assert.ok(await page.evaluate(() => window.__revokedUrls.length >= 1), "previous audio Blob URL was revoked");
     } finally {

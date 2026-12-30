@@ -137,10 +137,7 @@ const show = async (args) => (await rpc("tools/call", { name: "show_drawcast", a
 
 test("output defaults to the existing player response, and exports the same prepared request on demand", async () => {
   const script = example("pythagoras");
-  const narration = script.steps.flatMap((step, i) => step.say?.trim()
-    ? [{ step: i + 1, audio: "https://audio.example/step.mp3" }]
-    : []);
-  const args = { script, narration };
+  const args = { script };
   const player = await show(args);
   assert.deepEqual(await show({ ...args, output: "player" }), player);
   assert.equal(player.structuredContent, undefined);
@@ -153,7 +150,6 @@ test("output defaults to the existing player response, and exports the same prep
   assert.deepEqual(both._meta.drawcast, player._meta.drawcast);
   const expected = player._meta.drawcast;
   assert.ok(Object.keys(expected.math).length);
-  assert.ok(expected.voice.some(Boolean));
   const exportUrl = link.structuredContent?.exportUrl;
   assert.ok(exportUrl);
   assert.equal(both.structuredContent?.exportUrl, exportUrl);
@@ -166,18 +162,13 @@ test("output defaults to the existing player response, and exports the same prep
   assert.doesNotMatch(link.content[0].text, /Playing the whiteboard/);
 });
 
-test("invalid scripts and narration never produce an export link", async () => {
+test("invalid scripts never produce an export link", async () => {
   for (const output of ["link", "both"]) {
-    for (const args of [
-      { script: { drawcast: 1, steps: [] } },
-      { script: example("pythagoras"), narration: [{ step: 999, audio: "https://audio.example/step.mp3" }] },
-    ]) {
-      const result = await show({ ...args, output });
-      assert.equal(result.isError, true);
-      assert.equal(result.structuredContent, undefined);
-      assert.equal(result._meta?.drawcast, undefined);
-      assert.doesNotMatch(result.content[0].text, /\/export#/);
-    }
+    const result = await show({ script: { drawcast: 1, steps: [] }, output });
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent, undefined);
+    assert.equal(result._meta?.drawcast, undefined);
+    assert.doesNotMatch(result.content[0].text, /\/export#/);
   }
 });
 
@@ -435,10 +426,10 @@ test("the site endpoint loads the player from the deployment the request reached
   assert.deepEqual(production._meta.ui.csp.resourceDomains, ["https://drawcast.me"]);
   const preview = await read({ "x-forwarded-host": "drawcast-git-x.vercel.app", "x-forwarded-proto": "https" });
   assert.match(preview.text, /src="https:\/\/drawcast-git-x\.vercel\.app\/player\/live\.js"/);
-  assert.deepEqual(preview._meta.ui.csp.connectDomains, ["https://drawcast-git-x.vercel.app", "https://drawcast.me"]);
+  assert.deepEqual(preview._meta.ui.csp.connectDomains, ["https://drawcast-git-x.vercel.app"]);
 });
 
-test("export links and their narration relay use the configured site origin", async () => {
+test("export links use the configured site origin", async () => {
   const { handle } = await import("../src/mcp/site.ts");
   const response = await handle(new Request("http://internal/api/mcp", {
     method: "POST",
@@ -449,7 +440,6 @@ test("export links and their narration relay use the configured site origin", as
         name: "show_drawcast",
         arguments: {
           script: { drawcast: 1, steps: [{ say: "Hello." }] },
-          narration: [{ step: 1, audio: "https://audio.example/step.mp3" }],
           output: "both",
         },
       },
@@ -459,9 +449,32 @@ test("export links and their narration relay use the configured site origin", as
   const url = new URL(result.structuredContent.exportUrl);
   assert.equal(url.origin, "https://drawcast.me");
   assert.equal(url.pathname, "/export");
-  const request = await unpackRequest(url.hash.slice(1));
-  assert.deepEqual(request, result._meta.drawcast);
-  assert.equal(new URL(request.voice[0]).origin, url.origin);
+  assert.deepEqual(await unpackRequest(url.hash.slice(1)), result._meta.drawcast);
+});
+
+test("a call that still brings recordings, as a chat may from an older listing of the tool, plays with Drawcast's voice", async () => {
+  const script = { drawcast: 1, steps: [{ say: "Hello." }] };
+  const old = await show({ script, narration: [{ step: 1, audio: "https://audio.example/step.mp3" }] });
+  assert.deepEqual(old, await show({ script }));
+});
+
+test("reading the guide wakes the voice, once for several reads", async (t) => {
+  const { handle } = await import("../src/mcp/site.ts");
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    asked.push(String(url));
+    return new Response("");
+  });
+  const read = () => handle(new Request("http://internal/api/mcp", {
+    method: "POST",
+    headers: { ...HEADERS, "x-forwarded-host": "drawcast.me", "x-forwarded-proto": "https" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read_drawcast_guide", arguments: {} } }),
+  })).then(answer);
+  assert.match((await read()).result.content[0].text, /show_drawcast/);
+  const first = asked.length;
+  assert.ok(first > 1 && asked.every((url) => url === "https://drawcast.me/speech"));
+  await read();
+  assert.equal(asked.length, first);
 });
 
 test("the site routes /mcp to the function and lets chats load the player", () => {
