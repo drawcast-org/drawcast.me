@@ -2,23 +2,21 @@
 <html lang="zh-Hans">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Drawcast：让 ChatGPT 和 Claude 用动画白板讲清难题</title>
-<meta name="description" content="把 Drawcast 作为连接器添加到 ChatGPT 或 Claude，它就能直接在对话里用动画白板讲清难懂的内容。Drawcast 免费、开源。看它讲清爱因斯坦的时间膨胀。">
+<meta name="description" content="Drawcast 让 ChatGPT 和 Claude 直接在对话里，用有配音的动画白板讲清难懂的内容。免费，开源。">
 <link rel="canonical" href="https://drawcast.me/zh">
 <link rel="alternate" hreflang="en" href="https://drawcast.me/">
 <link rel="alternate" hreflang="zh-Hans" href="https://drawcast.me/zh">
 <link rel="alternate" hreflang="x-default" href="https://drawcast.me/">
 <link rel="alternate" type="text/markdown" href="https://drawcast.me/llms.txt" title="Drawcast instructions for AI agents">
-<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preload" href="/videos/drawcast.zh.webp" as="image" type="image/webp" fetchpriority="high">
 <link rel="preload" href="/fonts/sansita-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/home.css">
-<script>document.documentElement.classList.add("js")</script>
 <script type="module" src="/site.js"></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Drawcast">
@@ -26,15 +24,11 @@
 <meta property="og:locale" content="zh_CN">
 <meta property="og:locale:alternate" content="en_US">
 <meta property="og:title" content="Drawcast：让 ChatGPT 和 Claude 用动画白板讲清难题">
-<meta property="og:description" content="把 Drawcast 作为连接器添加到 ChatGPT 或 Claude，它就能直接在对话里用动画白板讲清难懂的内容。Drawcast 免费、开源。看它讲清爱因斯坦的时间膨胀。">
+<meta property="og:description" content="Drawcast 让 ChatGPT 和 Claude 直接在对话里，用有配音的动画白板讲清难懂的内容。免费，开源。">
 <meta property="og:image" content="https://drawcast.me/og.zh.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="675">
-<meta property="og:image:alt" content="用 Drawcast 制作的白板视频。站台和火车上各有一个光钟，通过对比说明运动的钟为什么走得更慢，以及爱因斯坦的时间膨胀公式是怎么来的。">
-<meta property="og:video" content="https://drawcast.me/videos/drawcast.zh.mp4">
-<meta property="og:video:type" content="video/mp4">
-<meta property="og:video:width" content="1920">
-<meta property="og:video:height" content="1080">
+<meta property="og:image:alt" content="Drawcast 首页：手绘的月亮绕着地球转，两侧的海水鼓起。">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {
@@ -55,16 +49,13 @@
    "@id": "https://drawcast.me/zh#page",
    "url": "https://drawcast.me/zh",
    "name": "Drawcast：让 ChatGPT 和 Claude 用动画白板讲清难题",
-   "description": "把 Drawcast 作为连接器添加到 ChatGPT 或 Claude，它就能直接在对话里用动画白板讲清难懂的内容。Drawcast 免费、开源。看它讲清爱因斯坦的时间膨胀。",
+   "description": "Drawcast 让 ChatGPT 和 Claude 直接在对话里，用有配音的动画白板讲清难懂的内容。免费，开源。",
    "inLanguage": "zh-Hans",
    "isPartOf": {
     "@id": "https://drawcast.me/#website"
    },
    "about": {
     "@id": "https://drawcast.me/#software"
-   },
-   "mainEntity": {
-    "@id": "https://drawcast.me/zh#video"
    }
   },
   {
@@ -95,36 +86,6 @@
    "sameAs": [
     "https://github.com/drawcast-org/drawcast.me"
    ]
-  },
-  {
-   "@type": "VideoObject",
-   "@id": "https://drawcast.me/zh#video",
-   "name": "用 Drawcast 讲解时间膨胀",
-   "description": "用 Drawcast 制作的白板视频。站台和火车上各有一个光钟，通过对比说明运动的钟为什么走得更慢，以及爱因斯坦的时间膨胀公式是怎么来的。",
-   "inLanguage": "zh-Hans",
-   "uploadDate": "2026-11-28T15:18:00-05:00",
-   "duration": "PT1M40S",
-   "thumbnailUrl": [
-    "https://drawcast.me/og.zh.jpg"
-   ],
-   "contentUrl": "https://drawcast.me/videos/drawcast.zh.mp4",
-   "transcript": "运动的钟，会走得更慢。这是爱因斯坦的相对论，用这一行公式就能算出来。想弄懂它，你可以一页一页地读。可是，纸上的东西不会动。大脑接收语言和画面，走的是两条通道。文字只占了一条，会动的画面，只能靠你自己想象。让语言和画面一起出现，人会学得更好。一项涵盖 1189 项研究的综述发现，这是收益最大的做法之一。所以，直接跟你的智能体说：用 drawcast.me 讲解时间膨胀。先做一个光钟：两面镜子，中间有一道闪光。闪光在镜子之间来回反射。每碰到一次镜子，钟就响一下。再把同样的钟放到火车上，我们站在站台上看。闪光往上走的时候，火车也在往前开。所以在我们看来，它走的是一条更长的斜线。接下来是爱因斯坦的规则：光速，对谁都一样。现在，让两个钟比一比。两道闪光一样快，但是火车上的那一道，要走更远的路。站台上的钟响了五下。火车上的钟，只响了三下。运动的钟，真的更慢。到底慢多少？只看其中一下。光走的斜线、火车走的路，还有镜子之间的高度，正好围成一个直角三角形。用勾股定理列出方程，把 t 解出来，就是开头的那行公式。当火车达到光速的百分之八十，正好是勾三股四弦五。火车上三下，站台上五下，和刚才看到的一模一样。你刚刚，推出了爱因斯坦的公式。下次再遇到看着很难的东西，就让它画给你看。跟你的智能体说：安装 drawcast.me skill。",
-   "isFamilyFriendly": true
-  },
-  {
-   "@type": "VideoObject",
-   "@id": "https://drawcast.me/zh#how",
-   "name": "Drawcast 是怎么工作的，算力又花在哪儿",
-   "description": "用 Drawcast 制作的白板视频。它跟着一份脚本，从模型到 Vercel 上的 Drawcast MCP 服务器，再到对话里，讲清楚每一部分在哪里运行：模型写脚本，服务器只做检查，ElevenLabs 这样的语音工具可以录配音，每一帧都由观看者自己的浏览器来画。",
-   "inLanguage": "zh-Hans",
-   "uploadDate": "2026-12-04T14:36:00-05:00",
-   "duration": "PT2M12S",
-   "thumbnailUrl": [
-    "https://drawcast.me/videos/how.zh.webp"
-   ],
-   "contentUrl": "https://drawcast.me/videos/how.zh.mp4",
-   "transcript": "Drawcast 的白板视频，从来不在服务器上渲染。模型写脚本，drawcast.me 检查脚本，你自己的浏览器画出每一帧。一切从模型开始。Claude 或 ChatGPT 先读 Drawcast 的指南，再写一段简短的 JSON 脚本：每一步说一句话，并标明在哪个词上画什么。写脚本是唯一真正需要思考的部分，它跑在模型服务商的 GPU 上。聊天应用把脚本发给 Drawcast 的 MCP 服务器，它是一个无状态的 Vercel 函数。它检查格式，找出重叠的标签，再把数学公式排好版。如果有问题，错误会发回去，模型改好再发。服务器从不画任何一帧。它只返回检查过的脚本，聊天界面会在沙盒 iframe 里打开 Drawcast 播放器，播放器再从 drawcast.me 加载静态的 JS 文件。再来看视频本身。其实根本没有视频文件。播放器把脚本变成一条时间线，也就是一个从时间到画面的函数。屏幕每刷新一次，Excalidraw 就把那一刻画到 canvas 上，全都在你的设备上完成。所以暂停和拖动进度条都是瞬间响应。就连下载按钮，也是在你设备上的新标签页里生成 MP4。如果想要真人一样的配音，ElevenLabs 会在自己的服务器上为每一步录一段语音，并返回一个 https 链接。模型把这些链接和脚本一起传过去。聊天界面只允许播放器访问 drawcast.me，所以音频要经过那里的一个中转站。它只负责转发，什么都不保存。你的浏览器把各段音频解码成一条音轨，每一步有多长，就跟着录音走。总结一下：模型负责思考，ElevenLabs 负责说话，Vercel 只做检查和中转，而每一帧，都由你的浏览器来画。",
-   "isFamilyFriendly": true
   }
  ]
 }
@@ -132,116 +93,33 @@
 <noscript><style>.copy { display: none }</style></noscript>
 </head>
 <body>
-<header class="top">
-  <a href="/zh" aria-label="Drawcast 首页"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#2f6bff"/><path d="M10 45C25 45 40 35 40 22 40 12 30 12 30 22 30 37 44 45 52 39" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round"/><circle cx="53" cy="38" r="4.2" fill="#ffd43b"/></svg></a>
-  <nav aria-label="网站"><a href="/game">游戏</a><a href="https://github.com/drawcast-org/drawcast.me">GitHub</a><a href="/privacy">隐私政策</a></nav>
-  <nav class="lang" aria-label="语言"><a href="/" lang="en" hreflang="en">English</a><a href="/zh" lang="zh-Hans" hreflang="zh-Hans" aria-current="page">中文</a></nav>
-</header>
 <main>
-  <div class="mast" aria-hidden="true"><p class="wordmark" lang="en">drawcast</p></div>
-  <section class="intro">
-    <div>
-      <h1>让 ChatGPT 和 Claude 用动画白板讲清难题。</h1>
-      <p class="lede">问 AI 助手 DNS 是怎么工作的，你会得到五段文字。问一个人，他会拿起马克笔，边画边讲。Drawcast 把这支笔交给了 AI 助手。</p>
-      <div class="cta">
-        <a class="connect" href="https://claude.ai/directory/connectors/drawcast">连接到 Claude</a>
-        <button class="copy" type="button" data-copy data-done="已复制">复制连接器地址</button>
-      </div>
-      <p class="fig note">已收录为 Claude 目录中的社区连接器。<br>ChatGPT 和其他应用请用：<span class="address">https://drawcast.me/mcp</span><br>免费、开源，无需登录。</p>
-    </div>
-    <svg class="arrow seen" viewBox="0 0 252 324" aria-hidden="true"><path class="stroke" pathLength="1" d="M208 6 C205 96 88 112 86 184 C84 242 168 232 162 178 C156 132 62 162 68 244 C72 284 54 306 46 314 M34 294 L46 314 L66 304"/></svg>
-  </section>
-  <figure class="film">
-    <div class="stage"><video id="video" src="/videos/drawcast.zh.mp4" poster="/videos/drawcast.zh.webp" width="1920" height="1080" controls playsinline preload="metadata" aria-label="用 Drawcast 讲解时间膨胀"></video></div>
-    <figcaption class="fig"><span><b>图 1</b> · 用 Drawcast 讲解时间膨胀</span><span>1 分 40 秒，有声</span></figcaption>
-  </figure>
-
-  <section class="start" data-seen>
-    <h2 class="statement">把马克笔交给 AI 助手。</h2>
-    <ol class="steps">
-      <li><span class="num">1<svg viewBox="0 0 72 72" aria-hidden="true"><path class="stroke" pathLength="1" d="M38 5 C58 6 68 22 66 38 C64 56 50 68 34 66 C16 64 5 50 7 33 C9 16 24 4 43 7"/></svg></span><h3>在 Claude 中打开</h3><p><a class="pill" href="https://claude.ai/directory/connectors/drawcast">目录里的 Drawcast</a></p></li>
-      <li><span class="num">2<svg viewBox="0 0 72 72" aria-hidden="true"><path class="stroke" pathLength="1" d="M38 5 C58 6 68 22 66 38 C64 56 50 68 34 66 C16 64 5 50 7 33 C9 16 24 4 43 7"/></svg></span><h3>添加连接器</h3><p>Drawcast 不需要账号，也不用安装任何东西。在 ChatGPT 中，请把这个地址添加为自定义连接器： <button class="pill" type="button" data-copy data-done="已复制" aria-label="复制连接器地址">https://drawcast.me/mcp</button></p></li>
-      <li><span class="num">3<svg viewBox="0 0 72 72" aria-hidden="true"><path class="stroke" pathLength="1" d="M38 5 C58 6 68 22 66 38 C64 56 50 68 34 66 C16 64 5 50 7 33 C9 16 24 4 43 7"/></svg></span><h3>让它画出来</h3><p class="ask">“用 Drawcast 讲讲 DNS 是怎么工作的。”</p></li>
-    </ol>
-  </section>
-
-  <section class="how" id="how">
-    <h2 class="statement">根本没有视频文件。</h2>
-    <div class="how-grid">
-      <figure class="script">
-        <pre lang="en"><code>{
-  <span class="k">"say"</span>: "A <mark>sender</mark> prepares a message for the receiver.",
-  <span class="k">"do"</span>: [{
-    <span class="k">"at"</span>: "<mark>sender</mark>",
-    <span class="k">"add"</span>: {
-      <span class="k">"id"</span>: "a", <span class="k">"type"</span>: "rectangle",
-      <span class="k">"x"</span>: 170, <span class="k">"y"</span>: 255,
-      <span class="k">"width"</span>: 220, <span class="k">"height"</span>: 100,
-      <span class="k">"label"</span>: "Sender", <span class="k">"color"</span>: "blue"
-    }
-  }]
-}</code></pre>
-        <figcaption class="fig"><b>图 2</b> · 脚本里的一步：一句话，以及说到哪个词时画什么。</figcaption>
-      </figure>
-      <dl class="parts">
-        <div><dt>模型来写</dt><dd>Claude 或 ChatGPT 先读指南，再写出一份简短的 JSON 脚本：每一步说一句话，并注明说到哪个词时画什么。</dd></div>
-        <div><dt>Drawcast 来检查</dt><dd>服务器检查格式，找出重叠的标签，并排好数学公式。检查报出的问题，由模型自己改。服务器一帧也不画。</dd></div>
-        <div><dt>你的浏览器来画</dt><dd>播放器把脚本变成一条时间线，也就是从时间到画面的函数，再把每一刻画到画布上。所以暂停和拖动都是即时的，下载按钮也是在你的设备上生成 MP4。</dd></div>
-      </dl>
-    </div>
-    <figure class="film" data-seen>
-      <div class="stage"><video src="/videos/how.zh.mp4" poster="/videos/how.zh.webp" width="1920" height="1080" controls playsinline preload="none" aria-label="Drawcast 是怎么工作的，算力又花在哪儿"></video></div>
-      <figcaption class="fig"><span><b>图 3</b> · Drawcast 是怎么工作的，算力又花在哪儿</span><span>2 分 12 秒，有声</span></figcaption>
-    </figure>
-  </section>
-
-  <section class="why" data-seen>
-    <h2 class="statement">写在纸上，什么都不会<em class="moves">动<svg viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden="true"><path class="stroke" pathLength="1" d="M3 12 C60 4 120 16 180 8 S270 6 297 11"/></svg></em>。</h2>
-    <div class="why-grid">
-      <p>语言和画面，走的是两条通道。文字只占了一条，会动的画面，只能靠你自己想象。白板让两者一起出现。</p>
-      <p class="count"><strong>1,189</strong> <span>项研究，来自同一篇综述。让语言和画面一起出现，是其中收益最大的做法之一。</span></p>
-    </div>
-  </section>
-
-  <section class="ways">
-    <h2 class="statement">同一个概念，十三种画法。</h2>
-    <p class="fig note"><b>图 4–16</b> · 十三个不同的 AI 模型，各自讲解一致性哈希。</p>
-    <div class="wall">
-    <button class="tile" type="button" aria-pressed="false" aria-label="预览第 1 段，共 13 段，无声" data-film="/game/videos/0935c320.mp4"><span class="frame"><img src="/game/videos/0935c320.webp" alt="第 1 段：白板上的一致性哈希" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">01</span></button>
-    <button class="tile" type="button" aria-pressed="false" aria-label="预览第 2 段，共 13 段，无声" data-film="/game/videos/19a45775.mp4"><span class="frame"><img src="/game/videos/19a45775.webp" alt="第 2 段：白板上的一致性哈希" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">02</span></button>
-    <button class="tile" type="button" aria-pressed="false" aria-label="预览第 3 段，共 13 段，无声" data-film="/game/videos/6384aee1.mp4"><span class="frame"><img src="/game/videos/6384aee1.webp" alt="第 3 段：白板上的一致性哈希" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">03</span></button>
-    <button class="tile" type="button" aria-pressed="false" aria-label="预览第 4 段，共 13 段，无声" data-film="/game/videos/6f4dc065.mp4"><span class="frame"><img src="/game/videos/6f4dc065.webp" alt="第 4 段：白板上的一致性哈希" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">04</span></button>
-    <button class="tile" type="button" aria-pressed="false" aria-label="预览第 5 段，共 13 段，无声" data-film="/game/videos/8bebf4c3.mp4"><span class="frame"><img src="/game/videos/8bebf4c3.webp" alt="第 5 段：白板上的一致性哈希" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">05</span></button>
-    <button class="tile" type="button" aria-pressed="false" aria-label="预览第 6 段，共 13 段，无声" data-film="/game/videos/a158374b.mp4"><span class="frame"><img src="/game/videos/a158374b.webp" alt="第 6 段：白板上的一致性哈希" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">06</span></button>
-    <button class="tile" type="button" aria-pressed="false" aria-label="预览第 7 段，共 13 段，无声" data-film="/game/videos/a2811e22.mp4"><span class="frame"><img src="/game/videos/a2811e22.webp" alt="第 7 段：白板上的一致性哈希" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">07</span></button>
-    <button class="tile" type="button" aria-pressed="false" aria-label="预览第 8 段，共 13 段，无声" data-film="/game/videos/a39b7e3f.mp4"><span class="frame"><img src="/game/videos/a39b7e3f.webp" alt="第 8 段：白板上的一致性哈希" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">08</span></button>
-    <button class="tile" type="button" aria-pressed="false" aria-label="预览第 9 段，共 13 段，无声" data-film="/game/videos/a6d4bc03.mp4"><span class="frame"><img src="/game/videos/a6d4bc03.webp" alt="第 9 段：白板上的一致性哈希" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">09</span></button>
-    <button class="tile" type="button" aria-pressed="false" aria-label="预览第 10 段，共 13 段，无声" data-film="/game/videos/a9847911.mp4"><span class="frame"><img src="/game/videos/a9847911.webp" alt="第 10 段：白板上的一致性哈希" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">10</span></button>
-    <button class="tile" type="button" aria-pressed="false" aria-label="预览第 11 段，共 13 段，无声" data-film="/game/videos/b8e5c93b.mp4"><span class="frame"><img src="/game/videos/b8e5c93b.webp" alt="第 11 段：白板上的一致性哈希" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">11</span></button>
-    <button class="tile" type="button" aria-pressed="false" aria-label="预览第 12 段，共 13 段，无声" data-film="/game/videos/ed36738e.mp4"><span class="frame"><img src="/game/videos/ed36738e.webp" alt="第 12 段：白板上的一致性哈希" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">12</span></button>
-    <button class="tile" type="button" aria-pressed="false" aria-label="预览第 13 段，共 13 段，无声" data-film="/game/videos/ed9ba0aa.mp4"><span class="frame"><img src="/game/videos/ed9ba0aa.webp" alt="第 13 段：白板上的一致性哈希" width="1920" height="1080" loading="lazy" decoding="async"><video muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video></span><span class="fig" aria-hidden="true">13</span></button>
-      <div class="game">
-        <h3>哪个 AI 讲得最好？</h3>
-        <p>两两比较，给这十三段视频排名。最后才揭晓它们各出自哪个模型。大约 16 分钟，游戏为英文。</p>
-        <a class="go" href="/game">去玩排名游戏</a>
-      </div>
-    </div>
-  </section>
+  <h1 lang="en">drawcast</h1>
+  <svg class="tides" viewBox="-500 -500 1000 1000" role="img" aria-label="为什么一天有两次涨潮：月亮绕着地球转，两侧的海水鼓起。">
+    <clipPath id="earth"><circle r="118"/></clipPath>
+    <path class="ink path" pathLength="100" d="M-108.2 -427C-85.6 -440.4 -56 -438.5 -29.3 -440.2C-2.6 -441.9 25.7 -440.4 52.2 -437.2C78.7 -434 104.4 -428.8 129.8 -420.9C155.2 -413 181.1 -402.7 204.8 -389.8C228.5 -377 251.1 -360.9 272 -344C292.9 -327 312.6 -308.5 330 -288.1C347.5 -267.8 362.9 -245 376.5 -221.7C390.1 -198.5 402.7 -173.9 411.7 -148.5C420.7 -123.1 426.4 -96.3 430.5 -69.5C434.6 -42.8 436.8 -15.1 436.2 12C435.6 39 432.4 66.2 427 92.7C421.5 119.2 413.7 145.9 403.4 170.8C393 195.7 379.5 219.6 364.7 242C349.9 264.5 333 286.1 314.5 305.5C296.1 324.9 275.7 342.6 254 358.4C232.3 374.2 208.3 388.7 184.1 400.3C159.8 411.8 134.2 421 108.4 427.6C82.5 434.2 55.8 438 29.1 439.8C2.3 441.6 -25.3 441.6 -52 438.3C-78.6 435 -105.3 428.2 -130.8 419.9C-156.4 411.6 -181.7 401.2 -205.2 388.6C-228.8 375.9 -251.3 360.7 -272.1 344C-292.9 327.3 -312.4 308.9 -329.9 288.6C-347.5 268.3 -364.2 245.7 -377.6 222.2C-391.1 198.7 -401.7 173.3 -410.4 147.7C-419.2 122.2 -425.9 95.5 -430.2 68.9C-434.6 42.3 -437 14.7 -436.4 -12.1C-435.9 -38.9 -432.5 -65.6 -426.8 -92C-421.1 -118.5 -412.6 -145.8 -402.4 -170.8C-392.2 -195.8 -380.2 -219.7 -365.6 -242.2C-351 -264.8 -333.7 -286.9 -315 -306.2C-296.3 -325.5 -275.2 -342.6 -253.3 -358.1C-231.5 -373.6 -208.5 -387.4 -183.8 -399.1C-159.1 -410.7 -119.1 -424.4 -105 -427.9C-91 -431.3 -101.2 -426.8 -99.5 -419.7M168.1 -407.1C194 -403.6 215.6 -382.4 238 -367.5C260.5 -352.7 283.2 -336.6 302.6 -318C322 -299.5 338.8 -278 354.5 -256.1C370.1 -234.2 385.4 -210.8 396.6 -186.5C407.8 -162.3 415.2 -136.9 421.8 -110.5C428.4 -84.2 434.2 -55.5 436.4 -28.5C438.5 -1.5 437.7 25 434.6 51.5C431.4 78 425.4 104.5 417.5 130.4C409.5 156.3 399.4 182.8 386.7 206.9C374.1 231.1 358.7 254.3 341.8 275.4C324.8 296.5 305.5 316.1 285.3 333.6C265.1 351.1 243.6 367 220.7 380.5C197.8 394 172.9 405.3 147.9 414.6C122.8 423.9 96.8 431.8 70.2 436.2C43.5 440.7 14.7 442.3 -12 441.5C-38.7 440.6 -64.2 436.9 -90 431.2C-115.9 425.6 -142.5 418 -167.3 407.6C-192 397.2 -215.8 383.8 -238.4 368.7C-260.9 353.6 -283.2 335.6 -302.7 316.8C-322.2 298 -339.8 277.4 -355.3 255.7C-370.7 234 -384.2 210.8 -395.4 186.6C-406.6 162.4 -415.8 136.8 -422.4 110.4C-429 84 -433 55.3 -434.8 28.4C-436.6 1.5 -436.1 -24.1 -433.1 -50.9C-430 -77.6 -424.3 -106.4 -416.3 -132.2C-408.4 -158 -397.8 -181.9 -385.2 -205.5C-372.6 -229.1 -357.5 -252.3 -340.8 -273.6C-324.1 -294.9 -305.2 -315.7 -285 -333.4C-264.9 -351.2 -242.8 -366.6 -219.9 -380C-197 -393.5 -172.6 -404.7 -147.4 -414C-122.3 -423.3 -95.7 -431.3 -69.1 -435.9C-42.6 -440.5 -14.9 -442.4 11.8 -441.6C38.5 -440.9 65.1 -437.1 91.1 -431.2C117.1 -425.4 155.7 -412.1 167.9 -406.6C180.2 -401.2 167.2 -405.1 164.5 -398.5"/>
+    <g class="turn">
+      <ellipse class="sea" rx="232" ry="140"/><path class="ink" pathLength="1" d="M-99.3 -126.6C-83.4 -134 -61.6 -136.6 -41.7 -139.1C-21.8 -141.6 -0.5 -143 20.2 -141.6C41 -140.3 63.2 -136 82.8 -131.1C102.4 -126.3 121.1 -120.2 137.7 -112.6C154.3 -105 169.7 -95.3 182.3 -85.5C194.8 -75.7 205.4 -65.6 213 -53.8C220.6 -42 225.5 -27.6 227.9 -14.7C230.3 -1.9 230.5 10.8 227.2 23.3C224 35.7 217.2 48.4 208.4 60C199.5 71.6 187.7 83.1 174.2 93C160.7 102.8 144.5 112.1 127.3 118.9C110.1 125.6 90.5 129.8 71 133.5C51.6 137.1 31.4 140.2 10.8 140.7C-9.8 141.3 -32.3 139.6 -52.6 137C-72.9 134.3 -93.4 131 -111.2 125C-129 119 -145.1 110 -159.6 101C-174 92.1 -187.6 82.1 -198.1 71.3C-208.5 60.4 -217.1 48.1 -222.1 35.9C-227 23.6 -228.3 10.5 -227.8 -2.2C-227.3 -15 -225 -28.2 -219.2 -40.4C-213.5 -52.5 -204.5 -64.3 -193.2 -75.2C-181.9 -86.1 -172.2 -95.8 -151.3 -105.8C-130.3 -115.9 -87.3 -130.2 -67.4 -135.6C-47.5 -140.9 -32.8 -140.3 -31.9 -138.1M63.1 -136.5C83.3 -135.6 101.9 -126.8 119.4 -120.1C137 -113.5 154.5 -105.9 168.3 -96.8C182 -87.6 192.4 -76.8 201.9 -65.2C211.3 -53.6 220.7 -39.4 225 -27.1C229.3 -14.8 228.9 -3.8 227.7 8.4C226.5 20.5 224.7 34 217.8 45.8C210.8 57.7 197.9 68.8 186 79.6C174 90.5 161.8 102.2 146.2 110.9C130.5 119.6 111.5 126.6 92.2 131.7C72.9 136.9 51.2 140.4 30.3 141.8C9.5 143.3 -12.9 142.2 -32.9 140.5C-52.8 138.8 -70.6 136.4 -89.4 131.6C-108.2 126.8 -129.6 119.8 -145.9 111.5C-162.3 103.2 -175.6 92.2 -187.4 81.7C-199.3 71.1 -209.7 59.9 -216.9 48.1C-224 36.2 -228.9 23.6 -230.2 10.6C-231.5 -2.4 -229.6 -17.7 -224.8 -30C-220.1 -42.4 -211.5 -52.2 -201.7 -63.5C-191.9 -74.8 -179.4 -88.5 -166 -97.8C-152.5 -107.1 -138.4 -112.9 -120.8 -119.5C-103.2 -126 -80.1 -133.5 -60.3 -137.1C-40.5 -140.8 -22.6 -141.4 -2 -141.4C18.6 -141.3 52.8 -138 63.1 -136.8C73.5 -135.5 61.1 -135.9 60.2 -133.7"/>
+      <g transform="translate(-310 0)"><g class="upright"><path class="word" transform="translate(-32 12)" d="M22.5 2.6Q21.4 2.6 21.4 1.3V-11L20 -11Q18.7 -11.1 18.7 -12.5L19 -13.2Q19.8 -13.5 20.7 -13.5Q21.1 -13.5 21.4 -13.5L21.5 -23.1Q21.6 -24.3 23 -24.3L23.7 -23.9L24 -23.3L23.9 -18.8L26.9 -22.8Q27.4 -23.1 28.1 -23.1L28.7 -22.8Q29.1 -22.4 29.1 -21.9Q29.1 -21.1 23.9 -14.8V-13.5L29.3 -13.3L30 -13Q30.2 -12.6 30.2 -11.8L30 -11.2Q29.5 -10.9 29 -10.8H27.3Q28 -7.1 28.9 -4.5Q29.8 -2 30.7 0.7L30.4 1.4Q30 1.7 29.2 1.7L28.6 1.4Q27.4 -1.2 26.5 -3.8Q25.6 -6.4 24.9 -10.9L23.9 -11V-2.3Q24.4 -2.6 25.1 -2.6L25.7 -2.3Q26 -1.9 26 -1.2Q25.4 -0.4 24.8 0.4Q24.1 1.2 23.6 1.8Q23.1 2.4 22.5 2.6ZM16.1 2.8Q14.4 2.8 12.5 1.2Q12.2 0.9 12.2 0.1L12.5 -0.5Q12.9 -0.8 13.7 -0.8L15 -0.1Q15.3 -2.1 15.4 -4.5Q15.6 -7 15.8 -9Q14.5 -9 13.1 -9Q11.8 -9 11.1 -9Q10.5 -9.1 10.3 -9.8Q10.2 -10.1 10.2 -11Q10.2 -11.8 10.3 -13.9Q10.5 -16 10.8 -16.9Q11 -17.6 12 -17.6Q12.5 -17.5 16 -17.5L16.1 -21.8L11.4 -21.8L10.7 -22.1Q10.3 -22.5 10.3 -23.3L10.7 -23.9Q11 -24.2 11.5 -24.3L15.5 -24.3Q17.8 -24.3 18.3 -24.2Q18.8 -24.1 18.8 -23.2Q18.8 -22.7 18.6 -22Q18.6 -16.5 18.5 -15.7Q18.4 -14.9 17.6 -14.9L13 -15L12.7 -11.6L17.5 -11.4Q18.5 -11.3 18.5 -10.4Q18.5 -10 18.4 -9.7Q18 -6.9 17.7 -2.8Q17.3 1.3 17 2.2Q16.8 2.8 16.1 2.8ZM3.1 1.3Q1.9 1.2 1.9 0V-0.2L2.6 -1.2Q5.1 -3.2 7.3 -3.9L7.9 -3.6Q8.2 -3.2 8.2 -2.4L7.8 -1.8L4 0.9Q3.6 1.2 3.1 1.3ZM7.4 -14.5Q6.1 -15 4.7 -15.1Q3.3 -15.2 2 -15.5Q1.7 -16 1.7 -16.7L2 -17.3Q2.4 -17.7 2.9 -17.7Q6 -17.7 8.4 -16.6Q8.7 -16.2 8.7 -15.5L8.4 -14.8Q7.9 -14.5 7.4 -14.5ZM7.6 -21.2H7.5Q6.1 -21.6 4.7 -21.8Q3.3 -22 2 -22.5Q1.7 -22.9 1.7 -23.6L2 -24.3Q2.5 -24.6 3.1 -24.6L3.4 -24.6Q4.7 -24.3 6.1 -24.1Q7.5 -23.9 8.7 -23.4Q9 -23 9 -22.2L8.7 -21.6Q8.3 -21.2 7.6 -21.2ZM46.6 2.6Q46.1 2.6 45.7 2.2Q45.3 1.6 45.3 0.8L45.5 -4.2Q44.8 -4.2 43.1 -4.2Q42 -4.2 41.2 -4.6Q40.8 -5 40.8 -5.7L41.2 -6.3Q42 -6.7 42.9 -6.7Q43.3 -6.7 43.6 -6.7L45.5 -6.6L45.6 -8.4Q44.2 -8.4 43.4 -8.4Q42.8 -8.4 42.5 -8.4Q42.1 -8.5 41.9 -9.2Q41.8 -9.9 41.7 -12.2Q41.5 -14.5 41.4 -16.1L41.4 -16.6Q41.4 -17.6 42 -17.8Q42.7 -18 45.6 -18L45.5 -19.7L42.3 -19.6Q41.2 -19.8 41.2 -21.1L41.5 -21.8Q42.3 -22.1 43.4 -22.1Q44.5 -22.1 45.5 -22.2L45.5 -24Q45.6 -25.2 47 -25.2L47.6 -24.9Q48 -23.9 48 -22.8L48 -22.2L51 -22.3L51.6 -22Q51.9 -21.6 51.9 -20.9L51.6 -20.3Q50.8 -19.8 49.9 -19.8H48L48 -18L49.6 -18L50.4 -18Q51.3 -18 51.3 -10Q51.3 -9.8 51.2 -9.2Q51.2 -8.5 50.3 -8.4Q49.7 -8.4 49 -8.4L48 -8.4L48 -6.5L51.3 -6.7L51.9 -6.3Q52.2 -5.9 52.2 -5.2L51.9 -4.5Q51 -4.1 50 -4.1H48L47.8 1.6L47.5 2.2Q47.1 2.6 46.6 2.6ZM34.6 2.5H34.4L33.8 2.2Q33.4 1.8 33.4 1L33.8 0.4Q34.8 -0.4 35.7 -1.5Q36.7 -2.6 38 -2.8L38.6 -2.5Q38.9 -2.1 38.9 -1.6Q38.9 -1 38.3 -0.5L35.7 2.1Q35.2 2.5 34.6 2.5ZM62 2.5Q61.8 2.5 61.5 2.4Q60.3 2 59.3 1Q58 -0.1 57.8 -1.6L58 -2.2Q58.4 -2.6 59.2 -2.6L60.3 -1.8L60.2 -9.1H56Q55.8 -6.3 55.4 -3.7Q55.1 -1.2 54.3 1.2Q53.9 1.5 53.2 1.5L52.5 1.2Q52.2 0.7 52.2 0.1Q52.7 -2 53 -4.2Q53.4 -6.7 53.4 -11.8Q53.4 -17.2 53.1 -21.4Q53.1 -22.2 53.5 -22.4Q53.9 -22.5 61.4 -22.6Q62.4 -22.5 62.5 -21.6Q62.6 -20.6 62.8 1.4Q62.7 2.5 62 2.5ZM44.2 -10.8 48.8 -10.9 48.8 -12.3 44.1 -12.2ZM55.9 -11.4 60.3 -11.5V-14.1L55.9 -14ZM38 -14.1Q37.1 -14.4 36.1 -14.6Q35.1 -14.8 34.2 -15.2Q33.9 -15.6 33.9 -16.4L34.2 -17Q34.6 -17.3 35.2 -17.3L35.5 -17.3Q38 -16.8 39.1 -16.3Q39.4 -15.9 39.4 -15.4Q39.4 -15.2 39.1 -14.5Q38.6 -14.2 38 -14.1ZM43.9 -14.5 48.5 -14.7 48.6 -15.5 43.9 -15.5ZM55.8 -16.5 60.1 -16.5 60.1 -20.1 55.6 -20.1ZM38.8 -20.6Q37.6 -20.9 36.5 -21.5Q35.4 -22 34.3 -22.4Q34 -22.8 34 -23.4Q34 -23.5 34.3 -24.2Q34.8 -24.5 35.4 -24.5Q35.7 -24.5 39.7 -22.8Q40.1 -22.4 40.1 -21.6L39.7 -21Q39.3 -20.7 38.8 -20.6Z"/></g></g>
+      <g transform="translate(313 0)"><g class="upright"><path class="word" transform="translate(-32 12)" d="M22.5 2.6Q21.4 2.6 21.4 1.3V-11L20 -11Q18.7 -11.1 18.7 -12.5L19 -13.2Q19.8 -13.5 20.7 -13.5Q21.1 -13.5 21.4 -13.5L21.5 -23.1Q21.6 -24.3 23 -24.3L23.7 -23.9L24 -23.3L23.9 -18.8L26.9 -22.8Q27.4 -23.1 28.1 -23.1L28.7 -22.8Q29.1 -22.4 29.1 -21.9Q29.1 -21.1 23.9 -14.8V-13.5L29.3 -13.3L30 -13Q30.2 -12.6 30.2 -11.8L30 -11.2Q29.5 -10.9 29 -10.8H27.3Q28 -7.1 28.9 -4.5Q29.8 -2 30.7 0.7L30.4 1.4Q30 1.7 29.2 1.7L28.6 1.4Q27.4 -1.2 26.5 -3.8Q25.6 -6.4 24.9 -10.9L23.9 -11V-2.3Q24.4 -2.6 25.1 -2.6L25.7 -2.3Q26 -1.9 26 -1.2Q25.4 -0.4 24.8 0.4Q24.1 1.2 23.6 1.8Q23.1 2.4 22.5 2.6ZM16.1 2.8Q14.4 2.8 12.5 1.2Q12.2 0.9 12.2 0.1L12.5 -0.5Q12.9 -0.8 13.7 -0.8L15 -0.1Q15.3 -2.1 15.4 -4.5Q15.6 -7 15.8 -9Q14.5 -9 13.1 -9Q11.8 -9 11.1 -9Q10.5 -9.1 10.3 -9.8Q10.2 -10.1 10.2 -11Q10.2 -11.8 10.3 -13.9Q10.5 -16 10.8 -16.9Q11 -17.6 12 -17.6Q12.5 -17.5 16 -17.5L16.1 -21.8L11.4 -21.8L10.7 -22.1Q10.3 -22.5 10.3 -23.3L10.7 -23.9Q11 -24.2 11.5 -24.3L15.5 -24.3Q17.8 -24.3 18.3 -24.2Q18.8 -24.1 18.8 -23.2Q18.8 -22.7 18.6 -22Q18.6 -16.5 18.5 -15.7Q18.4 -14.9 17.6 -14.9L13 -15L12.7 -11.6L17.5 -11.4Q18.5 -11.3 18.5 -10.4Q18.5 -10 18.4 -9.7Q18 -6.9 17.7 -2.8Q17.3 1.3 17 2.2Q16.8 2.8 16.1 2.8ZM3.1 1.3Q1.9 1.2 1.9 0V-0.2L2.6 -1.2Q5.1 -3.2 7.3 -3.9L7.9 -3.6Q8.2 -3.2 8.2 -2.4L7.8 -1.8L4 0.9Q3.6 1.2 3.1 1.3ZM7.4 -14.5Q6.1 -15 4.7 -15.1Q3.3 -15.2 2 -15.5Q1.7 -16 1.7 -16.7L2 -17.3Q2.4 -17.7 2.9 -17.7Q6 -17.7 8.4 -16.6Q8.7 -16.2 8.7 -15.5L8.4 -14.8Q7.9 -14.5 7.4 -14.5ZM7.6 -21.2H7.5Q6.1 -21.6 4.7 -21.8Q3.3 -22 2 -22.5Q1.7 -22.9 1.7 -23.6L2 -24.3Q2.5 -24.6 3.1 -24.6L3.4 -24.6Q4.7 -24.3 6.1 -24.1Q7.5 -23.9 8.7 -23.4Q9 -23 9 -22.2L8.7 -21.6Q8.3 -21.2 7.6 -21.2ZM46.6 2.6Q46.1 2.6 45.7 2.2Q45.3 1.6 45.3 0.8L45.5 -4.2Q44.8 -4.2 43.1 -4.2Q42 -4.2 41.2 -4.6Q40.8 -5 40.8 -5.7L41.2 -6.3Q42 -6.7 42.9 -6.7Q43.3 -6.7 43.6 -6.7L45.5 -6.6L45.6 -8.4Q44.2 -8.4 43.4 -8.4Q42.8 -8.4 42.5 -8.4Q42.1 -8.5 41.9 -9.2Q41.8 -9.9 41.7 -12.2Q41.5 -14.5 41.4 -16.1L41.4 -16.6Q41.4 -17.6 42 -17.8Q42.7 -18 45.6 -18L45.5 -19.7L42.3 -19.6Q41.2 -19.8 41.2 -21.1L41.5 -21.8Q42.3 -22.1 43.4 -22.1Q44.5 -22.1 45.5 -22.2L45.5 -24Q45.6 -25.2 47 -25.2L47.6 -24.9Q48 -23.9 48 -22.8L48 -22.2L51 -22.3L51.6 -22Q51.9 -21.6 51.9 -20.9L51.6 -20.3Q50.8 -19.8 49.9 -19.8H48L48 -18L49.6 -18L50.4 -18Q51.3 -18 51.3 -10Q51.3 -9.8 51.2 -9.2Q51.2 -8.5 50.3 -8.4Q49.7 -8.4 49 -8.4L48 -8.4L48 -6.5L51.3 -6.7L51.9 -6.3Q52.2 -5.9 52.2 -5.2L51.9 -4.5Q51 -4.1 50 -4.1H48L47.8 1.6L47.5 2.2Q47.1 2.6 46.6 2.6ZM34.6 2.5H34.4L33.8 2.2Q33.4 1.8 33.4 1L33.8 0.4Q34.8 -0.4 35.7 -1.5Q36.7 -2.6 38 -2.8L38.6 -2.5Q38.9 -2.1 38.9 -1.6Q38.9 -1 38.3 -0.5L35.7 2.1Q35.2 2.5 34.6 2.5ZM62 2.5Q61.8 2.5 61.5 2.4Q60.3 2 59.3 1Q58 -0.1 57.8 -1.6L58 -2.2Q58.4 -2.6 59.2 -2.6L60.3 -1.8L60.2 -9.1H56Q55.8 -6.3 55.4 -3.7Q55.1 -1.2 54.3 1.2Q53.9 1.5 53.2 1.5L52.5 1.2Q52.2 0.7 52.2 0.1Q52.7 -2 53 -4.2Q53.4 -6.7 53.4 -11.8Q53.4 -17.2 53.1 -21.4Q53.1 -22.2 53.5 -22.4Q53.9 -22.5 61.4 -22.6Q62.4 -22.5 62.5 -21.6Q62.6 -20.6 62.8 1.4Q62.7 2.5 62 2.5ZM44.2 -10.8 48.8 -10.9 48.8 -12.3 44.1 -12.2ZM55.9 -11.4 60.3 -11.5V-14.1L55.9 -14ZM38 -14.1Q37.1 -14.4 36.1 -14.6Q35.1 -14.8 34.2 -15.2Q33.9 -15.6 33.9 -16.4L34.2 -17Q34.6 -17.3 35.2 -17.3L35.5 -17.3Q38 -16.8 39.1 -16.3Q39.4 -15.9 39.4 -15.4Q39.4 -15.2 39.1 -14.5Q38.6 -14.2 38 -14.1ZM43.9 -14.5 48.5 -14.7 48.6 -15.5 43.9 -15.5ZM55.8 -16.5 60.1 -16.5 60.1 -20.1 55.6 -20.1ZM38.8 -20.6Q37.6 -20.9 36.5 -21.5Q35.4 -22 34.3 -22.4Q34 -22.8 34 -23.4Q34 -23.5 34.3 -24.2Q34.8 -24.5 35.4 -24.5Q35.7 -24.5 39.7 -22.8Q40.1 -22.4 40.1 -21.6L39.7 -21Q39.3 -20.7 38.8 -20.6Z"/></g></g>
+      <g transform="translate(440 0)"><circle class="moon" r="46"/><path class="ink" pathLength="1" d="M10.8 -45.1C18.7 -44 26.9 -37.2 32.5 -31C38.2 -24.9 43 -16.4 44.6 -8.3C46.3 -0.3 45.7 9.8 42.6 17.4C39.5 25 32.7 32.5 26.1 37.3C19.5 42.1 11 46 2.8 46.3C-5.4 46.6 -15.9 43.2 -23.1 39.1C-30.3 34.9 -36.7 28.7 -40.4 21.4C-44.2 14.1 -46.4 3.6 -45.7 -4.7C-45 -13 -41.5 -21.8 -36.3 -28.3C-31.1 -34.9 -23.1 -41.7 -14.6 -44.2C-6.1 -46.8 9.5 -44.2 14.8 -43.7C20.1 -43.3 17.5 -42.1 17.3 -41.4M-24.1 -40.2C-17.5 -44.7 -5.8 -46 2.6 -45.6C11.1 -45.3 19.9 -42.4 26.4 -37.8C32.9 -33.3 38.5 -26.2 41.9 -18.3C45.2 -10.4 47.9 1.2 46.2 9.7C44.6 18.1 38.1 26.8 32.1 32.6C26 38.4 17.8 42.3 10 44.3C2.2 46.2 -7.2 47.1 -14.6 44.4C-21.9 41.7 -29.2 34.6 -34.1 28.1C-39 21.6 -42.7 13.8 -43.9 5.4C-45.2 -3 -45.1 -14.5 -41.6 -22.2C-38.2 -29.9 -26.7 -38.1 -23.5 -40.9C-20.3 -43.7 -23.1 -39.9 -22.4 -39M-16.5 -22.2C-14.4 -22.6 -10.6 -21.3 -8.6 -20.3C-6.7 -19.3 -5.6 -18 -5 -16.1C-4.4 -14.1 -4.5 -10.8 -5.1 -8.7C-5.7 -6.7 -6.6 -5.1 -8.3 -3.9C-10 -2.8 -13.1 -1.8 -15.2 -2C-17.3 -2.2 -19.5 -3.6 -21 -5.3C-22.4 -7 -23.7 -10.1 -23.7 -12.1C-23.8 -14.2 -22.7 -16.1 -21.3 -17.8C-19.9 -19.5 -16.3 -21.6 -15.3 -22.3C-14.3 -23 -15.4 -22 -15.3 -21.8M-12.7 -21.7C-10.7 -21.7 -8 -21.1 -6.5 -19.9C-4.9 -18.6 -3.5 -16.2 -3.4 -14C-3.3 -11.8 -4.4 -8.4 -5.8 -6.7C-7.1 -4.9 -9.6 -4.3 -11.7 -3.5C-13.8 -2.7 -16.6 -1.2 -18.2 -1.9C-19.9 -2.6 -20.8 -5.6 -21.7 -7.7C-22.7 -9.8 -24.3 -12.4 -24.1 -14.5C-23.8 -16.6 -22.3 -19.3 -20.5 -20.4C-18.6 -21.5 -13.8 -21 -12.8 -21.2C-11.7 -21.4 -14.1 -21.6 -14.3 -21.5M17.2 2.3C18.6 2.6 19.7 4.2 20.6 5.3C21.4 6.4 22.4 7.7 22.4 9.1C22.3 10.5 21.4 12.6 20.2 13.8C19 15 16.7 16.2 15.1 16.3C13.5 16.4 11.8 15.5 10.7 14.6C9.7 13.7 9.3 12.4 8.9 11.1C8.4 9.7 7.6 7.6 8.1 6.3C8.6 5 10.2 3.8 11.6 3.2C13.1 2.5 15.8 2.5 16.8 2.4C17.8 2.3 17.4 2.5 17.5 2.7M15.7 2.3C17.1 2.5 18.6 3.9 19.7 5C20.9 6.1 22.8 7.8 22.8 9.1C22.8 10.4 20.6 11.7 19.6 12.8C18.5 13.9 17.8 15.5 16.5 15.7C15.2 16 13 15.1 11.8 14.3C10.6 13.4 9.8 12.1 9.3 10.7C8.8 9.3 8.2 7.1 8.6 5.8C9 4.6 10.4 3.8 11.7 3.2C13 2.6 15.6 2.7 16.2 2.4C16.9 2.1 15.8 1.3 15.6 1.4M-7.8 15.1C-6.8 15.2 -5.2 15.6 -4.3 16.3C-3.4 17.1 -2.6 18.4 -2.6 19.5C-2.5 20.6 -3.3 22.1 -4 22.9C-4.6 23.8 -5.4 24.5 -6.5 24.8C-7.6 25.1 -9.4 25.3 -10.4 24.9C-11.4 24.6 -12.1 23.5 -12.4 22.5C-12.7 21.5 -12.7 20.1 -12.4 19C-12.2 17.9 -11.9 16.6 -10.9 15.9C-10 15.3 -7.6 15.3 -7 15.1C-6.3 14.9 -6.7 14.8 -6.8 14.9M-7.1 15.5C-6 15.7 -4.7 16.3 -4.1 17C-3.4 17.7 -2.9 18.6 -2.9 19.6C-3 20.6 -3.7 22.2 -4.3 23C-5 23.7 -6 23.9 -6.9 24.2C-7.8 24.5 -8.9 25.1 -9.7 24.9C-10.5 24.6 -11.1 23.7 -11.8 22.8C-12.4 21.8 -13.6 20.4 -13.6 19.3C-13.5 18.2 -12.7 17 -11.6 16.3C-10.5 15.6 -7.8 15.3 -7.2 15.2C-6.5 15.1 -7.4 15.8 -7.5 15.7"/></g>
+    </g>
+    <circle class="land" r="118"/>
+    <g class="day">
+      <path class="ink thin" pathLength="1" clip-path="url(#earth)" d="M-130.2 -39.2C-122.2 -41.1 -95.9 -53.1 -83 -51.6C-70.1 -50.1 -55.5 -39 -52.7 -30.1C-50 -21.3 -68.9 -8 -66.5 1.4C-64.1 10.7 -39 15.6 -38.2 25.8C-37.5 36.1 -46.7 57.1 -61.9 62.8C-77.1 68.5 -118.4 60.5 -129.6 60.1M-131.6 -39.8C-123.5 -41.9 -96.8 -55.1 -83.3 -53.3C-69.8 -51.5 -53.3 -38.2 -50.5 -29C-47.7 -19.8 -68.9 -7.2 -66.5 2C-64.2 11.2 -37.4 16.1 -36.4 26.1C-35.4 36.1 -45.2 56.8 -60.6 62.3C-76 67.7 -117.3 59.3 -128.8 58.9M10.2 -130.5C12.4 -122.8 13.8 -93.6 21.9 -84C29.9 -74.3 50.5 -81.2 58.5 -72.7C66.5 -64.3 62.9 -41.2 69.8 -33.3C76.7 -25.5 88.6 -22.9 100.2 -25.7C111.8 -28.6 133.1 -46.5 139.6 -50.4M9.1 -131.6C11.2 -123.8 12.8 -92.5 21 -82.6C29.2 -72.6 50 -79.8 58.1 -71.9C66.3 -64 63.1 -43 69.9 -35.3C76.7 -27.5 87.2 -22.5 99 -25.2C110.8 -27.9 134 -47.4 140.7 -51.6M30.7 24.5C35.3 23.3 50.4 15.3 56.9 17.7C63.4 20.1 70.1 31.8 69.6 38.8C69.2 45.8 60.6 57.5 54.1 59.8C47.6 62.1 36.1 56.6 30.6 52.8C25.1 48.9 21.3 41.4 21.1 36.5C21 31.5 28.2 25.2 29.8 23.1M29.7 23.8C34.4 22.8 50 16.7 56.5 18.9C63.1 21.1 69.1 30.2 68.8 37.2C68.4 44.1 60.9 58 54.3 60.7C47.8 63.4 35 57.6 29.6 53.5C24.2 49.3 21.8 40.6 21.9 35.8C22 31 28.9 26.8 30.3 24.6"/>
+      <path class="ink" pathLength="1" d="M2.6 -191.1C4.9 -190.6 7.6 -188.2 8.9 -186.1C10.2 -184 10.9 -180.6 10.6 -178.3C10.4 -175.9 8.8 -173.6 7.2 -172.1C5.6 -170.6 3.2 -169.5 0.9 -169.2C-1.5 -169 -5 -169.3 -6.9 -170.7C-8.9 -172.1 -10.3 -175 -10.9 -177.4C-11.4 -179.7 -11.3 -182.4 -10.2 -184.6C-9.2 -186.8 -6.9 -189.7 -4.6 -190.6C-2.4 -191.5 2 -189.9 3.3 -189.9C4.5 -190 3.1 -190.9 3.1 -190.7M-1.7 -191.2C0.3 -191.8 3.2 -191.2 5.2 -190C7.1 -188.8 9.3 -186.4 10 -183.9C10.7 -181.4 10.1 -177.5 9.4 -175.1C8.7 -172.6 7.6 -170.4 5.6 -169.4C3.6 -168.4 -0.2 -168.6 -2.5 -169.2C-4.7 -169.7 -6.7 -171.1 -8.1 -173C-9.4 -174.9 -10.1 -178.1 -10.3 -180.5C-10.5 -182.9 -10.5 -185.8 -9 -187.5C-7.4 -189.2 -2.2 -189.9 -0.9 -190.5C0.3 -191.1 -1.7 -191.2 -1.7 -191.1M1.1 -168.3C-0.1 -164.2 0.2 -159.3 0.5 -143.2M0.2 -169.4C-0.8 -162.1 -0.3 -153.1 0.3 -142.7M-10.8 -118.2C-7.8 -124.2 -5.5 -128.5 1.4 -141.2M-10.5 -117.4C-7.3 -124.7 -3.7 -132.6 0.7 -141.3M-1 -143.4C4.5 -132.4 7.7 -122.4 12.5 -118.6M-0.1 -142.3C2.9 -136.2 5.5 -129 10.5 -118.3M-15.7 -149C-12.8 -149.4 -9.9 -153.8 -0.8 -161.5M-14.2 -148C-10.1 -151.7 -5.2 -157 -0.6 -160.5M-1.4 -162.2C5.5 -166.4 11 -172.8 16 -173.6M-0.7 -161.1C4.3 -165.5 9.8 -169.6 15.7 -173.2"/>
+    </g>
+    <path class="ink" pathLength="1" d="M7.9 -118.7C20.4 -119.7 34.7 -113.9 46.7 -108.5C58.8 -103.2 70.7 -96 80.2 -86.6C89.7 -77.1 97.8 -64.1 103.7 -52C109.6 -39.8 114.1 -27 115.5 -13.7C117 -0.3 115.6 14.9 112.3 28.1C109.1 41.4 103.3 54.5 96 65.9C88.7 77.3 79.2 88.4 68.7 96.6C58.2 104.7 45.6 111.3 32.9 114.9C20.2 118.5 5.8 118.9 -7.6 118.1C-21 117.2 -35.6 114.9 -47.6 109.6C-59.7 104.4 -70.5 95.9 -79.9 86.5C-89.3 77.2 -97.9 65.5 -104.1 53.4C-110.2 41.2 -115.1 27.1 -116.7 13.5C-118.3 -0.1 -116.9 -14.6 -113.8 -28.1C-110.6 -41.5 -105.3 -55.9 -97.8 -67.1C-90.4 -78.3 -80 -87.5 -69 -95.2C-58 -102.9 -45 -109.6 -31.9 -113.4C-18.9 -117.2 2.1 -117.7 9.3 -118C16.6 -118.2 11.6 -116.7 11.4 -114.9M51.3 -108.1C63.4 -104.2 74.4 -92.9 83.3 -82.8C92.2 -72.8 99.3 -60.6 104.9 -48C110.4 -35.3 115.4 -20.3 116.7 -7C118 6.2 116 18.9 112.5 31.6C109.1 44.3 103.7 57.9 95.8 69.2C87.9 80.6 76.5 92.2 65.1 99.7C53.7 107.1 39.9 110.7 27.3 113.9C14.7 117.1 2.6 120.2 -10.7 118.8C-24 117.5 -40.2 111.9 -52.4 105.6C-64.6 99.3 -74.7 90.6 -83.8 81.2C-92.8 71.7 -101 61.2 -106.6 49C-112.3 36.7 -116.8 21.2 -117.5 7.6C-118.2 -6 -114.7 -20 -110.8 -32.6C-106.8 -45.2 -101.1 -57 -93.7 -67.9C-86.2 -78.8 -77 -89.7 -66 -97.8C-55.1 -105.9 -40.8 -113.4 -28 -116.6C-15.2 -119.8 -2.3 -118.5 10.6 -116.9C23.5 -115.3 42.7 -108.8 49.5 -107C56.3 -105.2 51.9 -108 51.4 -106.4"/>  </svg>
+  <div class="ask">
+    <p class="line">别读了，<em>看它画。</em></p>
+    <p>Claude 和 ChatGPT 的动画白板。</p>
+    <p class="cta"><a class="connect" href="https://claude.ai/directory/connectors/drawcast">添加到 Claude</a> <button class="copy" type="button" data-done="已复制">复制 ChatGPT 用的网址</button></p>
+    <p class="said" id="said" role="status" data-copied="已复制。在 ChatGPT 里把它添加为自定义连接器。" data-manual="请复制这个网址，在 ChatGPT 里添加为自定义连接器："></p>
+  </div>
+  <footer>
+    <span>为什么一天有两次涨潮</span>
+    <nav aria-label="更多"><a href="https://github.com/drawcast-org/drawcast.me">GitHub</a><a href="/game">游戏</a><a href="/privacy">隐私</a><a href="/" lang="en" hreflang="en">English</a></nav>
+  </footer>
 </main>
-<footer class="end">
-  <div class="mast" aria-hidden="true"><p class="wordmark" lang="en">drawcast</p></div>
-  <div class="end-grid">
-    <p class="statement">下次遇到看起来太难的东西，就让它画出来。</p>
-    <div class="cta">
-      <a class="connect" href="https://claude.ai/directory/connectors/drawcast">连接到 Claude</a>
-      <button class="pill" type="button" data-copy data-done="已复制" aria-label="复制连接器地址">https://drawcast.me/mcp</button>
-    </div>
-  </div>
-  <div class="foot">
-    <span>MIT 许可，开源。</span>
-    <nav aria-label="更多"><a href="https://github.com/drawcast-org/drawcast.me">GitHub</a><a href="/game">游戏</a><a href="/privacy">隐私政策</a><a href="/llms.txt">给 AI 智能体：llms.txt</a></nav>
-  </div>
-</footer>
-<p class="said" id="said" role="status" data-copied="已复制，请在 ChatGPT 或其他应用中添加为自定义连接器" data-manual="请复制这个地址，在 ChatGPT 或其他应用中添加为自定义连接器："></p>
 </body>
 </html>
