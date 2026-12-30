@@ -4,7 +4,13 @@ import path from "node:path";
 import { test } from "node:test";
 import { createMcpHandler } from "../src/mcp/server.ts";
 
-test("the server names its icon, and the site has it", async () => {
+/** A PNG's width and height, from its header. */
+const size = (png) => {
+  assert.equal(png.toString("latin1", 1, 4), "PNG");
+  return [png.readUInt32BE(16), png.readUInt32BE(20)];
+};
+
+test("the server names its icons: one inline that Claude accepts, then one the site has", async () => {
   const handle = createMcpHandler({ playerBase: "https://drawcast.example/player/" });
   const response = await handle(new Request("https://drawcast.example/mcp", {
     method: "POST",
@@ -14,9 +20,23 @@ test("the server names its icon, and the site has it", async () => {
   const body = await response.text();
   const { result } = JSON.parse(body.startsWith("{") ? body : body.split("\n").find((line) => line.startsWith("data: ")).slice(6));
   assert.equal(result.serverInfo.websiteUrl, "https://drawcast.example/");
-  assert.deepEqual(result.serverInfo.icons, [{ src: "https://drawcast.example/logo.png", mimeType: "image/png", sizes: ["512x512"] }]);
+  const [inline, hosted, ...others] = result.serverInfo.icons;
+  assert.deepEqual(others, []);
+
+  // Claude drops, without an error, an inline icon of 10 KB or more, and all of a serverInfo over about 16,000 characters
+  const { src, ...described } = inline;
+  assert.deepEqual(described, { mimeType: "image/png", sizes: ["128x128"] });
+  const [prefix, data] = src.split(",");
+  assert.equal(prefix, "data:image/png;base64");
+  const icon = Buffer.from(data, "base64");
+  assert.equal(icon.toString("base64"), data, "the data is whole");
+  assert.deepEqual(size(icon), [128, 128], "the inline picture is as large as it says");
+  assert.ok(icon.length < 10_000, `the inline picture is ${icon.length} bytes`);
+  assert.ok(JSON.stringify(result.serverInfo).length < 16_000);
+
+  assert.deepEqual(hosted, { src: "https://drawcast.example/logo.png", mimeType: "image/png", sizes: ["512x512"] });
   const logo = await readFile(path.join(import.meta.dirname, "..", "site", "public", "logo.png"));
-  assert.deepEqual([logo.readUInt32BE(16), logo.readUInt32BE(20)], [512, 512], "the picture is as large as it says");
+  assert.deepEqual(size(logo), [512, 512], "the hosted picture is as large as it says");
 });
 
 test("Google and Bing get the home page, with its icons, whatever they say they accept", async () => {

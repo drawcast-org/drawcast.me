@@ -10,6 +10,7 @@ import { createMcpHandler as serveMcp, McpServer } from "@modelcontextprotocol/s
 import { z } from "zod";
 import { packageRoot } from "../paths.ts";
 import { MAX_LINK, packRequest } from "../player/share.ts";
+import { ICON } from "./icon.ts";
 import { preparePreview } from "./prepare.ts";
 import { audioLinkProblem, relayLink } from "./relay.ts";
 
@@ -351,8 +352,12 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     const s = new McpServer(
       {
         name: "drawcast", title: "Drawcast", version, websiteUrl: `${origin}/`,
-        // for clients that show a server's own icon, rather than ask Google for the site's favicon
-        icons: [{ src: `${origin}/logo.png`, mimeType: "image/png", sizes: ["512x512"] }],
+        // for clients that show a server's own icon, rather than ask Google for the site's favicon. Claude reads only
+        // the inline one, which has to come first
+        icons: [
+          { src: ICON, mimeType: "image/png", sizes: ["128x128"] },
+          { src: `${origin}/logo.png`, mimeType: "image/png", sizes: ["512x512"] },
+        ],
       },
       {
         instructions: INSTRUCTIONS,
