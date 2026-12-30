@@ -158,6 +158,26 @@ test("the chat player", async (t) => {
     }
   });
 
+  await t.test("it has the chat's theme, also when the chat changes it", async () => {
+    const { page } = await open({ soundAllowed: false });
+    try {
+      await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
+      const card = () => page.$eval(".dc-card", (el) => getComputedStyle(el).backgroundColor);
+      const byDevice = await card();
+      const tell = (theme) => page.evaluate((theme) => window.postMessage({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { theme } }, "*"), theme);
+      await tell("light");
+      await page.waitForSelector("#drawcast[data-theme=light]");
+      assert.equal(await card(), "rgb(255, 255, 255)");
+      await tell("dark");
+      await page.waitForSelector("#drawcast[data-theme=dark]");
+      assert.equal(await card(), byDevice);
+      assert.notEqual(byDevice, "rgb(255, 255, 255)");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "normal");
+    } finally {
+      await page.close();
+    }
+  });
+
   await t.test("a press on the picture pauses and plays", async () => {
     const { page } = await open();
     try {

@@ -154,6 +154,14 @@ function random(seed: string) {
 }
 
 const MAX_COPIES = 80;
+const MAX_GRID = 2 * MAX_COPIES;
+
+/** Even rows of at most MAX_GRID in all. A larger grid keeps its shape with fewer in it: it stands for "many" anyway. */
+function grid([cols, rows]: [number, number]): [number, number] {
+  const share = Math.min(1, Math.sqrt(MAX_GRID / (cols * rows)));
+  const across = Math.min(MAX_GRID, Math.max(1, Math.floor(cols * share)));
+  return [across, Math.max(1, Math.min(Math.floor(rows * share), Math.floor(MAX_GRID / across)))];
+}
 
 /** Where each copy's top left corner goes: even rows, or a loose grid that looks scattered. */
 function places(copies: number | [number, number], [x, y, w, h]: number[], width: number, height: number, seed: string): [number, number][] {
@@ -369,11 +377,12 @@ export function writeOut(input: unknown): unknown {
     if (el.on !== undefined) el.on = point(el.on);
     for (const key of ["points", "via"]) if (el[key] !== undefined) el[key] = points(el[key]);
 
-    const { copies, within, look, ...single } = el;
+    const { copies: asked, within, look, ...single } = el;
+    const copies = Array.isArray(asked) && asked.length === 2 && asked.every((n) => Number.isInteger(n) && n > 0) ? grid(asked as [number, number]) : asked;
     const known = shape ? "slice" : type;
     const count = isNumber(copies) ? Math.min(MAX_COPIES, Math.round(copies)) : Array.isArray(copies) && copies.length === 2 && copies.every(isNumber) ? copies[0] * copies[1] : 0;
     const area = Array.isArray(within) && within.length === 4 && within.every(isNumber) ? within as number[] : null;
-    if (area && Number.isInteger(count) && count >= 1 && count <= 2 * MAX_COPIES) {
+    if (area && Number.isInteger(count) && count >= 1 && count <= MAX_GRID) {
       const width = isNumber(el.width) ? el.width : isNumber(el.height) ? el.height : 30, height = isNumber(el.height) ? el.height : width;
       const members = places(Array.isArray(copies) ? copies as [number, number] : count, area, width, height, id).map(([x, y], i) => {
         const own = claim(`${id}.${i + 1}`, known);

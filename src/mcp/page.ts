@@ -5,11 +5,12 @@
  * The colours are the site's (site/public/design.md): horn for what is drawn in ink, gold for what plays. The board
  * stays white in a dark chat, and only the card around it turns dark. A script with scenes is dark all through.
  */
+const DARK = "--ink: oklch(95% .008 292); --quiet: oklch(74% .015 284); --card: oklch(23% .012 282); --edge: oklch(100% 0 0 / .11); --hover: oklch(100% 0 0 / .1); --rail: oklch(100% 0 0 / .2); --done: var(--gold); --knob: var(--gold); --main: var(--gold); --on-main: var(--horn); --bad: oklch(75% .14 25); --tip: oklch(34% .02 282);";
+
 const STYLE = `
   /* a scroll bar would take width, which makes the board lower, and the frame would settle at a height that needs one */
   html { scrollbar-width: none; }
   html, body { margin: 0; background: transparent; }
-  :root { color-scheme: light dark; }
   #drawcast {
     --ink: oklch(20% .028 282);
     --quiet: oklch(50% .02 282);
@@ -90,7 +91,7 @@ const STYLE = `
   .dc-seek::-moz-range-thumb { width: 14px; height: 14px; border: 3px solid var(--card); border-radius: 50%; background: var(--knob); box-shadow: 0 0 0 1px var(--edge); }
   .dc-seek:hover::-webkit-slider-thumb { scale: 1.12; }
   #drawcast .dc-seek:focus-visible { outline-offset: -2px; border-radius: 8px; }
-  .dc-tip { position: absolute; bottom: calc(100% + 2px); translate: -50% 0; z-index: 2; display: flex; gap: 8px; max-width: min(340px, 90%); padding: 6px 11px; border-radius: 9px; background: var(--horn); color: #fff; font-size: 12.5px; pointer-events: none; }
+  .dc-tip { position: absolute; bottom: calc(100% + 2px); translate: -50% 0; z-index: 2; display: flex; gap: 8px; max-width: min(340px, 90%); padding: 6px 11px; border-radius: 9px; background: var(--tip, var(--horn)); color: #fff; font-size: 12.5px; pointer-events: none; }
   .dc-tip b { font-weight: 600; font-variant-numeric: tabular-nums; }
   .dc-tip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .78; }
 
@@ -161,15 +162,14 @@ const STYLE = `
   }
 
   /* dark all through, like a cinema */
-  #drawcast .dc-card.dc-scenes { --ink: oklch(96% .008 292); --quiet: oklch(74% .015 284); --card: #0b0d14; --edge: oklch(100% 0 0 / .1); --hover: oklch(100% 0 0 / .1); --rail: oklch(100% 0 0 / .22); --knob: var(--gold); --main: var(--gold); --on-main: var(--horn); color: var(--ink); }
+  #drawcast .dc-card.dc-scenes { --ink: oklch(96% .008 292); --quiet: oklch(74% .015 284); --card: #0b0d14; --edge: oklch(100% 0 0 / .1); --hover: oklch(100% 0 0 / .1); --rail: oklch(100% 0 0 / .22); --knob: var(--gold); --main: var(--gold); --on-main: var(--horn); --tip: oklch(32% .02 282); color: var(--ink); }
   .dc-scenes .dc-board { background: #0b0d14; }
   .dc-scenes .dc-board-inset { display: none; }
   .dc-scenes .dc-caption { background: transparent; font-weight: 700; font-size: clamp(14px, 2.9cqw, 28px); }
-  .dc-scenes .dc-tip { background: oklch(32% .02 282); }
-  @media (prefers-color-scheme: dark) {
-    #drawcast { --ink: oklch(95% .008 292); --quiet: oklch(74% .015 284); --card: oklch(23% .012 282); --edge: oklch(100% 0 0 / .11); --hover: oklch(100% 0 0 / .1); --rail: oklch(100% 0 0 / .2); --done: var(--gold); --knob: var(--gold); --main: var(--gold); --on-main: var(--horn); --bad: oklch(75% .14 25); }
-    .dc-tip { background: oklch(34% .02 282); }
-  }
+  /* The chat says which theme it has (live.ts), and the device's is only for one that does not. The page must not name a
+     color-scheme: a frame whose scheme is not its chat's gets an opaque backdrop, which shows at the card's corners. */
+  @media (prefers-color-scheme: dark) { #drawcast:not([data-theme]) { ${DARK} } }
+  #drawcast[data-theme=dark] { ${DARK} }
 
   .dc-card:fullscreen { display: flex; flex-direction: column; justify-content: center; border: 0; border-radius: 0; }
   .dc-card:fullscreen > * { width: min(100%, calc((100vh - 230px) * var(--ratio, 1.7778))); margin-inline: auto; box-sizing: border-box; }

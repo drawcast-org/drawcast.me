@@ -275,7 +275,7 @@ to the chat cannot bring files along. An inline book with its cover and spine ca
 - `"person": "worried"` is somebody, with a `"pose"`. The same name (`label`, or `id` without its number) keeps the same
   looks in every scene, and `color` is the shirt.
 - `"copies": 20, "within": [x, y, width, height]` in place of `x` and `y` makes a crowd of the element, up to 80, spread
-  over the area; `"copies": [8, 3]` makes even rows. The id then means all of them, and `"people.3"` means the third.
+  over the area; `"copies": [8, 3]` makes even rows, up to 160 in all. The id then means all of them, and `"people.3"` means the third.
 - `"motion"`, on an element or in an `update`, goes on until the element leaves or gets `"none"`: `float`, `sway`, `spin`,
   `shake`, `beat`, `wander`, `blink`.
 
