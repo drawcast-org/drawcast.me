@@ -25,8 +25,9 @@ export function findPhrase(phrase: string[], haystack: string[], from = 0): numb
 }
 
 const SENTENCE_END = /([.!?。！？…।؟۔]+["'”’)）]*)(\s+|$)|([。！？…]+["”’）]*)|\n+/g;
-// A comma or colon inside a number is part of that number (1,000; 12:30).
-const CLAUSE_END = /(?:(?<!\d)[,:]|[,:](?!\d)|[;，；：、—])+\s*/g;
+// A comma or colon inside a number is part of that number (1,000; 12:30): the first half takes it, and only the group in
+// the second ends a clause. A lookbehind would be shorter, but keeps the whole player from loading in Safari before 16.4.
+const CLAUSE_END = /\d[,:](?=\d)|([,:;，；：、—]+\s*)/g;
 
 /** How long a piece of text takes to say, in rough syllables. */
 export function spokenLength(s: string): number {
@@ -44,11 +45,12 @@ export function tokenLength(tok: string): number {
   return Math.max(1, groups?.length ?? 1);
 }
 
-function splitKeeping(text: string, re: RegExp): string[] {
+function splitKeeping(text: string, re: RegExp, ends = (_: RegExpExecArray) => true): string[] {
   const out: string[] = [];
   let last = 0;
   re.lastIndex = 0;
   for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (!ends(m)) continue;
     const end = m.index + m[0].length;
     out.push(text.slice(last, end));
     last = end;
@@ -70,7 +72,7 @@ export function sentences(text: string, max = 55): string[] {
       continue;
     }
     let cur = "";
-    for (const clause of splitKeeping(sentence, CLAUSE_END)) {
+    for (const clause of splitKeeping(sentence, CLAUSE_END, (m) => m[1] !== undefined)) {
       const joined = cur ? joinText(cur, clause) : clause;
       if (cur && spokenLength(joined) > max) {
         out.push(cur);

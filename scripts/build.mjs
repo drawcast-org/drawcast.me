@@ -18,7 +18,8 @@ await build({
   bundle: true,
   splitting: true,
   format: "esm",
-  target: "chrome120",
+  // phones a few years old, and the browser inside an app, which can be older than the phone's own
+  target: ["chrome100", "firefox100", "safari15.4"],
   minify: true,
   define: { "process.env.NODE_ENV": '"production"', "process.env.IS_PREACT": '"false"' },
   loader: { ".woff2": "file" },

@@ -59,11 +59,17 @@ test("the chat player", async (t) => {
   const html = resource.result.contents[0].text.replace(/<script type="module"[^>]*><\/script>/, "");
 
   /** Loads the script in a page whose browser does or does not let it make sound before a click. */
-  async function open({ soundAllowed = true, mode = "ok", request = payload, width = 700 } = {}) {
+  async function open({ soundAllowed = true, mode = "ok", request = payload, width = 700, touch = false, late = {}, before, content = html } = {}) {
     const page = await browser.newPage();
-    await page.setViewport({ width, height: 740 });
-    await page.setContent(html);
+    await page.setViewport({ width, height: 740, hasTouch: touch, isMobile: touch });
+    await page.setContent(content);
     const voice = await answerSpeech(page, mode);
+    voice.late = late;
+    if (before) await page.evaluate(before);
+    await page.evaluate(() => {
+      window.heights = [];
+      addEventListener("message", ({ data: m }) => { if (m?.method === "ui/notifications/size-changed") window.heights.push(m.params.height); });
+    });
     // page.evaluate counts as a click, so the frame's activation is stood in for too, as a chat's fresh frame has it
     await page.evaluate((allowed) => {
       Object.defineProperty(AudioContext.prototype, "state", { configurable: true, get: () => (allowed ? "running" : "suspended") });
@@ -79,7 +85,7 @@ test("the chat player", async (t) => {
   }
   const settled = (page) => page.waitForSelector("#drawcast[data-voice]");
   const label = (page) => page.$eval(".dc-play", (el) => el.getAttribute("aria-label"));
-  const speaking = (page) => page.waitForFunction(() => window.track?.currentTime > 0.1 && !window.track.paused, { timeout: 10_000 });
+  const speaking = (page) => page.waitForFunction(() => window.track?.currentTime > 0.1 && !window.track.paused, { timeout: 10_000, polling: 50 });
 
   await t.test("where the browser allows sound, the video starts by itself with the voice, and has no mute", async () => {
     const { page, voice } = await open();
@@ -102,7 +108,7 @@ test("the chat player", async (t) => {
     const { page } = await open({ soundAllowed: false });
     try {
       await settled(page);
-      await page.waitForSelector(".dc-start:not([hidden]):not(.is-preparing)");
+      await page.waitForSelector(".dc-start:not([hidden])");
       await new Promise((resolve) => setTimeout(resolve, 400));
       assert.equal(await label(page), "Play", "it has not started muted");
       assert.ok(await page.evaluate(() => window.track.paused && window.covers > 0));
@@ -114,17 +120,270 @@ test("the chat player", async (t) => {
     }
   });
 
-  await t.test("the cover shows while the voice is made, and a press then starts the video once it is there", async () => {
+  await t.test("nothing shows, and the chat keeps no room for it, until the video can play", async () => {
     const { page, voice } = await open({ soundAllowed: false, mode: "wait" });
     try {
-      await page.waitForSelector(".dc-start.is-preparing:not([hidden])");
-      assert.ok(await page.evaluate(() => window.covers > 0), "the drawing is there before the voice");
-      const height = await page.$eval(".dc-card", (el) => el.offsetHeight);
-      await page.click(".dc-start");
-      assert.match(await page.$eval(".dc-start-label", (el) => el.textContent), /Starting/);
+      await page.waitForFunction(() => window.covers > 0);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(await page.$eval(".dc-card", (el) => el.checkVisibility()), false);
+      assert.deepEqual(await page.evaluate(() => [...new Set(window.heights)]), [1]);
       voice.mode = "ok";
+      await page.waitForSelector(".dc-start", { visible: true });
+      assert.match(await page.$eval(".dc-start", (el) => el.textContent), /^Play · 0:0\d$/, "it can be played as soon as it is seen");
+      assert.ok(await page.$eval(".dc-play", (el) => el.checkVisibility()));
+      const [height, told] = await page.evaluate(() => [document.querySelector(".dc-card").offsetHeight, window.heights.at(-1)]);
+      assert.ok(height > 300 && Math.abs(told - height) <= 1, `the chat was told ${told} for ${height}`);
+    } finally {
+      await page.close();
+    }
+  });
+
+  /** Three steps: the first is long enough to start on while the last is still being made. */
+  const long = { ...payload, script: { drawcast: 1, steps: [
+    { say: "One two three four five six seven eight nine ten eleven twelve." },
+    { say: "Alpha beta gamma delta." },
+    { say: "Omega is the last of them all." },
+  ] } };
+  const clockNow = (page) => page.$eval(".dc-time", (el) => el.textContent);
+  const state = (page) => page.$eval(".dc-card", (el) => el.dataset.state);
+  const seekBar = (page, value) => page.$eval(".dc-seek", (slider, value) => {
+    slider.value = value;
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  }, String(value));
+
+  await t.test("it starts before the last step is said, and takes that in without losing its place", async () => {
+    const { page, voice } = await open({ request: long, late: { Omega: "wait" } });
+    try {
       await speaking(page);
-      assert.equal(await page.$eval(".dc-card", (el) => el.offsetHeight), height, "the chat does not jump");
+      const partial = await page.evaluate(() => window.track.duration);
+      // 12 and 4 words of 0.3 s, and the pauses
+      assert.ok(partial > 4.8 && partial < 6, `it has the sound of two steps, ${partial} s`);
+      voice.late = {};
+      await page.waitForFunction((partial) => window.track.duration > partial + 1 && window.track.currentTime > 4.3 && !window.track.paused, { timeout: 15_000 }, partial);
+      assert.equal(await state(page), "playing");
+      const [seconds, length] = (await clockNow(page)).split(" / ").map((c) => Number(c.split(":")[1]));
+      assert.ok(seconds >= 4 && seconds < 7 && length >= 7, `it is at ${seconds} s of ${length}`);
+      await page.waitForFunction(() => document.querySelector(".dc-caption").textContent.startsWith("Omega"), { timeout: 15_000 });
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("where it comes to a step that is not said yet it waits, and goes on by itself", async () => {
+    const { page, voice } = await open({ request: long, late: { Omega: "wait" } });
+    try {
+      await speaking(page);
+      await seekBar(page, 990);
+      await page.waitForSelector(".dc-card[data-state=waiting]");
+      assert.ok(await page.evaluate(() => window.track.paused), "nothing is heard meanwhile");
+      assert.equal(await label(page), "Pause");
+      voice.late = {};
+      await page.waitForSelector(".dc-card[data-state=playing], .dc-card[data-state=over]");
+      await page.waitForSelector(".dc-card[data-state=over]", { timeout: 10_000 });
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("when the rest of the voice fails, the video goes on with captions and says so", async () => {
+    const { page, voice } = await open({ request: long, late: { Omega: "wait" } });
+    try {
+      await speaking(page);
+      voice.late = { Omega: "refuse" };
+      await page.waitForFunction(() => /rest of the voice/.test(document.querySelector(".dc-note").textContent));
+      await seekBar(page, 700);
+      await page.waitForFunction(() => document.querySelector(".dc-caption").textContent.startsWith("Omega"), { timeout: 10_000 });
+      await page.waitForSelector(".dc-card[data-state=over]", { timeout: 15_000 });
+    } finally {
+      await page.close();
+    }
+  });
+
+  /** An audio element like those of some phones, which answers a seek late, and gives the old time until then, or never. */
+  const badSeeks = (late) => `{
+    const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime"), held = new WeakMap();
+    Object.defineProperty(HTMLMediaElement.prototype, "currentTime", {
+      configurable: true,
+      get() { return held.get(this)?.old ?? real.get.call(this); },
+      set(t) {
+        if (${late} === null) return;
+        const hold = held.get(this) ?? { old: real.get.call(this) };
+        clearTimeout(hold.timer);
+        hold.timer = setTimeout(() => { held.delete(this); real.set.call(this, t); }, ${late});
+        held.set(this, hold);
+      },
+    });
+    0; // the page answers with its last value, and a prototype can't be sent
+  }`;
+  const barValue = (page) => page.$eval(".dc-seek", (el) => Number(el.value));
+  const bar = async (page, share) => {
+    const box = await (await page.$(".dc-scrub")).boundingBox();
+    return [box.x + 10 + (box.width - 20) * share, box.y + box.height / 2];
+  };
+
+  await t.test("a tap on the bar moves there at once and stays, however late the sound follows", async () => {
+    for (const [late, before] of [["on time", undefined], ["late", badSeeks(500)]]) {
+      const { page } = await open({ request: long, touch: true, width: 390, before });
+      try {
+        await speaking(page);
+        await page.touchscreen.tap(...await bar(page, 0.6));
+        const seen = [];
+        for (let i = 0; i < 8; i++) {
+          seen.push(await barValue(page));
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        }
+        assert.ok(seen.every((value) => value >= 590 && value < 740), `${late}: ${seen}`);
+        await page.waitForFunction(() => window.track.currentTime > 4.5 && !window.track.paused);
+        assert.equal(await state(page), "playing");
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
+  await t.test("a drag moves the picture along, and the sound only once, at its end", async () => {
+    const { page } = await open({ request: long, touch: true, width: 390 });
+    try {
+      await speaking(page);
+      await page.evaluate(() => {
+        window.calls = { play: 0, pause: 0, seeking: 0 };
+        for (const name of ["play", "pause"]) {
+          const real = window.track[name].bind(window.track);
+          window.track[name] = () => { window.calls[name]++; return real(); };
+        }
+        window.track.addEventListener("seeking", () => window.calls.seeking++);
+      });
+      const [from, y] = await bar(page, 0.2), [to] = await bar(page, 0.7);
+      const finger = await page.touchscreen.touchStart(from, y);
+      for (let i = 1; i <= 20; i++) await finger.move(from + ((to - from) * i) / 20, y);
+      await page.waitForFunction(() => Math.abs(Number(document.querySelector(".dc-seek").value) - 700) < 3, { timeout: 3000 });
+      assert.ok(await page.evaluate(() => window.track.paused), "nothing is heard while it is dragged");
+      await finger.end();
+      await page.waitForFunction(() => window.track.currentTime > 5 && !window.track.paused);
+      await page.waitForFunction(() => window.calls.seeking);
+      assert.deepEqual(await page.evaluate(() => window.calls), { play: 1, pause: 1, seeking: 1 });
+      assert.ok(await barValue(page) >= 690);
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("sound that never goes where it is sent goes on another way, with the picture", async () => {
+    const { page } = await open({ request: long, before: badSeeks(null) });
+    try {
+      await speaking(page);
+      await page.mouse.click(...await bar(page, 0.5));
+      await page.waitForFunction(() => window.track.getAttribute("src") === null, { timeout: 8000 });
+      const at = await barValue(page);
+      assert.ok(at >= 490 && at < 560, `it stayed where it was sent: ${at}`);
+      await page.waitForFunction((at) => Number(document.querySelector(".dc-seek").value) > at + 80, { timeout: 8000 }, at);
+      assert.equal(await state(page), "playing");
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("a frame that is never finished does not leave the picture behind", async () => {
+    const { page } = await open({ request: long });
+    try {
+      await speaking(page);
+      await page.evaluate(() => {
+        const real = window.drawcast.show;
+        window.shown = 0;
+        let first = true;
+        window.drawcast.show = (t) => {
+          if (first) { first = false; return new Promise(() => {}); }
+          window.shown++;
+          return real(t);
+        };
+      });
+      await page.waitForFunction(() => window.shown > 5, { timeout: 5000 });
+      assert.equal(await state(page), "playing");
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("a frame that fails is passed over, and frames that all fail stop the video", async () => {
+    const { page } = await open({ request: long });
+    try {
+      await speaking(page);
+      await page.evaluate(() => {
+        window.realShow = window.drawcast.show;
+        let bad = 3;
+        window.drawcast.show = async (t) => { if (bad-- > 0) throw new Error("no canvas"); return window.realShow(t); };
+      });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      assert.equal(await state(page), "playing");
+      await page.evaluate(() => { window.drawcast.show = async () => { throw new Error("no canvas"); }; });
+      await page.waitForSelector(".dc-card[data-state=paused]");
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("what the phone does to the sound, the player shows", async () => {
+    const { page } = await open({ request: long });
+    try {
+      await speaking(page);
+      await page.evaluate(() => window.track.pause());
+      await page.waitForSelector(".dc-card[data-state=paused]");
+      const at = await barValue(page);
+      await page.evaluate(() => window.track.play());
+      await page.waitForFunction((at) => Number(document.querySelector(".dc-seek").value) > at + 20, {}, at);
+      assert.equal(await state(page), "playing");
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("a page that is given no frames follows its sound all the same", async () => {
+    const { page } = await open({ request: long, before: "window.requestAnimationFrame = () => 1; 0" });
+    try {
+      await speaking(page);
+      const at = await barValue(page);
+      await page.waitForFunction((at) => Number(document.querySelector(".dc-seek").value) > at + 50, { polling: 50 }, at);
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("a browser without the newer ways still plays, is said aloud and can be moved", async () => {
+    const before = `
+      delete AbortSignal.any; delete AbortSignal.timeout; delete AbortSignal.prototype.throwIfAborted;
+      delete Intl.Segmenter; delete window.PointerEvent; delete CanvasRenderingContext2D.prototype.roundRect;
+      const decode = BaseAudioContext.prototype.decodeAudioData;
+      BaseAudioContext.prototype.decodeAudioData = function (data, done, failed) { decode.call(this, data).then(done, failed); };
+    `;
+    const { page } = await open({ request: long, width: 320, before });
+    try {
+      await speaking(page);
+      assert.equal(await page.$eval("#drawcast", (el) => el.dataset.voice), "speech");
+      await page.waitForFunction(() => document.querySelector(".dc-caption").textContent.startsWith("One two"));
+      const [x, y] = await bar(page, 0.6);
+      await page.mouse.click(x, y);
+      await page.waitForFunction(() => window.track.currentTime > 4.5 && !window.track.paused);
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("the styles say every color and size in a way older browsers know", async () => {
+    const styles = html.match(/<style>([^]*?)<\/style>/)[1];
+    assert.doesNotMatch(styles, /oklch|color-mix/);
+    for (const rule of styles.match(/[\w-]+: [^;{}]*cqw[^;{}]*;/g)) assert.ok(styles.includes(`${rule.replace(/cqw/g, "vw")} ${rule}`), rule);
+    // the page works the colors out itself, so the browser checks one with every part
+    const page = await browser.newPage();
+    try {
+      const { playerPage } = await import("../src/mcp/page.ts");
+      const gold = playerPage("https://x.example/").match(/--gold: (rgba\([^)]*\))/)[1].match(/\d+/g).slice(0, 3).map(Number);
+      const real = await page.evaluate(() => {
+        const pen = document.createElement("canvas").getContext("2d");
+        pen.fillStyle = "oklch(86% .165 88)";
+        pen.fillRect(0, 0, 1, 1);
+        return [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3);
+      });
+      assert.ok(gold.every((v, i) => Math.abs(v - real[i]) <= 2), `${gold} for ${real}`);
     } finally {
       await page.close();
     }
