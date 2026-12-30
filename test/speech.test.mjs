@@ -35,6 +35,15 @@ test("word times survive emoji, words the voice leaves out, and curly quotes", (
   assert.deepEqual(all, [0.5, 0.5, 1], "never backwards, and never after the end");
 });
 
+test("a cue in another language is accepted, and is on its word", async () => {
+  const { preparePreview } = await import("../src/mcp/prepare.ts");
+  for (const [say, at] of [["캐시는 답을 가까이에 둡니다.", "가까이에"], ["Le cache garde la réponse tout près.", "réponse"], ["キャッシュは答えを置く。", "答え"]]) {
+    const { report, request } = await preparePreview({ drawcast: 1, steps: [{ say, do: [{ at, add: { id: "a", type: "rectangle", x: 400, y: 250, width: 300, height: 160 } }] }] });
+    assert.deepEqual(report.errors, [], say);
+    assert.ok(request);
+  }
+});
+
 test("the sentences of a step follow each other with the silence the voice leaves", () => {
   const step = stepAudio([{ sentence: "One two.", seconds: 1, words: [[0, 3, 0], [4, 7, 0.5]] }, { sentence: "Three.", seconds: 0.5, words: [[0, 5, 0.1]] }]);
   assert.equal(step.duration, 1.5 + SENTENCE_GAP);

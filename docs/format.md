@@ -72,7 +72,7 @@ A step is one thing said and what happens on the canvas meanwhile.
 | Property | |
 | --- | --- |
 | `scene`, `title` | A new scene and its heading. See Scenes. |
-| `say` | The narration, in English, Chinese, or both mixed. One to three sentences. |
+| `say` | The narration, in any language of the voice (see Voice). One to three sentences. |
 | `do` | The list of actions. |
 | `pause` | Seconds of silence after the step. |
 | `duration` | For a step with no `say`: how long it lasts. Without it, the step lasts as long as its actions. |
@@ -590,9 +590,8 @@ Drawcast says every step's `say` itself. There is nothing to record or to pass a
 voice also tells when it says each word, so a cue lands on its word exactly.
 
 - **Language:** the whole script is read in one language, which Drawcast tells from the text. It has 24: Arabic,
-  Bengali, Czech, Dutch, English, French, German, Hindi,
-  Indonesian, Italian, Japanese, Korean, Mandarin, Persian, Polish, Portuguese, Russian, Spanish, Swedish, Thai,
-  Turkish, Ukrainian, Urdu and Vietnamese. In another language the video plays with captions only.
+  Bengali, Czech, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Mandarin, Persian,
+  Polish, Portuguese, Russian, Spanish, Swedish, Thai, Turkish, Ukrainian, Urdu and Vietnamese. In another language the video plays with captions only.
 - **Mixed text:** English names and terms in a Chinese script are fine, and the same voice says them.
 - **Write what should be heard:** numbers, units and common abbreviations are read out as words. Spell out what has no
   obvious reading, such as code, a path or a formula: "O of n squared", not "O(n²)".

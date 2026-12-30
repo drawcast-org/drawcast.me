@@ -472,8 +472,9 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
     if (box && type !== "line") {
       for (const [otherId, other] of live) {
         if (!other.box || other.type === "line") continue;
-        // pictures may touch, stack and sit in scenery: only words and scales have to stay clear
-        if (readability && !(anchor.labelled && other.labelled) && ![type, other.type].some((t) => t === "math" || t === "axes")) continue;
+        // pictures may touch, stack and sit in scenery: only words and scales have to stay clear, and in a scene the
+        // words are already drawn in front and moved clear of each other
+        if (readability && (inScene || !(anchor.labelled && other.labelled)) && ![type, other.type].some((t) => t === "math" || t === "axes")) continue;
         if (readability && (anchor.opacity === 0 || other.opacity === 0 || (type === "text" && other.type === "text"))) continue;
         const a = box;
         const otherSlice = sliceAt(other.box, other);

@@ -136,6 +136,15 @@ test("words in a scene are in front, inside the frame, large enough and clear of
   assert.deepEqual([big.type, big.textAlign, big.strokeColor], ["text", "center", "#f8f9fa"], "a headline stands alone, in light ink on a dark scene");
 });
 
+test("a name over a labelled box in a scene is no reason to send the script again", async () => {
+  const { report } = await preparePreview(script({ scene: "grid", title: "Two boxes", do: [{ add: [
+    { id: "a", type: "rectangle", x: 200, y: 200, width: 300, height: 200, label: "Server", color: "blue" },
+    { id: "b", type: "rectangle", x: 450, y: 300, width: 300, height: 200, label: "Client", color: "teal" },
+    { id: "name", text: "Busy", x: 480, y: 210 },
+  ] }] }));
+  assert.deepEqual(report, { errors: [], warnings: [] });
+});
+
 test("a title is one heading that later steps change, and a new scene starts without it", () => {
   const written = writeOut(script({ scene: "sky", title: "One", say: "Hello there." }, { title: "Two", say: "Hello again." }, { scene: "night", say: "Goodbye now." }));
   const heading = added(written, 0).find((el) => el.label === "One");

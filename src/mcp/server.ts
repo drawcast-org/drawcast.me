@@ -9,6 +9,7 @@ import path from "node:path";
 import { createMcpHandler as serveMcp, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { packageRoot } from "../paths.ts";
+import { estimateNarration } from "../player/timing.ts";
 import { MAX_LINK, packRequest } from "../player/share.ts";
 import { ICON } from "./icon.ts";
 import { preparePreview } from "./prepare.ts";
@@ -47,7 +48,8 @@ const APP_MIME = "text/html;profile=mcp-app";
 const CHATGPT_MIME = "text/html+skybridge";
 const PATTERN_TOPICS = ["structures", "timeline", "illustration", "flow", "comparison", "chart", "relationship", "evolving-scene", "before-after", "cross-section", "derivation"] as const;
 export const TOPICS = ["practice", "script", "pie", "plots", "math", "elements", "actions", "layout", "voice", ...PATTERN_TOPICS, "full"] as const;
-const INSTRUCTIONS = "Drawcast draws an animated whiteboard in the chat to explain how something works. Call read_drawcast_guide before writing a script, then show_drawcast.";
+// Agents that can also run programs went off to render an MP4 themselves, as nothing told them that the player is the video.
+const INSTRUCTIONS = "Drawcast makes animated explainer videos that play right in the chat. Call read_drawcast_guide once, then show_drawcast with the whole script. The player it shows is the finished video, with sound and a button that saves it as an MP4: do not write the script to a file, build links or render the video yourself.";
 
 /**
  * An input that clients see described by `schema`, while any value reaches the tool. Zod answers a value that fits
@@ -72,9 +74,11 @@ const SCRIPT = checkedByTool(z.union([
   z.string(),
 ]).describe('A Drawcast script: {"drawcast": 1, "title": "...", "steps": [{"say": "...", "do": [...]}]}. Read the guide for the format.'));
 
-const OUTPUT = z.enum(["player", "link", "both"]).optional().describe(
-  "Omit or use player for a chat player. Use link when the user only wants an MP4 export link, or both when they also want the chat player.",
-);
+/** What the tool answers with. "both" is still understood, but no longer offered: the player already has a download button. */
+const OUTPUTS = ["player", "link", "both"] as const;
+const OUTPUT = checkedByTool(z.enum(["player", "link"]).describe(
+  "Leave this out: the video plays in the chat, and its download button saves the MP4, also when the user wants a file or something to share. Use link only when the user asks for a link, or says that no player appeared.",
+)).optional();
 
 const SPEED = z.number().min(0.25).max(4).optional().describe(
   "Optional initial playback speed multiplier (0.25 to 4, default 1).",
@@ -127,7 +131,8 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     }).join("\n\n");
   }
 
-  async function show(input: unknown, output: z.infer<typeof OUTPUT> = "player", speed?: number) {
+  async function show(input: unknown, wanted: unknown, speed?: number) {
+    const output = OUTPUTS.find((o) => o === wanted) ?? "player";
     const failure = (message: string) => ({
       ...text(message, true),
       // Hosts may still mount the statically bound widget for a link-only call.
@@ -148,8 +153,12 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       return failure(`The script has ${report.errors.length} error(s). Fix them and call show_drawcast again.\n${lines.join("\n")}`);
     }
     const steps = request.script.steps.length;
+    const spoken = estimateNarration(request.script).steps;
+    const seconds = Math.round(request.script.steps.reduce((sum, step, i) => sum + (spoken[i]?.duration ?? step.duration ?? 1) + (step.pause ?? 0) + 0.35, 0));
     if (speed !== undefined) Object.assign(request, { speed });
-    const playing = `Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).${warnings.length ? " It plays well as it is. These are notes for a later version, so do not send the script again for them:" : ""}`;
+    const playing = `The video is playing in the chat (${steps} step${steps === 1 ? "" : "s"}, about ${seconds} seconds), with sound and a button under it that saves it as an MP4. ` +
+      `It is checked and finished: there is nothing to render, export or look over. For a change, call show_drawcast again with the whole script.` +
+      (warnings.length ? " It plays well as it is. These are notes for a later version, so do not send the script again for them:" : "");
     const player = { drawcast: request };
     if (output === "player") return { ...text([playing, ...warnings].join("\n")), _meta: player };
 
@@ -209,10 +218,10 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       }
     });
     s.registerTool("show_drawcast", {
-      title: "Show a whiteboard animation",
-      description: "Check a Drawcast script and play it in the chat as an animated whiteboard: the diagram is drawn step by step while a voice says each step's sentences, which also show as captions. Drawcast makes the voice itself, in the language of the script. Use it to explain how something works. When asked for an MP4 export link, use output link for just the link or both for the player and link. Give the user the complete returned exportUrl to generate the MP4 in their browser. Read the guide first.",
+      title: "Play an animated video",
+      description: "Play an animated explainer video in the chat from a Drawcast script: pictures that are drawn and move as each sentence is said, with captions and a voice that Drawcast makes itself, in the language of the script. The player it shows is the finished video. The user watches it there, and saves or shares it as an MP4 with its download button. So pass the script here rather than to a file or a program, and render nothing yourself. Read the guide first.",
       inputSchema: z.object({ script: SCRIPT, output: OUTPUT, speed: SPEED }),
-      annotations: { title: "Show a whiteboard animation", readOnlyHint: true, openWorldHint: false },
+      annotations: { title: "Play an animated video", readOnlyHint: true, openWorldHint: false },
       _meta: {
         ui: { resourceUri: APP_URI },
         "ui/resourceUri": APP_URI,
