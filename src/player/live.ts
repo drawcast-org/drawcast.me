@@ -1,21 +1,21 @@
 /**
  * The player as an app inside a chat (MCP Apps, or ChatGPT's Apps SDK). The MCP server checks the script and
  * sends what `prepare` needs in the tool result's `_meta.drawcast`; this page plays it on a canvas with the
- * narration as captions. When the result brings recordings (`voice`, one link per step, from a text-to-speech tool
- * by way of the relay in src/mcp/relay.ts), each step lasts as long as its recording and plays it through a
- * pitch-preserving `<audio>` element, so playback speed changes keep voices natural and frame-locked.
- * A Chinese or English script without them is said by the player's own voices (speech.ts), which play in the same way.
- * Otherwise each sentence is timed by estimate, the browser's own speech synthesis reads each sentence as it
- * starts, and the picture waits at a sentence's end until the voice has finished it.
- * The sound is always on: there is no mute. A video never starts muted. Where the browser lets the frame make sound
- * before anyone has clicked it, the video starts by itself; where it does not, as in most chats, the video waits on
- * its first frame behind one "Play, with sound" button.
+ * narration as captions, and drawcast.me/speech says it (speech.ts).
+ *
+ * The drawing is there first: its cover shows while the voice is made, with how far that is. Each step then lasts as
+ * long as its sound, which plays through a pitch-preserving `<audio>` element, so the speed can change without
+ * changing the voice. Where the browser lets the frame make sound before anyone has clicked it, the video starts by
+ * itself; where it does not, as in most chats, it waits behind its play button. Without a voice it plays with captions,
+ * timed by estimate, and says so. There is no mute.
+ *
  * The download button opens drawcast.me/export in a new tab with the script in the link, and that page saves it as
- * an MP4 (src/player/export.ts): a chat's frame is not allowed to save files itself.
+ * an MP4 (src/player/export.ts): a chat's frame is not allowed to save files itself. How it looks is in
+ * src/mcp/page.ts.
  */
 import "./main.ts";
 import { captionCues, captionPages, type CaptionCue, type CaptionPage } from "./captions.ts";
-import { estimateNarration, fitStep } from "./timing.ts";
+import { estimateNarration } from "./timing.ts";
 import { drawHeading, hasScenes, headingBackground, scriptHeading } from "./heading.ts";
 import { EXPORT_PAGE, MAX_LINK, packRequest, type LiveRequest } from "./share.ts";
 import {
@@ -30,9 +30,8 @@ import {
   type TranscriptCue,
   type TranscriptStep,
 } from "./transcript.ts";
-import { speakScript, spokenLanguage } from "./speech.ts";
-import { encodeWav, fetchRecordings, layTrack } from "./voice.ts";
-import type { StepAudio } from "../shared/types.ts";
+import { hasSpeech, speakScript, type Spoken } from "./speech.ts";
+import { encodeWav, layTrack } from "./voice.ts";
 import type { PlayerApi } from "./main.ts";
 
 declare const drawcast: PlayerApi;
@@ -41,69 +40,90 @@ const PROTOCOL_VERSION = "2026-01-26";
 /** Keys that scroll the transcript list when it, or something in it, has focus. */
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
 
+const icon = (body: string) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const ICONS = {
+  play: icon('<path d="M8 5.3v13.4a.8.8 0 0 0 1.2.7l10.6-6.7a.8.8 0 0 0 0-1.4L9.2 4.6a.8.8 0 0 0-1.2.7z" fill="currentColor" stroke="none"/>'),
+  pause: icon('<rect x="6.5" y="5" width="4" height="14" rx="1.3" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.3" fill="currentColor" stroke="none"/>'),
+  replay: icon('<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.2 4v4.2h4.2"/>'),
+  transcript: icon('<path d="M4 6.5h16M4 12h16M4 17.5h10"/>'),
+  download: icon('<path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 19.5h14"/>'),
+  expand: icon('<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>'),
+};
+
 const root = document.getElementById("drawcast") ?? document.body;
 root.innerHTML = `
   <p class="dc-status dc-export" hidden></p>
-  <div class="dc-stage"><p class="dc-status">Waiting for the script…</p></div>
-  <div class="dc-controls" hidden>
-    <button class="dc-play" type="button" aria-label="Pause">❚❚</button>
-    <input class="dc-seek" type="range" min="0" max="1000" value="0" aria-label="Position">
-    <span class="dc-time">0:00 / 0:00</span>
-    <button class="dc-speed" type="button" data-speed="1" aria-label="Playback speed: 1×" title="Playback speed ([ and ])">1×</button>
-    <button class="dc-transcript-toggle" type="button" aria-expanded="false" aria-controls="dc-transcript" aria-label="Show transcript" title="Transcript (T)"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h7"/></svg></button>
-    <button class="dc-download" type="button" aria-label="Download as a video" title="Save as an MP4 video, made in a new tab">⬇</button>
-  </div>
-  <p class="dc-note" role="status" hidden></p>
-  <section id="dc-transcript" class="dc-transcript" aria-label="Interactive transcript" hidden>
-    <div class="dc-transcript-head">
-      <input class="dc-transcript-filter" type="search" placeholder="Search the transcript" aria-label="Search the transcript">
-      <span class="dc-transcript-count" hidden></span>
-      <button class="dc-transcript-follow" type="button" hidden>Back to current</button>
+  <div class="dc-card">
+    <div class="dc-board">
+      <canvas class="dc-board-title" role="img" hidden></canvas>
+      <div class="dc-board-inset"></div>
+      <div class="dc-stage"><p class="dc-status">Waiting for the script…</p></div>
+      <div class="dc-caption-strip" hidden><p class="dc-caption"></p></div>
     </div>
-    <div class="dc-transcript-list" role="region" aria-label="Transcript steps" tabindex="0"></div>
-    <p class="dc-transcript-empty" hidden>No matching lines.</p>
-    <p class="dc-transcript-keys"><kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> 5 s · <kbd>↑</kbd><kbd>↓</kbd> step · <kbd>[</kbd><kbd>]</kbd> speed · <kbd>T</kbd> transcript · <kbd>/</kbd> search</p>
-  </section>`;
-const exportStatus = root.querySelector<HTMLParagraphElement>(".dc-export")!;
-const stage = root.querySelector<HTMLDivElement>(".dc-stage")!;
-const board = document.createElement("div");
-board.className = "dc-board";
-const boardTitle = document.createElement("canvas");
-boardTitle.className = "dc-board-title";
-boardTitle.setAttribute("role", "img");
-boardTitle.hidden = true;
-const inset = document.createElement("div");
-inset.className = "dc-board-inset";
-stage.before(board);
-board.append(boardTitle, inset, stage);
-const captionStrip = document.createElement("div");
-captionStrip.className = "dc-caption-strip";
-captionStrip.hidden = true;
-const caption = document.createElement("p");
-caption.className = "dc-caption";
-captionStrip.append(caption);
-board.append(captionStrip);
+    <div class="dc-controls" hidden>
+      <div class="dc-scrub">
+        <div class="dc-chapters" aria-hidden="true"></div>
+        <input class="dc-seek" type="range" min="0" max="1000" value="0" aria-label="Position">
+        <div class="dc-tip" aria-hidden="true" hidden><b></b><span></span></div>
+      </div>
+      <button class="dc-play" type="button" aria-label="Play">${ICONS.play}</button>
+      <span class="dc-time">0:00 / 0:00</span>
+      <button class="dc-speed" type="button" data-speed="1" aria-label="Playback speed: 1×" title="Playback speed ([ and ])">1×</button>
+      <button class="dc-icon dc-transcript-toggle" type="button" aria-expanded="false" aria-controls="dc-transcript" aria-label="Show transcript" title="Transcript (T)">${ICONS.transcript}</button>
+      <button class="dc-icon dc-download" type="button" aria-label="Download as a video" title="Save as an MP4 video, made in a new tab">${ICONS.download}</button>
+      <button class="dc-icon dc-full" type="button" aria-label="Full screen" title="Full screen (F)" hidden>${ICONS.expand}</button>
+    </div>
+    <p class="dc-note" role="status" hidden><span></span> <button type="button" hidden>Try again</button></p>
+    <section id="dc-transcript" class="dc-transcript" aria-label="Interactive transcript" hidden>
+      <div class="dc-transcript-head">
+        <input class="dc-transcript-filter" type="search" placeholder="Search the transcript" aria-label="Search the transcript">
+        <span class="dc-transcript-count" hidden></span>
+        <button class="dc-transcript-follow" type="button" hidden>Back to current</button>
+      </div>
+      <div class="dc-transcript-list" role="region" aria-label="Transcript steps" tabindex="0"></div>
+      <p class="dc-transcript-empty" hidden>No matching lines.</p>
+      <p class="dc-transcript-keys"><kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> 5 s · <kbd>↑</kbd><kbd>↓</kbd> step · <kbd>[</kbd><kbd>]</kbd> speed · <kbd>T</kbd> transcript · <kbd>/</kbd> search</p>
+    </section>
+  </div>`;
+const find = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+const exportStatus = find<HTMLParagraphElement>(".dc-export");
+const card = find<HTMLDivElement>(".dc-card");
+const board = find<HTMLDivElement>(".dc-board");
+const boardTitle = find<HTMLCanvasElement>(".dc-board-title");
+const stage = find<HTMLDivElement>(".dc-stage");
+const captionStrip = find<HTMLDivElement>(".dc-caption-strip");
+const caption = find<HTMLParagraphElement>(".dc-caption");
 const status = stage.querySelector<HTMLParagraphElement>(".dc-status")!;
-const controls = root.querySelector<HTMLDivElement>(".dc-controls")!;
-const playButton = root.querySelector<HTMLButtonElement>(".dc-play")!;
-const seek = root.querySelector<HTMLInputElement>(".dc-seek")!;
-const time = root.querySelector<HTMLSpanElement>(".dc-time")!;
-const speedButton = root.querySelector<HTMLButtonElement>(".dc-speed")!;
-const transcriptToggle = root.querySelector<HTMLButtonElement>(".dc-transcript-toggle")!;
-const downloadButton = root.querySelector<HTMLButtonElement>(".dc-download")!;
-const note = root.querySelector<HTMLParagraphElement>(".dc-note")!;
-const transcriptPanel = root.querySelector<HTMLElement>(".dc-transcript")!;
-const transcriptFilter = root.querySelector<HTMLInputElement>(".dc-transcript-filter")!;
-const transcriptCount = root.querySelector<HTMLSpanElement>(".dc-transcript-count")!;
-const transcriptFollow = root.querySelector<HTMLButtonElement>(".dc-transcript-follow")!;
-const transcriptList = root.querySelector<HTMLDivElement>(".dc-transcript-list")!;
-const transcriptEmpty = root.querySelector<HTMLParagraphElement>(".dc-transcript-empty")!;
-/** Over the first frame, while the browser will not let the video start with sound by itself. */
+const controls = find<HTMLDivElement>(".dc-controls");
+const playButton = find<HTMLButtonElement>(".dc-play");
+const chapters = find<HTMLDivElement>(".dc-chapters");
+const seek = find<HTMLInputElement>(".dc-seek");
+const tip = find<HTMLDivElement>(".dc-tip");
+const time = find<HTMLSpanElement>(".dc-time");
+const speedButton = find<HTMLButtonElement>(".dc-speed");
+const transcriptToggle = find<HTMLButtonElement>(".dc-transcript-toggle");
+const downloadButton = find<HTMLButtonElement>(".dc-download");
+const fullButton = find<HTMLButtonElement>(".dc-full");
+const note = find<HTMLParagraphElement>(".dc-note");
+const noteText = note.querySelector("span")!;
+const noteRetry = note.querySelector("button")!;
+const transcriptPanel = find<HTMLElement>(".dc-transcript");
+const transcriptFilter = find<HTMLInputElement>(".dc-transcript-filter");
+const transcriptCount = find<HTMLSpanElement>(".dc-transcript-count");
+const transcriptFollow = find<HTMLButtonElement>(".dc-transcript-follow");
+const transcriptList = find<HTMLDivElement>(".dc-transcript-list");
+const transcriptEmpty = find<HTMLParagraphElement>(".dc-transcript-empty");
+/** Over the cover, while the voice is made and while the browser will not let the video start with sound by itself. */
 const startButton = document.createElement("button");
 startButton.className = "dc-start";
 startButton.type = "button";
-startButton.textContent = "▶ Play, with sound";
+startButton.innerHTML = `<span class="dc-start-icon">${ICONS.play}</span><span class="dc-start-label"></span>`;
 startButton.hidden = true;
+const startLabel = startButton.querySelector<HTMLSpanElement>(".dc-start-label")!;
+/** Shows for a moment what a press on the picture did. */
+const flash = document.createElement("span");
+flash.className = "dc-flash";
+flash.setAttribute("aria-hidden", "true");
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -120,12 +140,17 @@ let painting = false;
 /** A frame asked for while one was being painted. */
 let wanted: number | null = null;
 let loaded: string | null = null;
-/** Whether a script is loaded and can be played. */
+/** Whether a script is loaded, with its voice or for good without one, and can be played. */
 let ready = false;
+/** Whether the cover shows, which it does until the video is first played or moved. */
+let covered = false;
+/** Whether the viewer pressed play while the voice was still being made. */
+let startWanted = false;
 /** The request being played, which the download button sends on. */
 let current: LiveRequest | null = null;
 /** Start time (seconds) of each step in the loaded schedule. */
 let stepStarts: number[] = [];
+let lines: CaptionCue[] = [];
 
 const captionMeasure = document.createElement("canvas").getContext("2d")!;
 let captionWidth = 0;
@@ -161,8 +186,10 @@ async function paintAt(t: number) {
   }
   painting = true;
   try {
-    const shown = await drawcast.show(t);
-    const text = shown ?? lines.find((cue) => t >= cue.t0 && t < cue.t1)?.text ?? null;
+    const cover = current?.script.cover ?? 1;
+    let text: string | null = null;
+    if (covered && cover !== false) await drawcast.videoFrame(0, cover, false);
+    else text = (await drawcast.show(t)) ?? lines.find((cue) => t >= cue.t0 && t < cue.t1)?.text ?? null;
     const line = text ? fitCaption(text, t) : "";
     if (caption.textContent !== line) caption.textContent = line;
     caption.hidden = !text;
@@ -182,88 +209,6 @@ async function paintAt(t: number) {
 
 // ---- voice ----
 
-const synth: SpeechSynthesis | null = "speechSynthesis" in window ? window.speechSynthesis : null;
-let lines: CaptionCue[] = [];
-let lang = "en-US";
-/**
- * The line whose utterance was started last, until it ends. The utterance is kept here too: Chrome can collect
- * one nothing refers to, and then never reports its end.
- */
-let speaking: { index: number; ended: boolean; at: number; utterance: SpeechSynthesisUtterance } | null = null;
-/** A voice may run this many times the estimate before the picture stops waiting for it. */
-const HOLD_LIMIT = 2.5;
-/** How far before a sentence's end the picture waits for the voice, in seconds. */
-const HOLD_MARGIN = 0.001;
-/** A line reached later than this, after the clock jumped, is skipped rather than read behind the picture. */
-const LATE = 1;
-/** The first line not yet spoken. */
-let nextLine = 0;
-
-/** A voice for the script's language, preferring the better-sounding ones systems ship. */
-function pickVoice(): SpeechSynthesisVoice | null {
-  const base = lang.slice(0, 2);
-  const voices = (synth?.getVoices() ?? []).filter((v) => v.localService && v.lang.replace("_", "-").toLowerCase().startsWith(base));
-  const good = /natural|neural|premium|enhanced|siri|google/i;
-  return voices.find((v) => good.test(v.name)) ?? voices.find((v) => v.default) ?? voices[0] ?? null;
-}
-
-function stopSpeech() {
-  synth?.cancel();
-  speaking = null;
-}
-
-/**
- * Lines restart from the playhead. With `rewind`, a sentence the playhead is in the middle of is said again
- * from its start, and the playhead goes back to it.
- */
-function resync(rewind: boolean) {
-  stopSpeech();
-  const inside = rewind ? lines.findIndex((l) => l.t0 < position && position < l.t1) : -1;
-  if (inside >= 0) {
-    position = lines[inside].t0;
-    nextLine = inside;
-    return;
-  }
-  nextLine = lines.findIndex((l) => l.t0 >= position - 0.05);
-  if (nextLine < 0) nextLine = lines.length;
-}
-
-function speak(index: number) {
-  const voice = pickVoice();
-  if (!synth || !voice) return;
-  const utterance = new SpeechSynthesisUtterance(lines[index].text);
-  utterance.lang = lang;
-  utterance.voice = voice;
-  utterance.rate = playbackSpeed;
-  const entry = { index, ended: false, at: performance.now(), utterance };
-  utterance.onend = utterance.onerror = () => {
-    entry.ended = true;
-  };
-  speaking = entry;
-  synth.speak(utterance);
-}
-
-/**
- * Where the clock may be at `t`: held at the end of a line the voice is still saying. A voice that never reports
- * its end (some stop after about 15 seconds without saying so) is given up on, so the picture never stalls.
- */
-function voiceTime(t: number, now: number): number {
-  if (!synth || !speaking || speaking.ended) return t;
-  const line = lines[speaking.index];
-  // Just short of the end: the next sentence starts where this one ends, and its caption and drawing must not
-  // begin, nor the voice be asked for it, until this one has been said.
-  const limit = line.t1 - HOLD_MARGIN;
-  if (t <= limit) return t;
-  const expectedMs = ((line.t1 - line.t0) / playbackSpeed) * HOLD_LIMIT * 1000;
-  if (now - speaking.at > Math.max(1500, expectedMs)) {
-    stopSpeech();
-    return t;
-  }
-  return limit;
-}
-
-// ---- recorded voice ----
-
 interface PitchAudioElement extends HTMLAudioElement {
   mozPreservesPitch?: boolean;
   webkitPreservesPitch?: boolean;
@@ -276,9 +221,10 @@ interface RecordedTrack {
   url: string | null;
 }
 
-/** The recordings of every step laid end to end on the script's clock, with silence where no one speaks. */
+/** The sound of every step laid end to end on the script's clock, with silence where no one speaks. */
 let recorded: RecordedTrack | null = null;
 let recordedSource: AudioBufferSourceNode | null = null;
+// one for the page: browsers allow only a few, and a chat may replace the script many times
 let audioContext: AudioContext | null = null;
 
 function setPreservesPitch(audio: PitchAudioElement, on: boolean) {
@@ -359,12 +305,10 @@ function startRecorded() {
   recordedSource.start(0, Math.min(position, track.duration));
 }
 
-/** Sound follows the playhead: whichever voice this script has starts again from it, or stops. */
-function restartVoice(rewind: boolean) {
-  if (recorded) {
-    if (clockAnchor !== null) startRecorded();
-    else stopRecorded();
-  } else resync(rewind);
+/** The sound follows the playhead: it starts again from there, or stops. */
+function restartVoice() {
+  if (clockAnchor !== null) startRecorded();
+  else stopRecorded();
 }
 
 function syncSpeedButton() {
@@ -392,9 +336,6 @@ function setSpeed(next: number) {
     recorded.audio.playbackRate = playbackSpeed;
   } else if (recordedSource) {
     recordedSource.playbackRate.value = playbackSpeed;
-  } else if (clockAnchor !== null && speaking && !speaking.ended) {
-    resync(true);
-    clockAnchor = { wall: performance.now(), at: position };
   }
 }
 
@@ -686,7 +627,7 @@ transcriptFollow.addEventListener("click", () => {
 
 /**
  * Whether the browser lets this frame make sound now. Until someone has clicked it, a chat's frame mostly may not:
- * the page's AudioContext then waits suspended, and Chrome refuses speech synthesis by the same rule.
+ * the page's AudioContext then waits suspended.
  */
 function soundAllowed(): boolean {
   if ((navigator as { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive) return true;
@@ -696,17 +637,30 @@ function soundAllowed(): boolean {
 
 function setPlaying(playing: boolean) {
   if (playing && !ready) return;
-  if (playing) startButton.hidden = true;
-  if (playing && position >= duration) position = 0;
-  if (!recorded) {
-    if (playing) resync(true);
-    else stopSpeech();
+  if (playing) {
+    startButton.hidden = true;
+    covered = false;
+    if (position >= duration) position = 0;
   }
   clockAnchor = playing ? { wall: performance.now(), at: position } : null;
-  if (recorded) restartVoice(false);
-  playButton.textContent = playing ? "❚❚" : "▶";
+  restartVoice();
+  const over = !playing && duration > 0 && position >= duration;
+  playButton.innerHTML = playing ? ICONS.pause : over ? ICONS.replay : ICONS.play;
   playButton.setAttribute("aria-label", playing ? "Pause" : "Play");
+  playButton.title = playing ? "Pause (Space)" : over ? "Play again (Space)" : "Play (Space)";
+  card.dataset.state = playing ? "playing" : over ? "over" : "paused";
   if (playing) requestAnimationFrame(tick);
+}
+
+/** One bar for each step, as long as the step is. */
+function buildChapters() {
+  chapters.replaceChildren(...stepStarts.map((start, i) => {
+    // the pause before the first step belongs to it
+    const from = i ? start : 0;
+    const bar = document.createElement("span");
+    bar.style.flexGrow = String(Math.max(0.01, (stepStarts[i + 1] ?? duration) - from));
+    return bar;
+  }));
 }
 
 function showPosition() {
@@ -714,6 +668,11 @@ function showPosition() {
   const label = `${clock(position)} / ${clock(duration)}`;
   time.textContent = label;
   seek.setAttribute("aria-valuetext", label);
+  Array.from(chapters.children as HTMLCollectionOf<HTMLElement>).forEach((bar, i) => {
+    const from = i ? stepStarts[i] : 0;
+    const share = (position - from) / Math.max(0.01, (stepStarts[i + 1] ?? duration) - from);
+    bar.style.setProperty("--done", String(Math.min(1, Math.max(0, share))));
+  });
 }
 
 /** How far an arrow key on the seek bar moves, in seconds. Page keys move at least this far, or 10% of the video. */
@@ -721,9 +680,13 @@ const SEEK_ARROW = 5;
 
 function seekTo(t: number, { fromTranscript = false } = {}) {
   if (!ready) return;
+  covered = false;
+  startButton.hidden = true;
   position = Math.min(duration, Math.max(0, t));
-  if (clockAnchor !== null) clockAnchor = { wall: performance.now(), at: position };
-  restartVoice(false);
+  if (clockAnchor !== null) {
+    clockAnchor = { wall: performance.now(), at: position };
+    startRecorded();
+  } else setPlaying(false);
   showPosition();
   updateTranscriptActive(position, !fromTranscript);
   if (fromTranscript) lastScrolledCueId = lastActiveCueId;
@@ -732,33 +695,42 @@ function seekTo(t: number, { fromTranscript = false } = {}) {
 
 function tick(now: number) {
   if (clockAnchor === null) return;
-  let raw: number;
   const media = recorded?.audio;
   if (media && !media.paused && !media.ended && media.readyState >= 2) {
-    raw = Math.max(0, Math.min(duration, media.currentTime));
-    clockAnchor = { wall: now, at: raw };
+    position = Math.max(0, Math.min(duration, media.currentTime));
+    clockAnchor = { wall: now, at: position };
   } else {
     // a frame's timestamp can come from just before play was pressed
-    raw = Math.max(0, Math.min(duration, currentScriptTime(now)));
-  }
-  const t = voiceTime(raw, now);
-  if (t < raw) clockAnchor = { wall: now, at: t };
-  position = t;
-  if (!recorded) {
-    // After a jump (a background tab pauses frames) several lines are due: say none of the passed ones.
-    let due = -1;
-    while (nextLine < lines.length && lines[nextLine].t0 <= position) due = nextLine++;
-    if (due >= 0 && position - lines[due].t0 < LATE) speak(due);
+    position = Math.max(0, Math.min(duration, currentScriptTime(now)));
   }
   showPosition();
   updateTranscriptActive(position, true);
   if (!painting) void paintAt(position);
-  if (position >= duration && !(speaking && !speaking.ended)) setPlaying(false);
+  if (position >= duration) setPlaying(false);
   else requestAnimationFrame(tick);
 }
 
-playButton.addEventListener("click", () => setPlaying(clockAnchor === null));
-startButton.addEventListener("click", () => setPlaying(true));
+const toggle = () => setPlaying(clockAnchor === null);
+playButton.addEventListener("click", toggle);
+startButton.addEventListener("click", (e) => {
+  // the picture under it answers clicks too
+  e.stopPropagation();
+  if (ready) {
+    setPlaying(true);
+    playButton.focus({ preventScroll: true });
+    return;
+  }
+  startWanted = !startWanted;
+  showPreparing();
+});
+stage.addEventListener("click", () => {
+  if (!ready) return;
+  toggle();
+  if (reducedMotion?.matches) return;
+  flash.innerHTML = clockAnchor === null ? ICONS.pause : ICONS.play;
+  flash.getAnimations().forEach((animation) => animation.cancel());
+  flash.animate([{ opacity: 0.95, scale: 0.8 }, { opacity: 0, scale: 1.35 }], { duration: 480, easing: "cubic-bezier(.2,.7,.3,1)" });
+});
 seek.addEventListener("input", () => {
   seekTo((Number(seek.value) / 1000) * duration);
 });
@@ -775,6 +747,31 @@ seek.addEventListener("keydown", (e) => {
   if (jump === null) return;
   e.preventDefault();
   seekTo(position + jump);
+});
+
+/** Over the seek bar: the time there, and what is said then. */
+seek.addEventListener("pointermove", (e) => {
+  if (e.pointerType === "touch" || !ready || !duration) return;
+  const box = seek.getBoundingClientRect();
+  const share = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+  const t = share * duration;
+  const cue = lines.find((line) => t < line.t1) ?? lines[lines.length - 1];
+  tip.querySelector("b")!.textContent = clock(t);
+  tip.querySelector("span")!.textContent = cue?.text ?? "";
+  tip.hidden = false;
+  const half = tip.offsetWidth / 2;
+  tip.style.left = `${Math.min(box.width - half, Math.max(half, share * box.width))}px`;
+});
+seek.addEventListener("pointerleave", () => { tip.hidden = true; });
+
+fullButton.hidden = !document.fullscreenEnabled;
+function toggleFullScreen() {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else void card.requestFullscreen().catch(() => { fullButton.hidden = true; });
+}
+fullButton.addEventListener("click", toggleFullScreen);
+document.addEventListener("fullscreenchange", () => {
+  fullButton.setAttribute("aria-label", document.fullscreenElement ? "Leave full screen" : "Full screen");
 });
 
 function isTextInput(target: EventTarget | null): boolean {
@@ -820,6 +817,10 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "]") {
     e.preventDefault();
     setSpeed(stepPlaybackSpeed(playbackSpeed, 1));
+  } else if (lower === "f") {
+    if (fullButton.hidden) return;
+    e.preventDefault();
+    toggleFullScreen();
   } else if (lower === "t") {
     if (transcriptToggle.hidden) return;
     e.preventDefault();
@@ -833,43 +834,11 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-/** Where the player's own files are: its fonts, its voice and, beside its folder, the export page. */
+/** Where the player's own files are: its fonts and, beside its folder, the voice and the export page. */
 const assetBase = () => (window as unknown as { EXCALIDRAW_ASSET_PATH?: string }).EXCALIDRAW_ASSET_PATH ?? location.href;
 
-/** The sound of each step, and when its words are said where that is known. */
-interface Voiced {
-  context: AudioContext;
-  clips: (AudioBuffer | null)[];
-  steps?: (StepAudio | null)[];
-}
-
-/**
- * The recordings for `request`, else the player's own voice where it has one for the language, or null to time the script by
- * estimate and leave it to the browser's voice.
- */
-async function recordings(request: LiveRequest, signal: AbortSignal): Promise<Voiced | null> {
-  if (typeof AudioContext === "undefined") return null;
-  // one for the page: browsers allow only a few, and a chat may replace the script many times
-  const context = () => (audioContext ??= new AudioContext());
-  if (request.voice?.some(Boolean)) {
-    try {
-      return { context: context(), clips: await fetchRecordings(request.voice, context(), signal) };
-    } catch (e) {
-      console.warn("drawcast: playing without the recordings, since one could not be loaded:", e);
-    }
-  }
-  if (signal.aborted || !spokenLanguage(request.script)) return null;
-  const spoken = await speakScript(request.script, context(), {
-    base: assetBase(), hurry: true, signal,
-    progress: (done) => {
-      if (!signal.aborted) status.textContent = done < 1 ? `Loading the voice… ${Math.floor(done * 100)}%` : "Reading it aloud…";
-    },
-  });
-  return spoken && { context: context(), ...spoken };
-}
-
-/** Stops getting the voice for a script that another one has replaced. */
-let voicing = new AbortController();
+/** Stops what is being got for a script that another one has replaced. */
+let loading = new AbortController();
 
 let heading = "";
 let headingFill = headingBackground();
@@ -897,81 +866,145 @@ function refreshCaptionLayout() {
 new ResizeObserver(refreshCaptionLayout).observe(board);
 document.fonts.addEventListener("loadingdone", refreshCaptionLayout);
 
+/** Lays the script out in time: by its sound, or by estimate while there is none. */
+function layOut(request: LiveRequest, voice: { context: AudioContext; spoken: Spoken } | null) {
+  const narration = voice?.spoken.steps ?? estimateNarration(request.script).steps;
+  const captions = request.script.captions !== false;
+  const schedule = drawcast.load(narration.map((step) => step && (captions ? step : { ...step, captions: [] })));
+  duration = schedule.duration;
+  stepStarts = schedule.stepStarts;
+  if (voice) recorded = buildRecordedTrack(voice.context, layTrack(voice.context, voice.spoken.clips, stepStarts, duration));
+  lines = captionCues(narration, stepStarts, hasScenes(request.script));
+  captionStrip.hidden = !captions || lines.length === 0;
+  transcriptSteps = buildTranscript(request.script, narration, schedule);
+  transcriptToggle.hidden = transcriptSteps.length === 0;
+  buildChapters();
+  renderTranscript();
+  showPosition();
+  measureCaptions();
+}
+
+/** How much of the voice is here, from 0 to 1, while it is made. */
+let prepared = 0;
+
+function showPreparing() {
+  startButton.classList.add("is-preparing");
+  startButton.style.setProperty("--done", String(prepared));
+  startLabel.textContent = startWanted ? "Starting in a moment…" : "Preparing the voice…";
+  startButton.setAttribute("aria-label", startWanted ? "Starting when the voice is ready. Press to wait instead." : "Play when the voice is ready");
+  startButton.hidden = false;
+}
+
+function showStart() {
+  startButton.classList.remove("is-preparing");
+  startLabel.textContent = `Play · ${clock(duration)}`;
+  startButton.setAttribute("aria-label", recorded ? "Play, with sound" : "Play");
+  startButton.hidden = false;
+}
+
+/** Gets the voice for the script on the board, then lets it play. */
+async function addVoice(request: LiveRequest, signal: AbortSignal) {
+  let voice: { context: AudioContext; spoken: Spoken } | null = null;
+  showNote("");
+  if (hasSpeech(request.script) && typeof AudioContext !== "undefined") {
+    prepared = 0;
+    showPreparing();
+    try {
+      const context = (audioContext ??= new AudioContext());
+      const spoken = await speakScript(request.script, context, {
+        base: assetBase(), signal,
+        progress: (done, all) => {
+          if (signal.aborted) return;
+          prepared = done / all;
+          showPreparing();
+        },
+      });
+      voice = { context, spoken };
+    } catch (e) {
+      if (signal.aborted) return;
+      console.warn("drawcast: playing without a voice:", e);
+    }
+    if (signal.aborted) return;
+    if (voice) layOut(request, voice);
+    else showNote("The voice can't be reached right now, so this plays with captions only.", () => {
+      setPlaying(false);
+      ready = false;
+      controls.hidden = true;
+      position = 0;
+      covered = true;
+      startWanted = true;
+      void paintAt(0);
+      void addVoice(request, signal);
+    });
+  }
+  // for the page at drawcast.me/voice and the tests
+  root.dataset.voice = voice ? "speech" : "none";
+  ready = true;
+  controls.hidden = false;
+  setPlaying(false);
+  updateTranscriptActive(0, false);
+  if (startWanted || soundAllowed()) setPlaying(true);
+  else showStart();
+  startWanted = false;
+  reportSize();
+}
+
 async function play(request: LiveRequest) {
   exportStatus.hidden = true;
-  board.hidden = false;
+  card.hidden = false;
   const key = JSON.stringify(request);
   if (key === loaded) return;
   loaded = key;
+  loading.abort();
+  const { signal } = (loading = new AbortController());
   setPlaying(false);
-  startButton.hidden = true;
-  ready = false;
+  ready = startWanted = false;
+  startButton.hidden = controls.hidden = captionStrip.hidden = true;
   current = request;
+  position = 0;
   showNote("");
   disposeRecorded();
   delete root.dataset.voice;
-  voicing.abort();
-  const { signal } = (voicing = new AbortController());
   if (typeof request.speed === "number") playbackSpeed = normalizeSpeed(request.speed);
   syncSpeedButton();
-  status.textContent = request.voice?.some(Boolean) ? "Loading the voice…" : "Drawing…";
+  stage.replaceChildren(status);
+  stage.classList.add("is-loading");
+  status.textContent = "Drawing…";
   const title = scriptHeading(request.script);
+  const scenes = hasScenes(request.script);
   try {
-    const [voice] = await Promise.all([recordings(request, signal), drawcast.prepare(request, title)]);
-    if (loaded !== key) return;
+    await drawcast.prepare(request, title);
+    if (signal.aborted) return;
     heading = title;
     headingFill = headingBackground(request.script.canvas?.background);
     board.style.setProperty("--dc-canvas-background", headingFill);
     boardTitle.hidden = !heading;
-    board.classList.toggle("dc-scenes", hasScenes(request.script));
+    card.classList.toggle("dc-scenes", scenes);
     boardTitle.setAttribute("aria-label", heading);
     paintHeading();
-    const narration: (StepAudio | null)[] = voice?.steps ? voice.steps : voice
-      ? request.script.steps.map((step, i) => (voice.clips[i] ? fitStep(step.say ?? "", voice.clips[i]!.duration) : null))
-      : estimateNarration(request.script).steps;
-    const captions = request.script.captions !== false;
-    const schedule = drawcast.load(narration.map((step) => step && (captions ? step : { ...step, captions: [] })));
-    duration = schedule.duration;
-    stepStarts = schedule.stepStarts;
-    if (voice) {
-      const track = layTrack(voice.context, voice.clips, schedule.stepStarts, duration);
-      recorded = buildRecordedTrack(voice.context, track);
-    }
-    // which voice reads this one, for the page at drawcast.me/voice and the tests
-    root.dataset.voice = voice?.steps ? `own-${spokenLanguage(request.script)}` : voice ? "recorded" : "browser";
-    lines = captionCues(narration, schedule.stepStarts, hasScenes(request.script));
-    captionStrip.hidden = !captions || lines.length === 0;
-    lang = /[\u3400-\u9fff]/.test(lines.map((l) => l.text).join("")) ? "zh-CN" : "en-US";
-    transcriptSteps = buildTranscript(request.script, narration, schedule);
-    transcriptToggle.hidden = transcriptSteps.length === 0;
     transcriptFilter.value = "";
     autoFollow = true;
-    renderTranscript();
-    setTranscriptOpen(transcriptOpen && transcriptSteps.length > 0);
+    layOut(request, null);
+    setTranscriptOpen(transcriptOpen);
     const canvas = drawcast.canvas();
     canvas.className = "dc-canvas";
     // The drawing keeps the canvas aspect ratio, and the captions use a separate row.
     stage.style.aspectRatio = `${request.output.width} / ${request.output.height}`;
-    stage.replaceChildren(canvas, startButton);
-    controls.hidden = false;
-    position = 0;
-    showPosition();
-    measureCaptions();
-    ready = true;
+    card.style.setProperty("--ratio", String(request.output.width / request.output.height));
+    stage.classList.remove("is-loading");
+    stage.replaceChildren(canvas, flash, startButton);
+    covered = true;
     await paintAt(0);
-    // Never muted: with sound, or not until a click gives the frame leave to make sound.
-    if (loaded === key) {
-      updateTranscriptActive(0, false);
-      if (soundAllowed()) setPlaying(true);
-      else startButton.hidden = false;
-    }
+    reportSize();
+    if (!signal.aborted) await addVoice(request, signal);
   } catch (e) {
-    if (loaded !== key) return;
+    if (signal.aborted) return;
     loaded = null;
+    stage.classList.remove("is-loading");
     stage.replaceChildren(status);
     status.textContent = `Could not draw this script: ${(e as Error)?.message ?? e}`;
+    reportSize();
   }
-  reportSize();
 }
 
 type ExportResult = { exportUrl: string } | { message: string };
@@ -988,13 +1021,12 @@ function showResult(metadata: DrawcastMetadata | null | undefined) {
   }
   const result = metadata?.drawcastExport;
   if (!result) return;
-  voicing.abort();
+  loading.abort();
   setPlaying(false);
   loaded = null;
   ready = false;
   current = null;
-  board.hidden = true;
-  controls.hidden = true;
+  card.hidden = true;
   showNote("");
   if ("exportUrl" in result && /^https?:\/\//i.test(result.exportUrl)) {
     const link = document.createElement("a");
@@ -1071,8 +1103,10 @@ window.addEventListener("message", (event) => {
 
 // ---- download ----
 
-function showNote(text: string) {
-  note.textContent = text;
+function showNote(text: string, retry?: () => void) {
+  noteText.textContent = text;
+  noteRetry.hidden = !retry;
+  noteRetry.onclick = retry ?? null;
   note.hidden = !text;
 }
 
