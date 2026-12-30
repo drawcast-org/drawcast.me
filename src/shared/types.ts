@@ -42,6 +42,26 @@ export const PALETTE = {
 
 export type ColorName = keyof typeof PALETTE;
 
+/** A scene's background: the colour at its top and at its bottom. */
+export type SceneFill = [string, string];
+
+/** Plain backgrounds a scene can name; shared/scenery.ts has the places. */
+export const SCENES: Record<string, SceneFill> = {
+  white: ["#ffffff", "#ffffff"],
+  cream: ["#fffaf0", "#ffedcc"],
+  sky: ["#a5d8ff", "#eaf6ff"],
+  mint: ["#c3fae8", "#f0fff8"],
+  blush: ["#ffdeeb", "#fff5f8"],
+  ocean: ["#0f4c75", "#04192b"],
+  forest: ["#0f3d2e", "#061a13"],
+  ember: ["#4a1016", "#160709"],
+  slate: ["#263143", "#0f1623"],
+};
+
+/** Movement that goes on by itself until the element leaves or is given another. */
+export const MOTIONS = ["float", "sway", "spin", "shake", "beat", "wander", "blink", "none"] as const;
+export type Motion = (typeof MOTIONS)[number];
+
 export interface ElementSpec extends Style {
   id: string;
   type: ElementType;
@@ -100,6 +120,14 @@ export interface ElementSpec extends Style {
   yLabel?: string;
   /** How this element appears, when it is not the action's `enter`. */
   enter?: Enter;
+  /** What it keeps doing once it is there. */
+  motion?: Motion;
+  /** Written out from `copies` (format/shorthand.ts): the crowd it belongs to, whose members appear in quick succession. */
+  batch?: string;
+  /** Written out for a label in a scene: its ink, when it is not the stroke's. */
+  labelColor?: string;
+  /** Written out for the words in a scene, which are drawn over everything else. */
+  front?: boolean;
   /** Place the middle on a shape center [id], a function value [plot,x] or a reading [axes,x,y]. */
   on?: ShapeCenter | [string, number] | [string, number, number];
 }
@@ -114,7 +142,7 @@ export type TextAlign = "left" | "center" | "right";
 /** How far left of its `x` an element of this width starts. */
 export const alignOffset = (width: number, align: TextAlign | undefined) => (align === "center" ? width / 2 : align === "right" ? width : 0);
 
-export type Enter = "draw" | "fade" | "none";
+export type Enter = "draw" | "pop" | "fade" | "none";
 
 /** Properties an `update` may change. */
 export interface UpdateSpec extends Style {
@@ -136,12 +164,31 @@ export interface UpdateSpec extends Style {
   label?: string;
   /** text and math elements: grow or shrink. */
   fontSize?: number;
+  /** pictures: become this one. */
+  svg?: string;
   /** Travel along a path to its end: the id of an arrow or line, or points [[x, y], ...]. The element's middle follows it. */
   along?: string | Point[];
   /** Expanded routes only: indices where travel jumps across a clipped portion of a plot. */
   breaks?: number[];
   /** with `along`: the part of the path to travel, as fractions of its length (default [0, 1]). */
   span?: [number, number];
+  /** What it keeps doing from now on; "none" stops it. */
+  motion?: Motion;
+}
+
+/** Dots, or small emoji, that keep streaming along a path. */
+export interface FlowSpec {
+  /** arrows or lines by id, or the points of a path that is not drawn */
+  along: string | string[] | Point[];
+  color?: ColorName | string;
+  emoji?: string;
+  /** how many are on the path at once; 0 stops the stream */
+  count?: number;
+  /** across, in canvas units */
+  size?: number;
+  /** 1 is an unhurried 170 units a second */
+  speed?: number;
+  reverse?: boolean;
 }
 
 export type CameraSpec =
@@ -170,9 +217,15 @@ export interface Action {
   send?: string | string[] | { along: string | string[]; color?: ColorName | string; reverse?: boolean };
   /** Elements swell for a moment and settle back, to draw the eye: a heartbeat, a change, "this one". */
   pulse?: string | string[];
+  /** A stream along each arrow or line that goes on until the scene ends or the path goes. */
+  flow?: string | string[] | FlowSpec;
+  /** Sparks fly out of an element or a point: an impact, an arrival, a win. */
+  burst?: string | Point | { from: string | Point; color?: ColorName | string; emoji?: string };
 }
 
 export interface Step {
+  /** A new scene: what is on the canvas leaves, and the background becomes this. */
+  scene?: SceneFill;
   /** Narration, spoken while the step's actions play. */
   say?: string;
   do?: Action[];

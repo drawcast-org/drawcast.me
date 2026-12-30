@@ -2,7 +2,13 @@ import { DEFAULT_CANVAS, type Script } from "../shared/types.ts";
 
 const FONT = 'Excalifont, Xiaolai, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", cursive';
 
+/** Scenes fill the frame with their own backgrounds, titles and all. */
+export const hasScenes = (script: Script): boolean => script.steps.some((step) => step.scene);
+/** The caption strip under a scene, dark like a cinema's. */
+export const SCENE_STRIP = "#0b0d14";
+
 export function scriptHeading(script: Script): string {
+  if (hasScenes(script)) return "";
   return typeof script.title === "string" ? script.title.trim() : "";
 }
 

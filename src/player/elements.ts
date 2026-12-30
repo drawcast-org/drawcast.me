@@ -50,7 +50,7 @@ const labelOf = (spec: ElementSpec, fontSize: number) =>
           text: spec.label,
           fontSize: spec.fontSize ?? fontSize,
           fontFamily: FONT_FAMILY[spec.fontFamily ?? "hand"],
-          strokeColor: spec.strokeColor ?? DEFAULT_STROKE,
+          strokeColor: spec.labelColor ?? spec.strokeColor ?? DEFAULT_STROKE,
         },
       }
     : {};
@@ -288,7 +288,20 @@ export function pathMiddle(el: El): Pt {
   return arrowLabelCenter(scenePoints(el));
 }
 
-export const labelCenter = (el: El): Pt => isSlice(el) ? sliceLabelCenter(el) : el.type === "arrow" ? pathMiddle(el) : center(el);
+/** The middle of an element's label: inside a shape, on an arrow, under a picture. */
+export const labelCenter = (el: El): Pt => isSlice(el) ? sliceLabelCenter(el) : el.type === "arrow" ? pathMiddle(el)
+  : el.type === "image" && el.nameSize ? { x: el.x + el.width / 2, y: el.y + el.height + el.nameSize * 0.8 } : center(el);
+
+/** A picture with its name under it, which goes where the picture goes. */
+export function makeNamedImage(spec: ElementSpec, fileId: string): El[] {
+  const image = makeImage(spec, fileId);
+  if (!spec.label) return [image];
+  const nameSize = spec.fontSize ?? 28;
+  const named = { ...image, nameSize };
+  const text = makeText({ type: "text", x: 0, y: 0, text: spec.label, textAlign: "center", fontSize: nameSize, fontFamily: spec.fontFamily, strokeColor: spec.labelColor ?? spec.strokeColor });
+  // tracked like a slice's label: Excalidraw binds no text to an image
+  return [named, { ...centerOn(text, labelCenter(named)), sliceId: spec.id }];
+}
 
 export const centerOn = (el: El, c: Pt): El => ({ ...el, x: c.x - el.width / 2, y: c.y - el.height / 2 });
 

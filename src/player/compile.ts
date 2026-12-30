@@ -5,8 +5,9 @@
  * a final state. A frame is each track's latest segment evaluated at that time. Actions only ever append
  * segments, so the result is a pure function of time and any frame can be rendered on its own.
  */
-import { type Action, type CameraSpec, type ColorName, DEFAULT_CANVAS, type ElementSpec, type Enter, imageKey, PALETTE, type Point, type Script, type StepAudio, type TextAlign, type UpdateSpec, alignOffset } from "../shared/types.ts";
+import { type Action, type CameraSpec, type ColorName, DEFAULT_CANVAS, type ElementSpec, type Enter, type FlowSpec, imageKey, type Motion, PALETTE, type SceneFill, type Point, type Script, type StepAudio, type TextAlign, type UpdateSpec, alignOffset } from "../shared/types.ts";
 import { findPhrase, tokens } from "../shared/text.ts";
+import { emojiKey, swapKey } from "../shared/images.ts";
 import * as E from "./elements.ts";
 import { axesImageKey, axesLayout } from "../shared/axes.ts";
 import type { El, Rect } from "./elements.ts";
@@ -30,6 +31,19 @@ const SEND_SPEED = 700;
 const SEND_TIME: [number, number] = [0.45, 1.6];
 /** How much a pulse swells an element. */
 const PULSE = 0.14;
+const POP = 0.45;
+/** A number that changes counts up or down to its new value for this long. */
+const COUNT = 1.2;
+/** Members of a crowd appear this far apart, and a crowd of any size within this long. */
+const CROWD_GAP = 0.05;
+const CROWD_TIME = 1.2;
+/** Within a scene the view closes in by this much, ever more slowly, so that no picture stands quite still. */
+const PUSH_IN = 0.05;
+const PUSH_IN_TIME = 7;
+const FLOW_SPEED = 170;
+const FLOW_GAP = 90;
+const BURST = 0.9;
+const BURST_SPARKS = 14;
 /** Captions cover the bottom of the picture: what a camera fits is kept above them. */
 const CAPTION_SHARE = 0.14;
 
@@ -57,6 +71,33 @@ interface PointerSeg {
   t1: number;
   at: (u: number, time: number, upTo: number) => Pt | undefined;
   color?: string;
+}
+
+interface MotionSeg {
+  step: number;
+  t0: number;
+  kind: Motion;
+  /** where in its cycle it starts, so that a crowd does not move as one */
+  phase: number;
+}
+
+interface FlowSeg {
+  step: number;
+  t0: number;
+  t1: number;
+  /** the line or arrow it runs along, or the path itself */
+  id: string | null;
+  path?: Pt[];
+  spec: Omit<FlowSpec, "along">;
+}
+
+interface BurstSeg {
+  step: number;
+  t0: number;
+  center: Pt;
+  radius: number;
+  colors: string[];
+  emoji?: string;
 }
 
 /** What an arrow is attached to at each end, so it can follow when that element moves. */
@@ -88,6 +129,8 @@ export interface Frame {
   view: Rect;
   /** the laser pointer and any sent dots on their way */
   pointers: Pointer[];
+  /** the scene's background, top and bottom; null for the canvas's own */
+  fill: SceneFill | null;
   caption: string | null;
 }
 
@@ -114,6 +157,50 @@ export interface Timeline {
 const progress = (t: number, t0: number, t1: number) => (t1 > t0 ? clamp((t - t0) / (t1 - t0), 0, 1) : 1);
 const asPt = (p: Point): Pt => ({ x: p[0], y: p[1] });
 const list = <T>(v: T | T[]): T[] => (Array.isArray(v) ? v : [v]);
+
+/** 0 to 1 with a small overshoot, for something that pops in. */
+const popEase = (u: number) => 1 + 2.4 * (u - 1) ** 3 + 1.4 * (u - 1) ** 2;
+
+/** A repeatable number from 0 to 1 for an id. */
+const chance = (id: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return ((Math.imul(h ^ (h >>> 15), 2246822507) ^ (h >>> 13)) >>> 0) / 4294967296;
+};
+
+const NUMBER = /\d[\d,]*(?:\.\d+)?/g;
+
+/** When two texts differ only by a number in the same words, the text on the way from one to the other. */
+function counting(from: string, to: string): ((u: number) => string) | null {
+  const a = from.match(NUMBER), b = to.match(NUMBER);
+  if (a?.length !== 1 || b?.length !== 1 || from === to || from.replace(NUMBER, "#") !== to.replace(NUMBER, "#")) return null;
+  const [start, end] = [a[0], b[0]].map((n) => Number(n.replaceAll(",", "")));
+  const decimals = b[0].split(".")[1]?.length ?? 0;
+  const commas = a[0].includes(",") || b[0].includes(",");
+  return (u) => to.replace(b[0], () => lerp(start, end, u).toLocaleString("en-US", { useGrouping: commas, minimumFractionDigits: decimals, maximumFractionDigits: decimals }));
+}
+
+/** Where an element that keeps moving is at time `t`. A path only shifts; anything else may also turn or swell. */
+function moved(el: El, m: MotionSeg, t: number): El {
+  const s = t - m.t0;
+  const k = clamp(s / 0.6, 0, 1);
+  const wave = (seconds: number, shift = 0) => Math.sin((2 * Math.PI * s) / seconds + (m.phase + shift) * 2 * Math.PI) * k;
+  const turn = (angle: number) => (el.points ? el : { ...el, angle: el.angle + angle });
+  switch (m.kind) {
+    case "float": return E.translate(el, 0, 9 * wave(3.2));
+    case "sway": return turn(0.09 * wave(2.6));
+    case "spin": return turn((s * 2 * Math.PI) / 5);
+    case "shake": return E.translate(turn(0.05 * wave(0.23)), 5 * wave(0.17), 4 * wave(0.13, 0.3));
+    case "wander": return E.translate(turn(0.12 * wave(3.7)), 16 * wave(4.3), 13 * wave(3.1, 0.25));
+    case "blink": return { ...el, opacity: el.opacity * (1 - 0.65 * k * Math.sin(Math.PI * (s / 1.1 + m.phase)) ** 2) };
+    case "beat": {
+      if (el.points) return { ...el, strokeWidth: el.strokeWidth * (1 + 0.6 * Math.abs(wave(1.1))) };
+      const scale = 1 + 0.09 * k * Math.max(0, Math.sin((2 * Math.PI * s) / 1.1)) ** 2;
+      return E.centerOn({ ...el, width: el.width * scale, height: el.height * scale, ...(el.type === "text" ? { fontSize: el.fontSize * scale } : {}) }, E.center(el));
+    }
+    default: return el;
+  }
+}
 
 /** Cut a string at `i` UTF-16 units without splitting a surrogate pair. */
 const cut = (s: string, i: number) => {
@@ -151,6 +238,12 @@ class Builder {
   views: ViewSeg[] = [];
   pulses: { step: number; t0: number; t1: number; ids: string[] }[] = [];
   pointers: PointerSeg[] = [];
+  scenes: { step: number; t0: number; fill: SceneFill }[] = [];
+  /** the labels of elements that are in front */
+  fronts = new Set<string>();
+  motions = new Map<string, MotionSeg[]>();
+  flows: FlowSeg[] = [];
+  bursts: BurstSeg[] = [];
   /** the step (0-based) being compiled */
   step = 0;
   /** when each element has finished being drawn in */
@@ -186,13 +279,24 @@ class Builder {
   /** Runs an action starting at `t0` and returns when it is over. */
   run(a: Action, t0: number): number {
     if (a.add) {
+      let crowd: { id: string; t0: number; gap: number; n: number } | null = null;
       return list(a.add).reduce((t, spec) => {
+        const before = t;
+        if (spec.batch !== undefined) {
+          if (crowd?.id !== spec.batch) {
+            const size = list(a.add!).filter((other) => other.batch === spec.batch).length;
+            crowd = { id: spec.batch, t0: t, gap: (spec.enter ?? a.enter) === "none" ? 0 : Math.min(CROWD_GAP, CROWD_TIME / size), n: 0 };
+          }
+          t = crowd.t0 + crowd.gap * crowd.n++;
+        } else crowd = null;
         if (spec.type === "arrow") {
           for (const ref of [spec.from, spec.to]) if (typeof ref === "string") t = Math.max(t, this.drawn.get(ref) ?? t);
         }
-        const end = this.add(spec, t, spec.enter ?? a.enter ?? "draw", a.duration);
+        const enter = spec.enter ?? a.enter ?? (spec.batch === undefined ? "draw" : "pop");
+        const end = this.add(spec, t, enter, a.duration);
         this.drawn.set(spec.id, end);
-        return end;
+        if (spec.motion) this.move(spec.id, spec.motion, end, spec.batch !== undefined);
+        return spec.batch === undefined ? end : Math.max(before, end);
       }, t0);
     }
     // Nothing is changed before it has been drawn: an action whose phrase is spoken while what it acts on
@@ -201,7 +305,9 @@ class Builder {
     if (a.update) {
       let end = t0;
       for (const change of list(a.update)) {
-        end = Math.max(end, this.update(change, t0, a.duration ?? (change.along ? ALONG : FADE)));
+        const counts = typeof change.text === "string" && list(change.id).some((id) => counting(this.cur.get(id)?.originalText ?? "", change.text!));
+        end = Math.max(end, this.update(change, t0, a.duration ?? (change.along ? ALONG : counts ? COUNT : FADE)));
+        if (change.motion) for (const id of list(change.id)) if (this.cur.has(id)) this.move(id, change.motion, t0, list(change.id).length > 1);
       }
       return end;
     }
@@ -210,6 +316,8 @@ class Builder {
     if (a.point) return this.point(a.point, t0, a.duration ?? 1.2);
     if (a.send) return this.send(a.send, t0, a.duration);
     if (a.pulse) return this.pulse(list(a.pulse), t0, a.duration ?? 0.6);
+    if (a.flow) return this.flow(a.flow, t0);
+    if (a.burst) return this.burst(a.burst, t0);
     return t0;
   }
 
@@ -221,6 +329,8 @@ class Builder {
     if (a.pulse) return ids(a.pulse);
     if (a.point) return ids(a.point);
     if (a.send) return ids(typeof a.send === "object" && !Array.isArray(a.send) ? a.send.along : a.send);
+    if (a.flow) return ids(typeof a.flow === "object" && !Array.isArray(a.flow) ? a.flow.along : a.flow);
+    if (a.burst) return ids(typeof a.burst === "object" && !Array.isArray(a.burst) ? a.burst.from : a.burst);
     if (a.camera && typeof a.camera === "object" && "fit" in a.camera && a.camera.fit !== "all") return a.camera.fit;
     return [];
   }
@@ -270,7 +380,7 @@ class Builder {
         const file = this.images.get(imageKey(spec));
         if (!file) return [];
         const width = spec.width ?? (spec.height === undefined ? file.width : spec.height * file.width / file.height);
-        return [E.makeImage({ ...spec, width, height: spec.height ?? (width * file.height) / file.width }, file.fileId)];
+        return E.makeNamedImage({ ...spec, width, height: spec.height ?? (width * file.height) / file.width }, file.fileId);
       }
     }
   }
@@ -284,6 +394,7 @@ class Builder {
       this.links.set(el.id, { spec, from: ref(spec.from!), to: ref(spec.to!) });
     }
     if (label) this.labels.set(el.id, label.id);
+    if (label && spec.front) this.fronts.add(label.id);
     if (spec.type === "math") this.math.set(el.id, spec);
     if (spec.type === "line" && spec.p !== undefined) this.plots.set(el.id, E.parameterizedLine(spec, el));
     this.specs.set(el.id, spec);
@@ -292,7 +403,18 @@ class Builder {
       for (const e of [el, label]) if (e) this.seg(e.id, { t0, t1: t0, end: e });
       return t0;
     }
-    if (enter === "fade" || spec.type === "image") {
+    // a picture pops in; scenery as wide as the board only fades
+    if ((enter === "pop" || (enter === "draw" && spec.type === "image")) && !el.points && el.width < this.canvas.w * 0.7) {
+      const t1 = t0 + (duration ?? POP);
+      const c = E.center(el);
+      this.seg(el.id, { t0, t1, end: el, fn: (t) => {
+        const u = progress(t, t0, t1), scale = 0.5 + 0.5 * popEase(u);
+        return E.centerOn({ ...el, width: el.width * scale, height: el.height * scale, opacity: el.opacity * clamp(u * 3, 0, 1), ...(el.type === "text" ? { fontSize: el.fontSize * scale } : {}) }, c);
+      } });
+      if (label) this.seg(label.id, { t0, t1, end: label, fn: (t) => ({ ...label, opacity: label.opacity * minJerk(progress(t, t0, t1)) }) });
+      return t1;
+    }
+    if (enter === "fade" || enter === "pop" || spec.type === "image") {
       const t1 = t0 + (duration ?? FADE);
       for (const e of [el, label]) {
         if (e) this.seg(e.id, { t0, t1, end: e, fn: (t) => ({ ...e, opacity: e.opacity * minJerk(progress(t, t0, t1)) }) });
@@ -439,11 +561,14 @@ class Builder {
         target.width = u.width ?? base.width;
         target.height = u.height ?? base.height;
       }
+      const count = u.text !== undefined && base.type === "text" ? counting(base.originalText, u.text) : null;
       if ((u.text !== undefined || u.fontSize !== undefined) && base.type === "text" && !base.containerId) {
         const fontSize = u.fontSize ?? base.fontSize;
         const rebuilt = E.makeText({ id, type: "text", x: target.x, y: target.y, text: u.text ?? base.originalText, fontSize, fontFamily: E.fontName(base.fontFamily), textAlign: base.textAlign });
         target = { ...target, text: rebuilt.text, originalText: rebuilt.originalText, width: rebuilt.width, height: rebuilt.height, fontSize };
       }
+      const swapped = u.svg && base.type === "image" ? this.images.get(swapKey(u.svg))?.fileId : undefined;
+      if (swapped) target.fileId = swapped;
       const formula = this.math.get(id);
       const retypeset = formula && u.tex !== undefined && u.tex !== formula.tex;
       if (formula && (retypeset || u.strokeColor !== undefined || u.fontSize !== undefined)) {
@@ -501,10 +626,13 @@ class Builder {
           strokeColor: lerpColor(start.strokeColor, target.strokeColor, k),
           backgroundColor: lerpColor(start.backgroundColor, target.backgroundColor, k),
           ...(base.type === "text" ? { fontSize: lerp(start.fontSize, target.fontSize, k) } : {}),
+          ...(count ? { text: count(k), originalText: count(k) } : {}),
         };
       };
       let fn = blend;
-      if (retypeset) {
+      if (swapped) {
+        fn = (t) => ({ ...blend(t), fileId: ease(t) < 0.5 ? base.fileId : swapped });
+      } else if (retypeset) {
         // one picture cannot turn into another, so the old formula fades out and the new one in
         fn = (t) => {
           const k = ease(t);
@@ -583,6 +711,13 @@ class Builder {
         else present.set(id, E.centerOn({ ...el, width: el.width * scale, height: el.height * scale, ...(el.type === "text" ? { fontSize: el.fontSize * scale } : {}) }, E.center(el)));
       }
     }
+    for (const [id, motions] of this.motions) {
+      const el = present.get(id);
+      if (!el) continue;
+      let motion: MotionSeg | undefined;
+      for (const m of motions) if (m.step <= upTo && m.t0 <= t) motion = m;
+      if (motion) present.set(id, moved(el, motion, t));
+    }
     for (const el of elements) {
       if (el.type !== "arrow" || !(el.startBinding || el.endBinding) || t < this.drawn.get(el.id)!) continue;
       present.set(el.id, this.attachedArrow(present.get(el.id)!, this.links.get(el.id)!, present));
@@ -637,9 +772,118 @@ class Builder {
     return t1;
   }
 
+  // ---------------------------------------------------------------- scenes and what goes on by itself
+
+  /** What was on the canvas leaves, the view returns to the whole board and the background changes. */
+  scene(fill: SceneFill, t0: number) {
+    const owned = new Set(this.labels.values());
+    const ids = [...this.cur.keys()].filter((id) => !owned.has(id));
+    if (ids.length) this.remove(ids, t0, 0);
+    for (const flow of this.flows) flow.t1 = Math.min(flow.t1, t0);
+    if (this.views.length || this.scenes.length) this.views.push({ step: this.step, t0, t1: t0, from: this.canvas, to: this.canvas });
+    this.scenes.push({ step: this.step, t0, fill });
+  }
+
+  fillAt(t: number, upTo: number): SceneFill | null {
+    let i = -1;
+    this.scenes.forEach((scene, k) => { if (scene.step <= upTo && (scene.t0 <= t || k === 0)) i = k; });
+    if (i < 0) return null;
+    return this.scenes[i].fill;
+  }
+
+  private move(id: string, kind: Motion, t0: number, apart: boolean) {
+    this.motions.set(id, [...(this.motions.get(id) ?? []), { step: this.step, t0, kind, phase: apart ? chance(id) : 0 }]);
+  }
+
+  private flow(value: NonNullable<Action["flow"]>, t0: number): number {
+    const { along, ...spec } = typeof value === "object" && !Array.isArray(value) ? value : { along: value };
+    if (Array.isArray(along) && Array.isArray(along[0])) {
+      if (spec.count !== 0) this.flows.push({ step: this.step, t0, t1: Infinity, id: null, path: (along as Point[]).map(asPt), spec });
+      return t0;
+    }
+    for (const id of list(along as string | string[])) {
+      for (const flow of this.flows) if (flow.id === id) flow.t1 = Math.min(flow.t1, t0);
+      if (spec.count !== 0) this.flows.push({ step: this.step, t0, t1: Infinity, id, spec });
+    }
+    return t0;
+  }
+
+  private burst(value: NonNullable<Action["burst"]>, t0: number): number {
+    const { from, color, emoji } = typeof value === "object" && !Array.isArray(value) ? value : { from: value, color: undefined, emoji: undefined };
+    const box = Array.isArray(from) ? { x: from[0], y: from[1], w: 0, h: 0 } : this.bounds([from]);
+    if (!box) return t0;
+    const hex = color && color in PALETTE ? PALETTE[color as ColorName][0] : color;
+    this.bursts.push({
+      step: this.step, t0, center: { x: box.x + box.w / 2, y: box.y + box.h / 2 }, radius: Math.min(220, Math.max(box.w, box.h) * 0.45),
+      colors: hex ? [hex] : ["#ffa94d", "#ffd43b"], emoji,
+    });
+    return t0 + BURST;
+  }
+
+  /** A dot or a small emoji, `size` across, with its middle at `c`. */
+  private mark(id: string, c: Pt, size: number, color: string, opacity: number, emoji?: string): El[] {
+    const file = emoji && this.images.get(emojiKey(emoji));
+    const box = { id, x: c.x - size / 2, y: c.y - size / 2, width: size, height: size, opacity: Math.round(opacity) };
+    if (file) return [E.makeImage({ ...box, type: "image" }, file.fileId)];
+    return E.makeShape({ ...box, type: "ellipse", strokeColor: color, backgroundColor: color, roughness: 0, strokeWidth: 1 });
+  }
+
+  /** The dots of every stream and the sparks of every burst at time `t`, over the elements as they are then. */
+  marksAt(elements: El[], t: number, upTo: number): El[] {
+    const marks: El[] = [];
+    this.flows.forEach((flow, k) => {
+      if (flow.step > upTo || t < flow.t0 || t >= flow.t1) return;
+      const line = elements.find((el) => el.id === flow.id);
+      if (!flow.path && (!line?.points || line.opacity <= 5)) return;
+      const { color, emoji, reverse, speed = 1, size = emoji ? 36 : 16 } = flow.spec;
+      const given = flow.path ?? E.scenePoints(line!);
+      const pts = reverse ? reversePath(given) : given;
+      const length = polylineLength(pts);
+      if (length < 1) return;
+      const hex = color && color in PALETTE ? PALETTE[color as ColorName][0] : color ?? line?.strokeColor ?? "#ffd43b";
+      // a path that is not drawn shows faintly, so that its dots read as one stream
+      if (flow.path) {
+        const reach = partialPolyline(flow.path, clamp(((t - flow.t0) * FLOW_SPEED * speed) / length, 0.01, 1));
+        marks.push(E.makeLine({ id: `flow-${k}`, type: "line", points: reach.map((p): Point => [p.x, p.y]), strokeColor: hex, strokeWidth: 3, roughness: 0, opacity: 30 }));
+      }
+      const count = flow.spec.count ?? clamp(Math.round(length / FLOW_GAP), 2, 14);
+      const travelled = ((t - flow.t0) * FLOW_SPEED * speed) / length;
+      for (let i = 0; i < count; i++) {
+        const gone = travelled - i / count;
+        if (gone < 0) continue;
+        const u = gone % 1;
+        const ends = clamp(Math.min(u, 1 - u) / 0.06, 0, 1);
+        marks.push(...this.mark(`flow-${k}-${i}`, partialPolyline(pts, u).at(-1)!, size, hex, ends * (line?.opacity ?? 100), emoji));
+      }
+    });
+    this.bursts.forEach((burst, k) => {
+      if (burst.step > upTo || t < burst.t0 || t >= burst.t0 + BURST) return;
+      const u = progress(t, burst.t0, burst.t0 + BURST), out = 1 - (1 - u) ** 3;
+      for (let i = 0; i < BURST_SPARKS; i++) {
+        const own = chance(`${k}/${i}`), angle = ((i + own * 0.7) / BURST_SPARKS) * 2 * Math.PI;
+        const r = burst.radius + out * (70 + 90 * own);
+        const size = (burst.emoji ? 40 : 18) * (1 - 0.6 * u) * (0.7 + 0.6 * own);
+        marks.push(...this.mark(`burst-${k}-${i}`, { x: burst.center.x + r * Math.cos(angle), y: burst.center.y + r * Math.sin(angle) }, size, burst.colors[i % burst.colors.length], 100 * (1 - u * u), burst.emoji));
+      }
+    });
+    return marks.map((el, i) => ({ ...el, index: E.fractionalIndex(this.order.length + elements.length + i) }));
+  }
+
   // ---------------------------------------------------------------- camera and pointer
 
+  /** The view, closing in a little by itself while a scene is watched. */
   viewAt(t: number, upTo: number): Rect {
+    const view = this.cameraAt(t, upTo);
+    let since = -1;
+    for (const { step, t0 } of this.scenes) if (step <= upTo && t0 <= t) since = Math.max(since, t0);
+    if (since < 0) return view;
+    for (const { step, t0, t1 } of this.views) if (step <= upTo && t0 <= t) since = Math.max(since, t1);
+    if (t <= since) return view;
+    const k = PUSH_IN * (1 - Math.exp(-(t - since) / PUSH_IN_TIME));
+    return { x: view.x + (view.w * k) / 2, y: view.y + (view.h * k) / 2, w: view.w * (1 - k), h: view.h * (1 - k) };
+  }
+
+  private cameraAt(t: number, upTo: number): Rect {
     let view: ViewSeg | undefined;
     for (const seg of this.views) {
       if (seg.step <= upTo && seg.t0 <= t && (!view || seg.t0 >= view.t0)) view = seg;
@@ -666,11 +910,15 @@ class Builder {
       if (!b) return t0;
       const pad = spec.padding ?? 80;
       // the part of the picture above the captions is what has to hold it
-      const clear = this.captions ? 1 - CAPTION_SHARE : 1;
+      const clear = this.captions && !this.scenes.length ? 1 - CAPTION_SHARE : 1;
       const w = Math.max(1, b.w + pad * 2, ((b.h + pad * 2) * aspect) / clear);
       const h = w / aspect;
       to = { x: b.x + b.w / 2 - w / 2, y: b.y + b.h / 2 - (h * clear) / 2, w, h };
     } else to = { x: spec.x, y: spec.y, w: spec.width, h: spec.width / aspect };
+    if (this.scenes.length) {
+      const w = Math.min(to.w, this.canvas.w), h = w / aspect;
+      to = { x: clamp(to.x + (to.w - w) / 2, 0, this.canvas.w - w), y: clamp(to.y + (to.h - h) / 2, 0, this.canvas.h - h), w, h };
+    }
     this.views.push({ step: this.step, t0, t1: t0 + duration, from: this.viewAt(t0, this.step), to });
     return t0 + duration;
   }
@@ -752,6 +1000,7 @@ export function timeline(script: Script, images: Map<string, ImageInfo>, formula
     const start = Math.max(free, busy - OVERLAP);
     b.step = stepStarts.length;
     stepStarts.push(start);
+    if (step.scene) b.scene(step.scene, start);
     let done = start;
     for (const c of voice?.captions ?? []) captions.push({ t0: start + c.t0, t1: start + c.t1, text: c.text });
 
@@ -777,7 +1026,10 @@ export function timeline(script: Script, images: Map<string, ImageInfo>, formula
     if (step.pause) free = Math.max(free, busy) + step.pause;
     stepEnds.push(Math.max(free, busy - OVERLAP) - STEP_END);
   }
-  const tracks = b.order.map((id) => b.tracks.get(id)!.sort((x, y) => x.t0 - y.t0));
+  // a scene's words, and the labels of the chips they are on, are drawn last
+  const inFront = (id: string) => !!b.specs.get(id)?.front || b.fronts.has(id);
+  const stacked = b.order.some(inFront) ? [...b.order.filter((id) => !inFront(id)), ...b.order.filter(inFront)] : b.order;
+  const tracks = stacked.map((id) => b.tracks.get(id)!.sort((x, y) => x.t0 - y.t0));
   const duration = Math.max(free, busy) + TAIL;
   stepEnds[stepEnds.length - 1] = duration;
 
@@ -812,8 +1064,14 @@ export function timeline(script: Script, images: Map<string, ImageInfo>, formula
       if (el) els.push(el);
     }
     const lastCaption = upTo === Infinity ? Infinity : (stepEnds[upTo] ?? Infinity);
+    const placed = b.frameElements(els, t, upTo);
+    const marks = b.marksAt(placed, t, upTo);
+    // under a scene's words, whose order on the canvas follows their place in the list
+    const words = placed.findIndex((el) => inFront(el.id));
+    const elements = words < 0 ? [...placed, ...marks] : [...placed.slice(0, words), ...marks, ...placed.slice(words)];
     return {
-      elements: b.frameElements(els, t, upTo),
+      elements: words < 0 && !marks.length ? placed : words < 0 ? elements : elements.map((el, i) => ({ ...el, index: E.fractionalIndex(i) })),
+      fill: b.fillAt(t, upTo),
       view: b.viewAt(t, upTo),
       pointers: pointersAt(t, upTo),
       caption: captions.find((c) => t >= c.t0 && t < c.t1 && c.t0 < lastCaption)?.text ?? null,

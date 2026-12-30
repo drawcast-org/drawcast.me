@@ -45,7 +45,7 @@ const CHATGPT_URI = "ui://drawcast/player-chatgpt.html";
 const APP_MIME = "text/html;profile=mcp-app";
 const CHATGPT_MIME = "text/html+skybridge";
 const PATTERN_TOPICS = ["structures", "timeline", "illustration", "flow", "comparison", "chart", "relationship", "evolving-scene", "before-after", "cross-section", "derivation"] as const;
-export const TOPICS = ["practice", "script", "pie", "plots", "math", "elements", "actions", "layout", ...PATTERN_TOPICS, "full"] as const;
+export const TOPICS = ["practice", "script", "pie", "plots", "math", "elements", "actions", "layout", "voice", ...PATTERN_TOPICS, "full"] as const;
 const INSTRUCTIONS = "Drawcast draws an animated whiteboard in the chat to explain how something works. Call read_drawcast_guide before writing a script, then show_drawcast.";
 
 /**
@@ -116,6 +116,9 @@ function playerPage(base: string): string {
 <style>
   .dc-board { container-type: inline-size; background: #fff; border-radius: 10px; overflow: hidden; border: 1px solid rgba(0,0,0,.1); }
   .dc-board > .dc-stage { background: transparent; border: 0; border-radius: 0; }
+  .dc-board.dc-scenes { background: #0b0d14; border-color: transparent; }
+  .dc-board.dc-scenes .dc-board-inset { display: none; }
+  .dc-scenes .dc-caption { background: transparent; font-weight: 700; font-size: clamp(14px, 2.9cqw, 28px); }
   .dc-board-title[hidden] { display: none; }
   .dc-board-title { display: block; width: 100%; height: clamp(36px, calc(5cqw + 4px), 56px); }
   .dc-board-inset { height: clamp(8px, 1.25cqw, 12px); background: var(--dc-canvas-background, #fff); }
@@ -319,7 +322,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       voiced = " The viewer hears the recorded narration: the player has no mute. If a recording can't be fetched (links expire), the browser's voice reads it instead.";
     }
     if (speed !== undefined) Object.assign(request, { speed });
-    const playing = `Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).${voiced}`;
+    const playing = `Playing the whiteboard in the chat (${steps} step${steps === 1 ? "" : "s"}).${voiced}${warnings.length ? " It plays well as it is. These are notes for a later version, so do not send the script again for them:" : ""}`;
     const player = { drawcast: request };
     if (output === "player") return { ...text([playing, ...warnings].join("\n")), _meta: player };
 

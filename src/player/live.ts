@@ -16,7 +16,7 @@
 import "./main.ts";
 import { captionCues, captionPages, type CaptionCue, type CaptionPage } from "./captions.ts";
 import { estimateNarration, fitStep } from "./timing.ts";
-import { drawHeading, headingBackground, scriptHeading } from "./heading.ts";
+import { drawHeading, hasScenes, headingBackground, scriptHeading } from "./heading.ts";
 import { EXPORT_PAGE, MAX_LINK, packRequest, type LiveRequest } from "./share.ts";
 import {
   activeTranscriptPosition,
@@ -161,7 +161,8 @@ async function paintAt(t: number) {
   }
   painting = true;
   try {
-    const text = await drawcast.show(t);
+    const shown = await drawcast.show(t);
+    const text = shown ?? lines.find((cue) => t >= cue.t0 && t < cue.t1)?.text ?? null;
     const line = text ? fitCaption(text, t) : "";
     if (caption.textContent !== line) caption.textContent = line;
     caption.hidden = !text;
@@ -922,6 +923,7 @@ async function play(request: LiveRequest) {
     headingFill = headingBackground(request.script.canvas?.background);
     board.style.setProperty("--dc-canvas-background", headingFill);
     boardTitle.hidden = !heading;
+    board.classList.toggle("dc-scenes", hasScenes(request.script));
     boardTitle.setAttribute("aria-label", heading);
     paintHeading();
     const narration: (StepAudio | null)[] = voice?.steps ? voice.steps : voice
@@ -937,7 +939,7 @@ async function play(request: LiveRequest) {
     }
     // which voice reads this one, for the page at drawcast.me/voice and the tests
     root.dataset.voice = voice?.steps ? `own-${spokenLanguage(request.script)}` : voice ? "recorded" : "browser";
-    lines = captionCues(narration, schedule.stepStarts);
+    lines = captionCues(narration, schedule.stepStarts, hasScenes(request.script));
     captionStrip.hidden = !captions || lines.length === 0;
     lang = /[\u3400-\u9fff]/.test(lines.map((l) => l.text).join("")) ? "zh-CN" : "en-US";
     transcriptSteps = buildTranscript(request.script, narration, schedule);

@@ -17,7 +17,8 @@ import { arrowCourse, arrowLabelCenter, type ArrowEnd } from "../shared/arrows.t
 import { type Slice, followingSlice, separateSlices, sliceBounds } from "../shared/slice.ts";
 import type { ResolvedGeometry } from "./expand.ts";
 import type { FormulaCache } from "../math/typeset.ts";
-import { DEFAULT_CANVAS, type ElementSpec, PALETTE, type Point, type Script, type TextAlign, alignOffset, isShapeCenter } from "../shared/types.ts";
+import { PLACE_NAMES } from "../shared/scenery.ts";
+import { DEFAULT_CANVAS, type ElementSpec, MOTIONS, PALETTE, SCENES, type Point, type Script, type TextAlign, alignOffset, isShapeCenter } from "../shared/types.ts";
 
 export interface Report {
   errors: string[];
@@ -166,7 +167,7 @@ const ELEMENT_KEYS: Record<string, string[]> = {
   arrow: ["from", "to", "via", "rounded", "label", "fontSize", "fontFamily", "startArrowhead", "endArrowhead"],
   line: ["points", "closed", "rounded", "fn", "p", "domain", "range", "x", "y", "width", "height"],
   freedraw: ["points"],
-  image: ["x", "y", "width", "height", "src", "svg", "on"],
+  image: ["x", "y", "width", "height", "src", "svg", "on", "label", "fontSize", "fontFamily"],
   axes: ["x", "y", "width", "height", "domain", "range", "xTicks", "yTicks", "xLabel", "yLabel", "fontSize"],
 };
 const ENUMS: Record<string, readonly unknown[]> = {
@@ -176,10 +177,11 @@ const ENUMS: Record<string, readonly unknown[]> = {
   textAlign: ["left", "center", "right"],
   startArrowhead: ["arrow", "triangle", "bar", "dot", null],
   endArrowhead: ["arrow", "triangle", "bar", "dot", null],
-  enter: ["draw", "fade", "none"],
+  enter: ["draw", "pop", "fade", "none"],
+  motion: MOTIONS,
   color: Object.keys(PALETTE),
 };
-const VERBS = ["add", "update", "remove", "camera", "point", "send", "pulse"];
+const VERBS = ["add", "update", "remove", "camera", "point", "send", "pulse", "flow", "burst"];
 const PATHS = ["arrow", "line", "freedraw"];
 const IMAGE_TYPES = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"];
 const COLOR = /^(transparent|#[0-9a-f]{3}|#[0-9a-f]{6}|#[0-9a-f]{8})$/i;
@@ -310,9 +312,12 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
     return value;
   };
   const used = new Set<string>();
+  /** whether a step has opened a scene, in which layout is looked after when the script is written out */
+  let inScene = false;
   const steps = script.steps as unknown[];
   const movesCamera = steps.some((s) => isObject(s) && Array.isArray(s.do) && s.do.some((a) => isObject(a) && a.camera !== undefined));
-  const captions = script.captions !== false && steps.some((s) => isObject(s) && typeof s.say === "string");
+  // the chat gives the captions a strip of their own; elsewhere they cover the bottom of the picture
+  const captions = !readability && script.captions !== false && steps.some((s) => isObject(s) && typeof s.say === "string");
   /** captions cover the bottom of the picture */
   const floor = canvas.height * (captions ? 0.86 : 1);
   const minGap = 24 * canvas.width / DEFAULT_CANVAS.width;
@@ -334,7 +339,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
     return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
   };
   const checkScene = () => {
-    if (!readability || !sceneEnd) return;
+    if (!readability || !sceneEnd || inScene) return;
     const where = `${sceneEnd} (the view as this scene ends)`;
     sceneEnd = null;
     const room = { ...view, h: view.h * (captions ? 0.86 : 1) };
@@ -372,6 +377,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
   };
 
   const checkReadability = (where: string, changed: Set<string>, moved: boolean) => {
+    if (inScene) return;
     const checked = new Set<string>();
     for (const id of changed) {
       checked.add(id);
@@ -385,7 +391,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
         if (overlaps(a, b)) {
           if (labels && !el.angle && !other.angle && labelsCoverEachOther(a, b)) {
             fail(where, `labels ${quote(id)} and ${quote(otherId)} cover each other. Move one label or shorten its text.`);
-          } else if (labels || (moved && !inside(a, b) && !inside(b, a))) {
+          } else if (labels || (moved && el.labelled && other.labelled && !inside(a, b) && !inside(b, a))) {
             warn(where, `${quote(id)} and ${quote(otherId)} overlap. Move one element clear or shorten the label.`);
           }
           continue;
@@ -429,10 +435,16 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
     for (const [key, allowed] of Object.entries(ENUMS)) {
       if (el[key] !== undefined && !allowed.includes(el[key])) fail(where, `${key} must be one of ${allowed.map(quote).join(", ")} (got ${quote(el[key])}).`);
     }
-    for (const [key, lo, hi] of [["strokeWidth", 0.5, 20], ["roughness", 0, 3], ["opacity", 0, 100], ["fontSize", 8, 400]] as const) {
+    for (const [key, lo, hi] of [["strokeWidth", 0.5, 80], ["roughness", 0, 3], ["opacity", 0, 100], ["fontSize", 8, 400]] as const) {
       if (el[key] !== undefined && !(isNumber(el[key]) && el[key] >= lo && el[key] <= hi)) fail(where, `${key} must be a number from ${lo} to ${hi}.`);
     }
     if (el.angle !== undefined && !isNumber(el.angle)) fail(where, "angle must be a number (radians).");
+  };
+
+  /** The colour or emoji of what streams along a path or flies out of a burst. */
+  const checkMark = (where: string, spec: Record<string, unknown>) => {
+    if (spec.color !== undefined && !(typeof spec.color === "string" && (Object.hasOwn(PALETTE, spec.color) || isColor(spec.color)))) fail(where, `"color" must be a colour name (${Object.keys(PALETTE).join(", ")}) or a hex colour.`);
+    if (spec.emoji !== undefined && !(typeof spec.emoji === "string" && spec.emoji.trim())) fail(where, `"emoji" must be an emoji.`);
   };
 
   /** An arrow end or a pointer target: an element on the canvas, or a point. */
@@ -449,10 +461,10 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
   const place = (where: string, id: string, type: string, base: Box | null, anchor: Omit<Live, "type" | "box"> = {}, onAxes?: string) => {
     const slice = base && sliceAt(base, anchor);
     const box = slice ? sliceBounds(slice) : base && rotatedBox(base, type, anchor.angle);
-    if (box && !movesCamera) {
+    if (box && !movesCamera && !inScene && (!readability || type === "text" || type === "math")) {
       if (box.x < 0 || box.y < 0 || box.x + box.w > canvas.width || box.y + box.h > canvas.height) {
         warn(where, `extends past the canvas (${canvas.width} x ${canvas.height}); it spans ${span(box)}.`);
-      } else if (box.y + box.h > floor) {
+      } else if (!readability && box.y + box.h > floor) {
         warn(where, `sits under the captions, which cover the canvas below y ${Math.round(floor)}; it spans ${span(box)}. Move it up, or set "captions": false.`);
       }
     }
@@ -460,6 +472,8 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
     if (box && type !== "line") {
       for (const [otherId, other] of live) {
         if (!other.box || other.type === "line") continue;
+        // pictures may touch, stack and sit in scenery: only words and scales have to stay clear
+        if (readability && !(anchor.labelled && other.labelled) && ![type, other.type].some((t) => t === "math" || t === "axes")) continue;
         if (readability && (anchor.opacity === 0 || other.opacity === 0 || (type === "text" && other.type === "text"))) continue;
         const a = box;
         const otherSlice = sliceAt(other.box, other);
@@ -486,7 +500,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
     const type = el.type;
     if (typeof type !== "string" || !TYPES.includes(type)) return fail(where, `"type" must be one of ${TYPES.join(", ")} (got ${quote(el.type)}).`);
     const styles = type === "axes" ? ["color", "strokeColor", "strokeWidth", "opacity", "angle"] : STYLE;
-    unknownKeys(where, el, ["id", "type", ...ELEMENT_KEYS[type], ...styles, "enter"]);
+    unknownKeys(where, el, ["id", "type", ...ELEMENT_KEYS[type], ...styles, "enter", "motion", "batch", "front", "labelColor"]);
     checkStyle(where, el);
     for (const key of ["rounded", "closed"]) {
       if (el[key] !== undefined && typeof el[key] !== "boolean") fail(where, `${key} must be true or false.`);
@@ -521,7 +535,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
         const fontSize = isNumber(el.fontSize) ? el.fontSize : 20;
         const room = Math.max(10, el.width! * LABEL_ROOM[type] - 20);
         const lines = el.label.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil((widthEm(line, el.fontFamily) * fontSize) / room)), 0);
-        if (lines * fontSize * LINE_HEIGHT + 12 > el.height! * (type === "rectangle" ? 1 : 0.75)) {
+        if (!el.front && lines * fontSize * LINE_HEIGHT + 12 > el.height! * (type === "rectangle" ? 1 : 0.75)) {
           warn(where, `the label ${quote(el.label)} needs about ${lines} line(s) and will not fit; make the shape wider or taller, or shorten the label.`);
         }
       }
@@ -638,7 +652,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
             length += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
             covered += insideLength(path[i - 1], path[i], label);
           }
-          if (length - covered < 50) {
+          if (length - covered < 50 && !inScene) {
             warn(where, `the label ${quote(el.label)} spans about ${Math.round(covered)} of the arrow's ${Math.round(length)} units: it will cover the arrow. Move the ends apart, or put the label beside the arrow.`);
           }
         }
@@ -700,6 +714,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
 
   /** Warns when a new arrow crosses an arrow already there, or runs through something that is not one of its ends. */
   const crossings = (where: string, id: string) => {
+    if (inScene) return;
     const mine = live.get(id)!.arrow!;
     const path = course(mine);
     if (!path) return;
@@ -735,7 +750,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
 
   const checkUpdate = (where: string, u: unknown, seen?: Set<string>, changed?: Set<string>) => {
     if (!isObject(u)) return fail(where, `each update must be an object with an "id".`);
-    unknownKeys(where, u, ["id", "x", "y", "dx", "dy", "width", "height", "p", "text", "tex", "label", "along", "span", "fontSize", ...STYLE]);
+    unknownKeys(where, u, ["id", "x", "y", "dx", "dy", "width", "height", "p", "text", "tex", "label", "along", "span", "fontSize", "motion", "svg", ...STYLE]);
     checkStyle(where, u);
     plainText(where, "text", u.text);
     const ids = Array.isArray(u.id) ? u.id : [u.id];
@@ -790,6 +805,7 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
       if (u.text !== undefined && el.type !== "text") {
         fail(where, `"text" can only replace the content of a text element; ${quote(target)} is a ${el.type}${el.type === "math" ? `, whose formula is replaced with "tex"` : ""}.`);
       }
+      if (u.svg !== undefined && el.type !== "image") fail(where, `only a picture can become another picture; ${quote(target)} is a ${el.type}.`);
       if (u.tex !== undefined && el.type !== "math") fail(where, `"tex" can only replace the formula of a math element; ${quote(target)} is a ${el.type}.`);
       if (el.type === "math" && (u.width !== undefined || u.height !== undefined)) fail(where, `${quote(target)} is a formula, which cannot be stretched: its size is the fontSize it was added with.`);
       if (u.label !== undefined && !el.labelled) {
@@ -840,7 +856,15 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
   steps.forEach((value, si) => {
     const at = `step ${si + 1}`;
     if (!isObject(value)) return fail(at, "a step must be an object.");
-    unknownKeys(at, value, ["say", "do", "pause", "duration"]);
+    unknownKeys(at, value, ["scene", "say", "do", "pause", "duration"]);
+    if (value.scene !== undefined) {
+      if (Array.isArray(value.scene)) {
+        checkScene();
+        inScene = true;
+        live.clear();
+        view = { x: 0, y: 0, w: canvas.width, h: canvas.height };
+      } else fail(at, `"scene" must be one of ${[...PLACE_NAMES, ...Object.keys(SCENES)].map(quote).join(", ")}, or [top, bottom] as two hex colours (got ${quote(value.scene)}).`);
+    }
     const say = value.say;
     if (say !== undefined && (typeof say !== "string" || !tokens(say).length)) fail(at, `"say" must be text with at least one word.`);
     else if (typeof say === "string" && LATEX.test(say)) {
@@ -966,6 +990,30 @@ export async function check(input: unknown, baseDir: string, geometry?: Resolved
           const el = live.get(target as string)!;
           if (!PATHS.includes(el.type)) fail(where, `"send" runs along arrows and lines; ${quote(target)} is a ${el.type}. To move it, use "update" with "along".`);
         }
+      } else if (raw.flow !== undefined) {
+        const f = raw.flow;
+        const spec: Record<string, unknown> = isObject(f) ? f : { along: f };
+        unknownKeys(where, spec, ["along", "color", "emoji", "count", "size", "speed", "reverse"]);
+        checkMark(where, spec);
+        if (spec.reverse !== undefined && typeof spec.reverse !== "boolean") fail(where, `"reverse" must be true or false.`);
+        for (const [key, lo, hi] of [["count", 0, 40], ["size", 2, 200], ["speed", 0.1, 8]] as const) {
+          if (spec[key] !== undefined && !(isNumber(spec[key]) && spec[key] >= lo && spec[key] <= hi)) fail(where, `${key} must be a number from ${lo} to ${hi}.`);
+        }
+        if (Array.isArray(spec.along) && Array.isArray(spec.along[0])) {
+          if (spec.along.length < 2 || !spec.along.every(isPoint)) fail(where, `"flow" along points needs at least two, [[x, y], ...].`);
+          return;
+        }
+        const ids = [spec.along].flat();
+        if (!ids.length) fail(where, `"flow" needs the id of an arrow or line, or a list of them.`);
+        for (const target of ids) {
+          if (!checkRef(where, "flow", typeof target === "string" ? target : undefined)) continue;
+          if (!PATHS.includes(live.get(target as string)!.type)) fail(where, `"flow" streams along arrows and lines; ${quote(target)} is a ${live.get(target as string)!.type}.`);
+        }
+      } else if (raw.burst !== undefined) {
+        const spec: Record<string, unknown> = isObject(raw.burst) ? raw.burst : { from: raw.burst };
+        unknownKeys(where, spec, ["from", "color", "emoji"]);
+        checkMark(where, spec);
+        checkRef(where, "burst", spec.from);
       } else if (raw.pulse !== undefined) {
         const ids = Array.isArray(raw.pulse) ? raw.pulse : [raw.pulse];
         if (!ids.length) fail(where, `"pulse" needs at least one element id.`);

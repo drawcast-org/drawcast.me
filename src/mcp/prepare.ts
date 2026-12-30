@@ -4,6 +4,7 @@
  */
 import { check, type Report } from "../format/check.ts";
 import { expand, type ResolvedGeometry } from "../format/expand.ts";
+import { writeOut } from "../format/shorthand.ts";
 import type { PrepareRequest } from "../player/main.ts";
 import { typesetFormulas } from "../math/formulas.ts";
 import type { FormulaCache } from "../math/typeset.ts";
@@ -39,7 +40,8 @@ function fileImages(input: unknown): string[] {
   return found;
 }
 
-export async function preparePreview(input: unknown): Promise<Preview> {
+export async function preparePreview(given: unknown): Promise<Preview> {
+  const input = writeOut(given);
   const files = fileImages(input);
   if (files.length) return { report: { errors: files, warnings: [] } };
   const geometry: ResolvedGeometry = new WeakMap();

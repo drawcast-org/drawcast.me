@@ -6,7 +6,7 @@
  */
 import { convertToExcalidrawElements, exportToCanvas } from "@excalidraw/excalidraw";
 import { type ColorSpace, avcCodecs } from "../shared/h264.ts";
-import { DEFAULT_CANVAS, imageKey, type Formula, type Script, type StepAudio } from "../shared/types.ts";
+import { DEFAULT_CANVAS, imageKey, type Formula, type SceneFill, type Script, type StepAudio } from "../shared/types.ts";
 import { type FormulaFile, type Frame, type ImageInfo, type Pointer, type Schedule, type Timeline, timeline } from "./compile.ts";
 import type { Rect } from "./elements.ts";
 
@@ -37,7 +37,7 @@ interface Surface {
   stage: HTMLCanvasElement;
   /** Excalidraw's picture of the elements, kept for the frames in which only the pointer or caption moves */
   board: HTMLCanvasElement | null;
-  scene: Pick<Frame, "elements" | "view"> | null;
+  scene: Pick<Frame, "elements" | "view" | "fill"> | null;
   frameKey: string;
 }
 
@@ -82,10 +82,11 @@ const cameraFrame = (view: Rect) => ({
   locked: false,
 });
 
-const drawBoard = (elements: readonly unknown[], view: Rect) =>
+/** Excalidraw's picture of the elements, clear where a scene's own background shows through. */
+const drawBoard = (elements: readonly unknown[], view: Rect, clear: boolean) =>
   exportToCanvas({
     elements: elements as any,
-    appState: { exportBackground: true, viewBackgroundColor: request.script.canvas?.background ?? DEFAULT_CANVAS.background },
+    appState: { exportBackground: !clear, viewBackgroundColor: request.script.canvas?.background ?? DEFAULT_CANVAS.background },
     files: files as any,
     exportingFrame: cameraFrame(view) as any,
     getDimensions: () => ({ ...request.output, scale: request.output.width / view.w }),
@@ -200,6 +201,15 @@ function load(audio: (StepAudio | null)[]): Schedule {
   return line.schedule;
 }
 
+function fillScene(g: CanvasRenderingContext2D, [top, bottom]: SceneFill) {
+  const { width, height } = g.canvas;
+  const shade = g.createLinearGradient(0, 0, 0, height);
+  shade.addColorStop(0, top);
+  shade.addColorStop(1, bottom);
+  g.fillStyle = shade;
+  g.fillRect(0, 0, width, height);
+}
+
 function drawPointer(g: CanvasRenderingContext2D, p: Pointer, view: Rect) {
   const k = g.canvas.width / view.w;
   const unit = g.canvas.height / 1080;
@@ -302,23 +312,24 @@ async function paint(s: Surface, t: number, bare = false, upTo?: number, caption
   const unchanged = before &&
     f.view.x === before.view.x && f.view.y === before.view.y &&
     f.view.w === before.view.w && f.view.h === before.view.h &&
-    f.elements.length === before.elements.length &&
+    !f.fill === !before.fill && f.elements.length === before.elements.length &&
     f.elements.every((el, i) => el === before.elements[i] || JSON.stringify(el) === JSON.stringify(before.elements[i]));
   // the credit is on the end of what is played or saved, never on a still of one step
   const madeBy = !bare && upTo === undefined && madeByShown(t);
-  const overlay = JSON.stringify([f.pointers, f.caption, madeBy]);
+  const overlay = JSON.stringify([f.pointers, f.caption, madeBy, f.fill]);
   if (unchanged && overlay === s.frameKey) return false;
   if (!unchanged) {
     // nothing is remembered until the new board is there, in case drawing it fails
     s.scene = null;
-    s.board = await drawBoard(f.elements, f.view);
+    s.board = await drawBoard(f.elements, f.view, !!f.fill);
   }
   const g = s.stage.getContext("2d", { alpha: false })!;
+  if (f.fill) fillScene(g, f.fill);
   g.drawImage(s.board!, 0, 0);
   for (const p of f.pointers) drawPointer(g, p, f.view);
   if (f.caption) drawCaption(g, f.caption);
   if (madeBy) drawMadeBy(g, !!f.caption);
-  s.scene = { elements: f.elements, view: f.view };
+  s.scene = { elements: f.elements, view: f.view, fill: f.fill };
   s.frameKey = overlay;
   return true;
 }

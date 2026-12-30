@@ -45,12 +45,33 @@ the canvas (below y 620 on the default canvas).
 
 The animation starts on an empty canvas, and everything is drawn in as it is said.
 
+## Scenes
+
+A step with a `scene` starts a new scene: the board is cleared and gets a new background, and the view returns to the
+whole canvas. Its elements use the same coordinates as every other scene, and may use the same ids. Without scenes, a
+script is one white board that grows, as in the examples of the diagram topics.
+
+| `scene` | |
+| --- | --- |
+| A place, with its scenery | `meadow`, `sunset`, `night`, `city`, `room`, `sea`, `underwater`, `underground`, `body`, `space`, `grid`, `paper` |
+| A plain background | `white`, `cream`, `sky`, `mint`, `blush`, `ocean`, `forest`, `ember`, `slate`, one hex colour, or `["#top", "#bottom"]` |
+
+In a scene:
+
+- Words are drawn in front of everything, kept inside the frame and moved clear of each other. A `text`'s `x` is its
+  middle. Up to `fontSize` 60 it stands on a chip, whose fill is its `color`; larger, or without letters, it stands alone.
+- A step's `title` is a heading at the top. It stays until the scene ends or a later step gives another.
+- Colour names mean shades that stand out on the scene's background, dark or light.
+- An arrow leaves with either thing it is attached to. A `camera` never shows more than the frame.
+- The view closes in very slowly by itself.
+
 ## Steps
 
 A step is one thing said and what happens on the canvas meanwhile.
 
 | Property | |
 | --- | --- |
+| `scene`, `title` | A new scene and its heading. See Scenes. |
 | `say` | The narration, in English, Chinese, or both mixed. One to three sentences. |
 | `do` | The list of actions. |
 | `pause` | Seconds of silence after the step. |
@@ -63,7 +84,7 @@ English script is read by the player's own voices, and its steps last as long as
 
 ## Actions
 
-An action is one of `add`, `update`, `remove`, `camera`, `point`, `send` or `pulse`, plus when it
+An action is one of `add`, `update`, `remove`, `camera`, `point`, `send`, `pulse`, `flow` or `burst`, plus when it
 happens. `at`, `duration` and `enter` sit on the action, beside the verb:
 
 ```json
@@ -94,7 +115,7 @@ Puts one element on the canvas, or several in turn when given a list.
 ```
 
 `enter` chooses how it appears: `"draw"` (the default: shapes are dragged out, lines grow from their
-start, text is typed, formulas are written out), `"fade"`, or `"none"` (it is simply there). Put it on
+start, text is typed, formulas are written out, pictures pop in), `"pop"`, `"fade"`, or `"none"` (it is simply there). Put it on
 the action for everything it adds, or on one element.
 
 ### update
@@ -113,7 +134,9 @@ Give `update` a list of changes to different targets to start them all together.
 It can set `x`, `y`, `width`, `height` (shapes, text and images), `dx`, `dy` (a move relative to where
 the element is; works on everything), any style property including `color`, `text` (text elements),
 `fontSize` (text and math: it grows or shrinks), `tex` (math elements) and `label` (a shape or arrow added with one: the old words fade into the new).
-Labels move with their shape, and arrows attached to a shape follow it.
+Labels move with their shape, and arrows attached to a shape follow it. When a `text` changes only by a number, as from
+`"$0 saved"` to `"$24,000 saved"`, the number counts to its new value. A picture takes a new `pic`, `person`, `pose`,
+`emoji`, `color` or `flip`.
 
 `along` moves an element over a path instead of in a straight line: its middle travels from where it
 is to the end of an arrow or line (by id; a plot too), or through points `[[x, y], ...]`. `span:
@@ -176,6 +199,25 @@ thickens. For "this one changed", "this one answers". 0.6 s.
 { "at": "answers", "pulse": "server" }
 ```
 
+### flow
+
+Dots stream along an arrow or line, over and over, until the scene ends or the path goes: water in a pipe, current, blood,
+requests. Give `along` one id, a list of ids, or the points of a path that needs no line of its own.
+
+```json
+{ "at": "flows", "flow": { "along": "pipe", "color": "blue", "count": 8, "size": 18, "speed": 1.5 } }
+{ "flow": { "along": [[100, 300], [600, 260], [1200, 300]], "emoji": "🍃", "reverse": true } }
+{ "at": "stops", "flow": { "along": "pipe", "count": 0 } }
+```
+
+### burst
+
+Sparks fly out of an element or a point, once: an impact, an arrival, a win. Takes a `color` or an `emoji`.
+
+```json
+{ "at": "hits", "burst": { "from": "berg", "color": "white" } }
+```
+
 ## Elements
 
 Every element needs an `id`, unique in the script, and a `type`. Property names are Excalidraw's.
@@ -190,7 +232,7 @@ Every element needs an `id`, unique in the script, and a `type`. Property names 
 | `line` | `points`: `[[x, y], ...]`; or a plot (below) | `closed` (joins the ends, so `backgroundColor` fills it), `rounded` |
 | `freedraw` | `points`: `[[x, y], ...]`, drawn as a smooth pen stroke through them | |
 | `axes` | `x`, `y`, `width`, `height`, `domain`, `range` | `xTicks`, `yTicks`, `xLabel`, `yLabel`, `fontSize` (see Plots) |
-| `image` | `x`, `y`, `svg` (inline artwork) | `width`, `height` (default: the image's size and proportions) |
+| `image` | `x`, `y`, and one of `svg` (inline artwork), `pic`, `person` or `emoji` | `width`, `height` (default: the image's size and proportions), `label` (its name, under it), `flip` |
 
 `x`, `y` is the top left corner. Points are in canvas coordinates. On a `text` or `math` element,
 `"textAlign": "center"` makes `x` its middle and `"right"` its right edge, which places it without
@@ -225,6 +267,18 @@ to the chat cannot bring files along. An inline book with its cover and spine ca
 {"id":"book","type":"image","x":160,"y":260,"width":72,"height":96,"svg":"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 48'><rect x='1' y='1' width='34' height='46' rx='3' fill='#f0ab57'/><path d='M7 2v44' stroke='#69472d'/></svg>"}
 ```
 
+`type` may be left out where the other properties tell it: `text`, `from` with `to`, `points`, `svg`, `pic`, `person`, `emoji`.
+
+### Pictures, crowds and motion
+
+- `"pic": "server"` is a ready-made picture; its `color` is its main colour. The quick start lists the names.
+- `"person": "worried"` is somebody, with a `"pose"`. The same name (`label`, or `id` without its number) keeps the same
+  looks in every scene, and `color` is the shirt.
+- `"copies": 20, "within": [x, y, width, height]` in place of `x` and `y` makes a crowd of the element, up to 80, spread
+  over the area; `"copies": [8, 3]` makes even rows. The id then means all of them, and `"people.3"` means the third.
+- `"motion"`, on an element or in an `update`, goes on until the element leaves or gets `"none"`: `float`, `sway`, `spin`,
+  `shake`, `beat`, `wander`, `blink`.
+
 ### Style
 
 Axes use clean vector strokes. Their style options are `color`, `strokeColor`, `strokeWidth`,
@@ -239,7 +293,7 @@ Axes use clean vector strokes. Their style options are `color`, `strokeColor`, `
 | `strokeWidth` | 1 thin, 2 normal, 4 bold | 2 |
 | `strokeStyle` | `"solid"`, `"dashed"`, `"dotted"` | `"solid"` |
 | `roughness` | 0 clean, 1 hand-drawn, 2 sketchy | 1 |
-| `opacity` | 0 to 100 | 100 |
+| `opacity` | 0 to 100. From 0 to 1 it is a fraction, as in CSS | 100 |
 | `angle` | radians, clockwise | 0 |
 
 Excalidraw's palette, which looks right together, by name for `color`: `red`, `orange`, `yellow`,
@@ -529,6 +583,27 @@ then read the script against the plan:
 - Each step adds one idea, and nothing on the canvas goes unmentioned.
 - Each element's `at` cue is the word that names it.
 - The last step shows the whole picture the animation ends on.
+
+## Voice
+
+A script in Chinese or English needs nothing to be spoken well: the player has a voice for each. In a Chinese script,
+English words other than capitals such as API are said by the English voice, which is another person. So say things in
+Chinese where there is a word for it (缓存, not cache), and keep English for names.
+
+If you can call a text-to-speech tool that returns an https link to the audio, such as the ElevenLabs, MiniMax,
+Cartesia or Fish Audio connectors, offer the user a recorded voice. It spends their credits, so ask first unless
+they asked for a voice.
+
+1. Write the script. Then call the text-to-speech tool once for each step that has `say`, with exactly that
+   step's `say` text, and keep the link it returns. If it returns several takes, use the first. If it returns a
+   job ID, get the finished link as the tool describes.
+2. Call `show_drawcast` with the script and `"narration": [{"step": 1, "audio": "https://..."}, ...]`, one entry
+   per spoken step, numbered from 1. If you then change a step's `say` to fix an error, record that step again.
+3. A tool that saves a file to the user's disk or returns the audio inline can't be used here. Tell the user and
+   show the script without narration. MiniMax returns links in its default `url` resource mode.
+
+Each step then lasts as long as its recording. Links expire, often within hours; after that, the player falls back
+to the player's own voices or the browser's voice.
 
 ## A longer example
 

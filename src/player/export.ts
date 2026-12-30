@@ -9,7 +9,7 @@
  */
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, canEncodeVideo, getFirstEncodableAudioCodec } from "mediabunny";
 import { captionCues, captionPages } from "./captions.ts";
-import { drawHeading, headingBackground, scriptHeading } from "./heading.ts";
+import { SCENE_STRIP, drawHeading, hasScenes, headingBackground, scriptHeading } from "./heading.ts";
 import { CAPTION_FONT, type PlayerApi } from "./main.ts";
 import { estimateNarration, fitStep } from "./timing.ts";
 import { unpackRequest, videoFileName, type LiveRequest } from "./share.ts";
@@ -28,6 +28,8 @@ const BOARD_INSET = 12 * HEADING_SCALE;
 // The caption strip uses the same proportions as a 960 CSS-pixel chat board.
 const CAPTION_HEIGHT = 152;
 const CAPTION_SIZE = 44;
+/** Under scenes the captions are larger and need no box. */
+const SCENE_CAPTION_SIZE = 56;
 const CAPTION_PAD = 0.8 * CAPTION_SIZE;
 const CAPTION_MARGIN = 16;
 const FPS = 30;
@@ -94,7 +96,8 @@ async function render(request: LiveRequest, signal: AbortSignal): Promise<{ blob
   const boardHeight = even((width * request.output.height) / request.output.width);
   const title = scriptHeading(request.script);
   const headingHeight = title ? HEADING_HEIGHT * HEADING_SCALE : 0;
-  const boardTop = headingHeight + BOARD_INSET;
+  const scenes = hasScenes(request.script);
+  const boardTop = headingHeight + (scenes ? 0 : BOARD_INSET);
   const captions = request.script.captions !== false && request.script.steps.some((step) => !!step.say?.trim());
   const captionHeight = captions ? CAPTION_HEIGHT : 0;
   const captionTop = boardTop + boardHeight;
@@ -172,9 +175,10 @@ async function render(request: LiveRequest, signal: AbortSignal): Promise<{ blob
       pen.restore();
     }
     // after the heading, which sets its own font
-    const captionFont = `500 ${CAPTION_SIZE}px ${CAPTION_FONT}`;
+    const captionSize = scenes ? SCENE_CAPTION_SIZE : CAPTION_SIZE;
+    const captionFont = `${scenes ? 700 : 500} ${captionSize}px ${CAPTION_FONT}`;
     pen.font = captionFont;
-    const pages = captions ? captionCues(narration, schedule.stepStarts).flatMap((cue) =>
+    const pages = captions ? captionCues(narration, schedule.stepStarts, scenes).flatMap((cue) =>
       captionPages(cue, width - 2 * (CAPTION_PAD + CAPTION_MARGIN), (text) => pen.measureText(text).width)) : [];
     video = new CanvasSource(frame, { codec: "avc", quality: QUALITY_HIGH, hardwareAcceleration });
     output.addVideoTrack(video, { frameRate: FPS });
@@ -209,7 +213,7 @@ async function render(request: LiveRequest, signal: AbortSignal): Promise<{ blob
       checkCancelled(signal);
       pen.drawImage(board, 0, boardTop);
       if (captions) {
-        pen.fillStyle = "#fff";
+        pen.fillStyle = scenes ? SCENE_STRIP : "#fff";
         pen.fillRect(0, captionTop, width, captionHeight);
         const page = coverFrame ? undefined : pages.find(({ t0, t1 }) => t0 <= time && time < t1);
         if (page) {
@@ -217,10 +221,12 @@ async function render(request: LiveRequest, signal: AbortSignal): Promise<{ blob
           const boxWidth = pen.measureText(page.text).width + 2 * CAPTION_PAD;
           const boxHeight = CAPTION_SIZE * 1.9;
           const center = captionTop + captionHeight / 2;
-          pen.fillStyle = "rgba(20,20,24,.82)";
-          pen.beginPath();
-          pen.roundRect((width - boxWidth) / 2, center - boxHeight / 2, boxWidth, boxHeight, CAPTION_SIZE * 0.45);
-          pen.fill();
+          if (!scenes) {
+            pen.fillStyle = "rgba(20,20,24,.82)";
+            pen.beginPath();
+            pen.roundRect((width - boxWidth) / 2, center - boxHeight / 2, boxWidth, boxHeight, CAPTION_SIZE * 0.45);
+            pen.fill();
+          }
           pen.fillStyle = "#fff";
           pen.textAlign = "center";
           pen.textBaseline = "middle";

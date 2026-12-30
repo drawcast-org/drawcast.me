@@ -12,7 +12,12 @@ export interface CaptionCue extends CaptionPage {
   words: TimedToken[];
 }
 
-export function captionCues(audio: (StepAudio | null)[], stepStarts: number[]): CaptionCue[] {
+/** With `hold`, a line stays until the next one, over the pauses while the picture moves on. */
+export function captionCues(audio: (StepAudio | null)[], stepStarts: number[], hold = false): CaptionCue[] {
+  if (hold) {
+    const cues = captionCues(audio, stepStarts);
+    return cues.map((cue, i) => ({ ...cue, t1: Math.max(cue.t1, Math.min(cues[i + 1]?.t0 ?? cue.t1 + 1, cue.t1 + 4)) }));
+  }
   return audio.flatMap((step, i) => {
     if (!step) return [];
     const start = stepStarts[i];
